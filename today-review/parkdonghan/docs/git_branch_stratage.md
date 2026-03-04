@@ -120,7 +120,7 @@ release: develop에서 나온다
 | `chore` | 빌드 업무, 패키지 매니저 설정 등 기타 작업 |
 - 예시
     
-    ![image.png](./git_example.png)
+    ![image.png](../images/git_example.png)
     
 
 ---
