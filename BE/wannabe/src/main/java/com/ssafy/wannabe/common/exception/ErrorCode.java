@@ -1,0 +1,26 @@
+package com.ssafy.wannabe.common.exception;
+
+import org.springframework.http.HttpStatus;
+
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+
+@Getter
+@AllArgsConstructor
+public enum ErrorCode {
+
+	// 공통
+	INVALID_INPUT("INVALID_INPUT", "잘못된 입력입니다", HttpStatus.BAD_REQUEST),
+
+	// 유저
+	USER_NOT_FOUND("USER_NOT_FOUND", "유저를 찾을 수 없습니다", HttpStatus.NOT_FOUND),
+	DUPLICATE_EMAIL("DUPLICATE_EMAIL", "이미 사용 중인 이메일입니다", HttpStatus.CONFLICT),
+
+	// 인증
+	UNAUTHORIZED("UNAUTHORIZED", "인증이 필요합니다", HttpStatus.UNAUTHORIZED),
+	TOKEN_EXPIRED("TOKEN_EXPIRED", "토큰이 만료되었습니다", HttpStatus.UNAUTHORIZED);
+
+	private final String code;
+	private final String message;
+	private final HttpStatus status;
+}
