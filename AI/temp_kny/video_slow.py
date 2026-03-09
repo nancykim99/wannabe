@@ -40,7 +40,8 @@ def slow_video(input_path: str, output_path: str) -> None:
     """
 
     # ── fps 추출 → 슬로우 배속 결정 ──────────────────────────────────────────
-    factor = get_fps(input_path)
+    get_fps(input_path)  # fps 확인 로그 출력
+    factor = 5
 
     # ── ffmpeg 슬로우 변환 ────────────────────────────────────────────────────
     # setpts=N*PTS : 각 프레임의 타임스탬프를 N배로 늘려 N배 슬로우 효과
