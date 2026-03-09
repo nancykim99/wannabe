@@ -38,6 +38,9 @@ springdoc:
     path: /swagger-ui.html
   api-docs:
     path: /api-docs
+  use-management-port: false
+  # context-path 를 swagger 서버 URL에 반영
+  override-with-generic-response: false
   default-consumes-media-type: application/json
   default-produces-media-type: application/json
 
