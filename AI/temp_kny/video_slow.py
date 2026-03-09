@@ -1,3 +1,4 @@
+import json
 import os
 import subprocess
 import sys
@@ -43,8 +44,16 @@ def slow_video(input_path: str, output_path: str) -> None:
     """
 
     # ── fps 추출 → 슬로우 배속 결정 ──────────────────────────────────────────
-    get_fps(input_path)  # fps 확인 로그 출력
+    fps = get_fps(input_path)
     factor = 5
+
+    cap = cv2.VideoCapture(input_path)
+    total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    cap.release()
+
+    original_duration_sec = total_frames / fps          # 원본 영상 길이 (초)
+    slowed_duration_sec = original_duration_sec * factor  # 슬로우 영상 길이 (초)
+    frames_at_1fps = int(slowed_duration_sec)    # 슬로우 영상에서 1fps 추출 시 프레임 수
     
     # ── 음성 트랙 존재 여부 확인 ─────────────────────────────────────────────
     probe = subprocess.run(
@@ -86,4 +95,22 @@ def slow_video(input_path: str, output_path: str) -> None:
     size_mb = os.path.getsize(output_path) / (1024 * 1024)
     print(f"[DONE] 저장 완료: {output_path}  ({size_mb:.1f} MB)")
 
+    # ── 메타데이터 JSON 저장 ──────────────────────────────────────────────────
+    meta = {
+        "input_path":           input_path, # 입력된 영상
+        "output_path":          output_path, # 출력된 영상 : 슬로우 처리 된
+        "original_fps":         fps, # 기존 fps
+        "slow_factor":          factor, # 슬로우 배속
+        "total_frames":         total_frames, # 영상 기존 프레임 수
+        "original_duration_sec": original_duration_sec, # 기존 영상 길이
+        "slowed_duration_sec":  slowed_duration_sec, # 배속 처리된 영상 길이
+        "frames_at_1fps":       frames_at_1fps,  # 슬로우 영상을 1fps로 추출 시 나오는 프레임 수
+    }
+
+    meta_path = os.path.splitext(output_path)[0] + "_meta.json"
+    with open(meta_path, "w", encoding="utf-8") as f:
+        json.dump(meta, f, ensure_ascii=False, indent=2)
+
+    print(f"[DONE] 메타데이터 저장: {meta_path}")
+    print(f"[INFO] 슬로우 영상 1fps 추출 시 프레임 수: {frames_at_1fps}장")
 
