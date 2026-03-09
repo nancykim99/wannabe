@@ -2,12 +2,19 @@ package com.ssafy.wannabe.domain.user.entity;
 
 import com.ssafy.wannabe.common.BaseEntity;
 import com.ssafy.wannabe.domain.user.entity.enums.UserStatus;
-import jakarta.persistence.*;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.hibernate.annotations.SQLRestriction;
+import org.springframework.data.domain.Persistable;
 
 import java.time.LocalDateTime;
 import java.util.UUID;
@@ -17,10 +24,9 @@ import java.util.UUID;
 @SQLRestriction("deleted_at IS NULL")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class User extends BaseEntity {
+public class User extends BaseEntity implements Persistable<UUID> {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
     @Column(columnDefinition = "uuid", updatable = false)
     private UUID id;
 
@@ -30,9 +36,19 @@ public class User extends BaseEntity {
 
     private LocalDateTime lastLoginAt;
 
+    @Transient
+    private boolean isNew = false;
+
     @Builder
-    public User(UserStatus status) {
+    public User(UUID id, UserStatus status) {
+        this.id = id;
         this.status = status != null ? status : UserStatus.ACTIVE;
+        this.isNew = true;
+    }
+
+    @Override
+    public boolean isNew() {
+        return isNew;
     }
 
     public void updateLastLoginAt() {
