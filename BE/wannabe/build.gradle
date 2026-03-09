@@ -50,8 +50,13 @@ dependencies {
     // RabbitMQ
     //implementation 'org.springframework.boot:spring-boot-starter-amqp'
 
-    // MinIO (AWS S3 호환)
-    //implementation 'software.amazon.awssdk:s3:2.20.26'
+    // MinIO (AWS S3 호환) - AWS SDK v2
+    // s3가 apache-client를 전이 의존성으로 포함하므로 명시적으로 제외.
+    // url-connection-client만 남겨 HTTP 구현체를 단일화한다.
+    implementation('software.amazon.awssdk:s3:2.20.26') {
+        exclude group: 'software.amazon.awssdk', module: 'apache-client'
+    }
+    implementation 'software.amazon.awssdk:url-connection-client:2.20.26'
 
     // Jackson
     implementation 'com.fasterxml.jackson.core:jackson-databind'

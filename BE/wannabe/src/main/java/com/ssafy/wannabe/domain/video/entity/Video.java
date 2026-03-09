@@ -71,4 +71,8 @@ public class Video extends BaseEntity {
     public void updateStatus(VideoStatus status) {
         this.status = status;
     }
+
+    public void updateS3Key(String s3Key) {
+        this.s3Key = s3Key;
+    }
 }

@@ -2,8 +2,10 @@ package com.ssafy.wannabe.common.global;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
@@ -40,6 +42,27 @@ public class GlobalExceptionHandler {
 		return ResponseEntity
 			.badRequest()
 			.body(ApiResponse.of(HttpStatus.BAD_REQUEST, message, null));
+	}
+
+	// 필수 헤더 누락
+	@ExceptionHandler(MissingRequestHeaderException.class)
+	public ResponseEntity<ApiResponse<Object>> handleMissingRequestHeader(MissingRequestHeaderException e) {
+		String message = "필수 헤더가 없습니다: " + e.getHeaderName();
+		log.warn("[MissingRequestHeaderException] {}", message);
+
+		return ResponseEntity
+			.badRequest()
+			.body(ApiResponse.of(HttpStatus.BAD_REQUEST, message, null));
+	}
+
+	// JSON 역직렬화 실패 (잘못된 enum 값 등)
+	@ExceptionHandler(HttpMessageNotReadableException.class)
+	public ResponseEntity<ApiResponse<Object>> handleHttpMessageNotReadable(HttpMessageNotReadableException e) {
+		log.warn("[HttpMessageNotReadableException] {}", e.getMessage());
+
+		return ResponseEntity
+			.badRequest()
+			.body(ApiResponse.of(HttpStatus.BAD_REQUEST, "요청 본문을 읽을 수 없습니다", null));
 	}
 
 	// 예상 못한 서버 에러
