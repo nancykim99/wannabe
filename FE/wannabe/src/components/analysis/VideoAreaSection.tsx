@@ -1,5 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEvent } from 'expo';
+import { useVideoPlayer, VideoView } from 'expo-video';
 
 type Props = {
   isPlaying: boolean;
@@ -7,14 +9,32 @@ type Props = {
 };
 
 export default function VideoAreaSection({ isPlaying, onTogglePlay }: Props) {
-  const [showIndicator, setShowIndicator] = useState(false);
-  const timeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const [showIndicator, setShowIndicator] = useState(true);
+  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const videoSource =
+    'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4';
+
+  const player = useVideoPlayer(videoSource, (player) => {
+    player.loop = true;
+  });
+
+  const statusEvent = useEvent(player, 'statusChange', {
+    status: player.status,
+    error: undefined,
+  });
+
+  useEffect(() => {
+    if (isPlaying) {
+      player.play();
+    } else {
+      player.pause();
+    }
+  }, [isPlaying]);
 
   useEffect(() => {
     return () => {
-      if (timeoutRef.current) {
-        clearTimeout(timeoutRef.current);
-      }
+      if (timeoutRef.current) clearTimeout(timeoutRef.current);
     };
   }, []);
 
@@ -22,10 +42,7 @@ export default function VideoAreaSection({ isPlaying, onTogglePlay }: Props) {
     onTogglePlay();
     setShowIndicator(true);
 
-    if (timeoutRef.current) {
-      clearTimeout(timeoutRef.current);
-    }
-
+    if (timeoutRef.current) clearTimeout(timeoutRef.current);
     timeoutRef.current = setTimeout(() => {
       setShowIndicator(false);
     }, 1500);
@@ -33,31 +50,59 @@ export default function VideoAreaSection({ isPlaying, onTogglePlay }: Props) {
 
   return (
     <View style={styles.container}>
-      <Pressable style={styles.videoCard} onPress={handlePress}>
-        <View style={styles.videoBackground}>
+      <View style={styles.videoCard}>
+        <VideoView
+          player={player}
+          style={styles.video}
+          nativeControls={false}
+          contentFit="contain"
+        />
+
+        <Pressable style={styles.overlay} onPress={handlePress}>
+          <View style={styles.debugBox}>
+            <Text style={styles.debugText}>status: {statusEvent?.status || player.status}</Text>
+            <Text style={styles.debugText}>
+              error: {statusEvent?.error ? String(statusEvent.error.message) : 'none'}
+            </Text>
+          </View>
+
           {showIndicator && (
             <View style={styles.centerIndicator}>
               <Text style={styles.indicatorText}>{isPlaying ? 'Ⅱ' : '▶'}</Text>
             </View>
           )}
-        </View>
-      </Pressable>
+        </Pressable>
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
+  container: { flex: 1 },
   videoCard: {
     flex: 1,
     backgroundColor: '#1E293B',
-  },
-  videoBackground: {
-    flex: 1,
-    backgroundColor: '#5F7EA8',
     position: 'relative',
+  },
+  video: {
+    width: '100%',
+    height: '100%',
+  },
+  overlay: {
+    ...StyleSheet.absoluteFillObject,
+  },
+  debugBox: {
+    position: 'absolute',
+    top: 40,
+    left: 16,
+    right: 16,
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    padding: 8,
+    zIndex: 30,
+  },
+  debugText: {
+    color: '#fff',
+    fontSize: 12,
   },
   centerIndicator: {
     position: 'absolute',
