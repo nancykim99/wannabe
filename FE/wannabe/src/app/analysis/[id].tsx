@@ -4,7 +4,7 @@ import VideoAreaSection from '@/components/analysis/VideoAreaSection';
 
 export default function AnalysisDetailPage() {
   // 재생 상태
-  const [isPlaying, setIsPlaying] = useState(false);
+  const [isPlaying, setIsPlaying] = useState(true);
 
   // 재생 버튼 클릭
   const handleTogglePlay = () => {
