@@ -1,6 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { useEvent } from 'expo';
 import { useVideoPlayer, VideoView } from 'expo-video';
 
 type Props = {
@@ -17,11 +16,6 @@ export default function VideoAreaSection({ isPlaying, onTogglePlay }: Props) {
 
   const player = useVideoPlayer(videoSource, (player) => {
     player.loop = true;
-  });
-
-  const statusEvent = useEvent(player, 'statusChange', {
-    status: player.status,
-    error: undefined,
   });
 
   useEffect(() => {
@@ -59,13 +53,6 @@ export default function VideoAreaSection({ isPlaying, onTogglePlay }: Props) {
         />
 
         <Pressable style={styles.overlay} onPress={handlePress}>
-          <View style={styles.debugBox}>
-            <Text style={styles.debugText}>status: {statusEvent?.status || player.status}</Text>
-            <Text style={styles.debugText}>
-              error: {statusEvent?.error ? String(statusEvent.error.message) : 'none'}
-            </Text>
-          </View>
-
           {showIndicator && (
             <View style={styles.centerIndicator}>
               <Text style={styles.indicatorText}>{isPlaying ? 'Ⅱ' : '▶'}</Text>
@@ -81,7 +68,7 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   videoCard: {
     flex: 1,
-    backgroundColor: '#1E293B',
+    backgroundColor: '#000000ff',
     position: 'relative',
   },
   video: {
@@ -90,19 +77,6 @@ const styles = StyleSheet.create({
   },
   overlay: {
     ...StyleSheet.absoluteFillObject,
-  },
-  debugBox: {
-    position: 'absolute',
-    top: 40,
-    left: 16,
-    right: 16,
-    backgroundColor: 'rgba(0,0,0,0.6)',
-    padding: 8,
-    zIndex: 30,
-  },
-  debugText: {
-    color: '#fff',
-    fontSize: 12,
   },
   centerIndicator: {
     position: 'absolute',
