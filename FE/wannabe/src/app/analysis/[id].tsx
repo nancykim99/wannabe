@@ -1,9 +1,10 @@
-import { SafeAreaView, View } from 'react-native';
+import { SafeAreaView } from 'react-native';
+import VideoAreaSection from '@/components/analysis/VideoAreaSection';
 
 export default function AnalysisDetailPage() {
   return (
     <SafeAreaView>
-      <View />
+      <VideoAreaSection />
     </SafeAreaView>
   );
 }
