@@ -45,7 +45,7 @@ def slow_video(input_path: str, output_path: str) -> None:
 
     # ── fps 추출 → 슬로우 배속 결정 ──────────────────────────────────────────
     fps = get_fps(input_path)
-    factor = 5
+    factor = fps
 
     cap = cv2.VideoCapture(input_path)
     total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
