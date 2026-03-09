@@ -2,6 +2,8 @@ import { useState, useRef, useEffect } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useVideoPlayer, VideoView } from 'expo-video';
 
+import OverlayHeader from '@/components/common/header/OverlayHeader';
+
 type Props = {
   isPlaying: boolean;
   onTogglePlay: () => void;
@@ -44,6 +46,7 @@ export default function VideoAreaSection({ isPlaying, onTogglePlay }: Props) {
 
   return (
     <View style={styles.container}>
+      <OverlayHeader title="경기 분석" />
       <View style={styles.videoCard}>
         <VideoView
           player={player}
