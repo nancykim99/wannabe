@@ -1,0 +1,1 @@
+"""Serve pose extraction app."""
