@@ -1,4 +1,7 @@
+import os
+import subprocess
 import sys
+
 import cv2
 
 
@@ -44,14 +47,16 @@ def slow_video(input_path: str, output_path: str) -> None:
     factor = 5
 
     # ── ffmpeg 슬로우 변환 ────────────────────────────────────────────────────
-    # setpts=N*PTS : 각 프레임의 타임스탬프를 N배로 늘려 N배 슬로우 효과
-    # -an          : 음성 제거 (슬로우 시 음성 싱크 깨짐)
-    # -crf 18      : 거의 무손실 품질
+    # setpts=N*PTS  : 영상을 N배 슬로우
+    # atempo        : 음성을 N배 슬로우 (0.5~2.0 범위만 지원)
+    #                 5배 슬로우(1/5=0.2)는 범위 초과 → atempo=0.5,atempo=0.4 체이닝
+    #                 (0.5 × 0.4 = 0.2 = 1/5배속)
+    # -crf 18       : 거의 무손실 품질
     cmd = [
         "ffmpeg", "-y", # 파일 덮어쓰기
         "-i", input_path, # 입력 파일 경로
         "-vf", f"setpts={factor:.1f}*PTS", # 각 프레임 표시된 시각
-        "-an", # 오디오 트랙 제거
+        "-af", "atempo=0.5,atempo=0.4", # 음성도 같이 슬로우 처린
         "-c:v", "libx264", # 출력 코덱 : H.264
         "-crf", "18", # 화질 설정 : 18 (거의 무손실)
         output_path,
