@@ -1,4 +1,4 @@
-package com.ssafy.wannabe.domain.analysis.enums;
+package com.ssafy.wannabe.domain.analysis.entity.enums;
 
 public enum AnalysisStatus {
     QUEUED,      // 대기 중

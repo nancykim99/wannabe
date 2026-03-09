@@ -1,4 +1,4 @@
-package com.ssafy.wannabe.domain.user.enums;
+package com.ssafy.wannabe.domain.user.entity.enums;
 
 public enum UserStatus {
     ACTIVE,      // 정상

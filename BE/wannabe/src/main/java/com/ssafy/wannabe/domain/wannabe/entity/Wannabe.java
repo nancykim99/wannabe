@@ -1,8 +1,8 @@
 package com.ssafy.wannabe.domain.wannabe.entity;
 
 import com.ssafy.wannabe.common.BaseEntity;
-import com.ssafy.wannabe.domain.wannabe.enums.Gender;
-import com.ssafy.wannabe.domain.wannabe.enums.Handedness;
+import com.ssafy.wannabe.domain.wannabe.entity.enums.Gender;
+import com.ssafy.wannabe.domain.wannabe.entity.enums.Handedness;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Builder;
