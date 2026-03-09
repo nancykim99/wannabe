@@ -1,0 +1,36 @@
+version: "3.9"
+
+services:
+  # ── Serve Pose API ───────────────────────────────────────────────────────
+  serve-pose-api:
+    build:
+      context: .
+      args:
+        REQUIREMENTS: requirements-serve-pose.txt
+    ports:
+      - "8001:8000"
+    volumes:
+      - ./data:/app/data
+      - ./weights:/app/weights
+    env_file:
+      - .env
+    command: >
+      uvicorn ai.apps.serve_pose.main:app
+      --host 0.0.0.0 --port 8000 --reload
+
+  # ── Score Tracking API ───────────────────────────────────────────────────
+  score-tracking-api:
+    build:
+      context: .
+      args:
+        REQUIREMENTS: requirements-score.txt
+    ports:
+      - "8002:8000"
+    volumes:
+      - ./data:/app/data
+      - ./weights:/app/weights
+    env_file:
+      - .env
+    command: >
+      uvicorn ai.apps.score_tracking.main:app
+      --host 0.0.0.0 --port 8000 --reload

@@ -1,0 +1,5 @@
+test:
+  stage: test
+  script:
+    - pip install pytest
+    - PYTHONPATH=src pytest tests/ -v

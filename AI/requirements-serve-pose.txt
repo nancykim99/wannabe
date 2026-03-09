@@ -1,0 +1,6 @@
+# ── 서브 자세 Pose 추출 의존성 ──
+-r requirements-common.txt
+
+mediapipe>=0.10
+numpy>=1.24
+opencv-python>=4.8

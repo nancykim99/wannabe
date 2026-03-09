@@ -1,0 +1,4 @@
+# dev 환경 설정
+log_level: INFO
+data_dir: data
+weights_dir: weights
