@@ -1,0 +1,1 @@
+"""Score tracking app."""
