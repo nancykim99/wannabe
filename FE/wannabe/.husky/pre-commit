@@ -1,0 +1,4 @@
+
+
+cd FE/wannabe
+npx lint-staged
