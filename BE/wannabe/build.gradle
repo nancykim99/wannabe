@@ -22,6 +22,7 @@ repositories {
 }
 
 dependencies {
+    // TODO: 추후 아래 서비스 도커 설치 시 주석 제거 필요
     // Web
     implementation 'org.springframework.boot:spring-boot-starter-web'
     implementation 'org.springframework.boot:spring-boot-starter-webflux'   // FastAPI 통신
