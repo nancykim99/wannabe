@@ -9,6 +9,10 @@ export const styles = StyleSheet.create({
     zIndex: 10,
     alignItems: 'center',
   },
+  titleBlock: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
   title: {
     fontSize: 20,
     fontWeight: '700',

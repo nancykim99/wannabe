@@ -18,9 +18,11 @@ export default function OverlayHeader({ title }: Props) {
           paddingTop: insets.top + 12,
         },
       ]}
-      pointerEvents="none"
+      pointerEvents="box-none"
     >
-      <Text style={styles.title}>{title}</Text>
+      <View style={styles.titleBlock} pointerEvents="auto">
+        <Text style={styles.title}>{title}</Text>
+      </View>
     </View>
   );
 }
