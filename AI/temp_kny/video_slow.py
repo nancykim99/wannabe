@@ -1,5 +1,4 @@
 import sys
-
 import cv2
 
 
@@ -29,3 +28,42 @@ def get_fps(video_path: str) -> float:
     print(f"[INFO] 권장 슬로우 배속: {int(fps)}배 (factor={int(fps)})")
 
     return fps
+
+def slow_video(input_path: str, output_path: str) -> None:
+    """
+    영상을 fps배 슬로우로 변환한다.
+    배속은 get_fps()로 자동 계산 (30fps → 30배 슬로우).
+
+    Args:
+        input_path  : 원본 영상 경로
+        output_path : 슬로우 영상 저장 경로
+    """
+
+    # ── fps 추출 → 슬로우 배속 결정 ──────────────────────────────────────────
+    factor = get_fps(input_path)
+
+    # ── ffmpeg 슬로우 변환 ────────────────────────────────────────────────────
+    # setpts=N*PTS : 각 프레임의 타임스탬프를 N배로 늘려 N배 슬로우 효과
+    # -an          : 음성 제거 (슬로우 시 음성 싱크 깨짐)
+    # -crf 18      : 거의 무손실 품질
+    cmd = [
+        "ffmpeg", "-y",
+        "-i", input_path,
+        "-vf", f"setpts={factor:.1f}*PTS",
+        "-an",
+        "-c:v", "libx264",
+        "-crf", "18",
+        output_path,
+    ]
+
+    print(f"\n[INFO] {factor:.0f}배 슬로우 변환 중...")
+    result = subprocess.run(cmd, capture_output=True, text=True)
+
+    if result.returncode != 0:
+        print(f"[ERROR] ffmpeg 실패:\n{result.stderr[-500:]}")
+        sys.exit(1)
+
+    size_mb = os.path.getsize(output_path) / (1024 * 1024)
+    print(f"[DONE] 저장 완료: {output_path}  ({size_mb:.1f} MB)")
+
+
