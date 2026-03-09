@@ -1,4 +1,5 @@
 # 추후 제거 예정 코드
+# 
 import json
 import sys
 
@@ -12,7 +13,8 @@ mp_drawing = mp.solutions.drawing_utils
 def extract_pose_from_slow(
     video_path: str,
     output_json: str = "pose_output.json",
-    crop: tuple | None = None,  # (x1, y1, x2, y2) — None이면 전체 프레임 사용
+    crop: tuple | None = None,   # (x1, y1, x2, y2) — None이면 전체 프레임 사용
+    upscale: int = 4,            # ROI 업스케일 배율 (원거리 선수 감지율 향상)
 ) -> None:
     """
     슬로우 영상을 1fps로 샘플링하며 관절 좌표를 추출한다.
@@ -22,6 +24,9 @@ def extract_pose_from_slow(
         output_json : 관절 좌표를 저장할 JSON 파일 경로
         crop        : 관심 영역(ROI) 좌표 (x1, y1, x2, y2).
                       TV 중계처럼 선수가 프레임 일부에만 등장할 때 사용.
+        upscale     : ROI를 Mediapipe에 넘기기 전 확대 배율.
+                      원거리/소형 인물일수록 높일수록 감지율 향상 (기본 4x).
+                      TV 중계 원거리 선수 기준: 4x → 92%, 2x → 90%, 없음 → 88.7%.
     """
 
     # ── 영상 파일 열기 ────────────────────────────────────────────────────────
@@ -44,16 +49,20 @@ def extract_pose_from_slow(
     print(f"[INFO] 추출 간격: 매 {step}프레임마다 1장 | 예상 추출 프레임: {expected}장")
     if crop:
         print(f"[INFO] 크롭 영역: x={crop[0]}~{crop[2]}, y={crop[1]}~{crop[3]}")
+    if upscale > 1:
+        print(f"[INFO] ROI 업스케일: {upscale}x")
 
     results_all = []
 
     # ── Mediapipe Pose 모델 초기화 ───────────────────────────────────────────
+    # min_detection_confidence=0.1: TV 중계 원거리 선수처럼 소형 인물의 감지율 향상을
+    #   위해 임계값을 낮춤. 0.3에서 0.1로 변경 시 실패 프레임 17개 중 6개 복구 확인.
     with mp_pose.Pose(
         static_image_mode=True,        # 1fps 샘플링이므로 프레임별 독립 감지
         model_complexity=2,            # 원거리 인물 정확도 우선
         smooth_landmarks=False,        # static 모드에서는 의미 없음
-        min_detection_confidence=0.3,
-        min_tracking_confidence=0.3,
+        min_detection_confidence=0.1,
+        min_tracking_confidence=0.1,
     ) as pose:
         target_frame = 0  # 다음에 처리할 프레임 번호
 
@@ -68,6 +77,11 @@ def extract_pose_from_slow(
 
             # ── ROI 크롭 적용 ─────────────────────────────────────────────
             roi = frame[crop[1]:crop[3], crop[0]:crop[2]] if crop else frame
+
+            # ── 업스케일 (원거리 선수 감지율 향상) ───────────────────────
+            if upscale > 1:
+                roi = cv2.resize(roi, (roi.shape[1] * upscale, roi.shape[0] * upscale),
+                                 interpolation=cv2.INTER_LINEAR)
 
             # ── BGR → RGB 변환 후 Mediapipe 추론 ─────────────────────────
             rgb = cv2.cvtColor(roi, cv2.COLOR_BGR2RGB)
