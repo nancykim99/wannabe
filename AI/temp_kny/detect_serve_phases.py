@@ -86,14 +86,19 @@ def detect_phases(
     backswing_end = impact
 
     # ── 2. 토스 종료 = 공 릴리즈 (손목 최고점) ────────
-    # 임팩트 이전 최대 90프레임(3초) 내 토스 손목 y 최솟값
-    # → 페이크 토스는 임팩트와 멀어서 자동으로 무시됨
-    # → 임팩트 직전 15프레임은 제외 (토스 손목이 임팩트 근처에서도 낮아져 오감지되는 케이스 방지)
+    # 임팩트 이전 최대 90프레임(3초) 내에서 토스 손목 피크를 모두 찾고
+    # 임팩트에 가장 가까운 마지막 피크 = 진짜 토스 (가짜 토스는 더 앞에 위치)
+    # → 임팩트 직전 15프레임은 제외 (손목이 임팩트 근처에서도 높아지는 케이스 방지)
     TOSS_IMPACT_GAP = 15
     search_start = max(0, impact - 90)
     toss_search_end = max(search_start + 1, impact - TOSS_IMPACT_GAP)
-    toss_peak = search_start + int(np.argmin(tw_s[search_start:toss_search_end]))
-
+    seg = tw_s[search_start:toss_search_end]
+    toss_peaks, _ = find_peaks(-seg, prominence=0.02)
+    if len(toss_peaks):
+        toss_peak = search_start + int(toss_peaks[-1])  # 임팩트에 가장 가까운 피크
+    else:
+        toss_peak = search_start + int(np.argmin(seg))  # fallback: 전역 최솟값
+    
     # ── 3. 토스 시작 = 팔이 올라가기 시작하는 시점 ───
     # toss_peak에서 역방향으로 tw_v > 0 (내려가는) 구간 마지막 프레임 이후
     seg_before  = tw_v[search_start:toss_peak]
