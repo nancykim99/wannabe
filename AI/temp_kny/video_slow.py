@@ -33,6 +33,34 @@ def get_fps(video_path: str) -> float:
 
     return fps
 
+def _atempo_chain(factor: float) -> str:
+    """
+    atempo 필터는 0.5~2.0 범위만 지원하므로,
+    큰 슬로우 배속은 0.5씩 체이닝해 처리한다.
+    예: 30배 슬로우 → 1/30 ≈ 0.033 → atempo=0.5,atempo=0.5,...,atempo=0.5,atempo=X
+    """
+    # 슬로우 배속을 atempo 비율로 변환
+    # atempo는 재생 속도 비율 → 슬로우는 1/factor
+    # 예: 30배 슬로우 → rate = 1/30 ≈ 0.0333
+    rate = 1.0 / factor
+
+    filters = []
+
+    # atempo는 0.5 미만을 지원하지 않으므로
+    # rate가 0.5보다 작은 동안 atempo=0.5를 반복 체이닝하고
+    # rate를 0.5로 나눠 범위 안으로 올라올 때까지 반복
+    # 예: rate=0.0333 → 0.5 체이닝 후 0.0666 → 또 체이닝 후 0.1333 → ... → 0.5 이상이 될 때까지
+    while rate < 0.5:
+        filters.append("atempo=0.5")
+        rate /= 0.5  # 0.5로 나눔 = 2를 곱함 → rate를 2배씩 키워 0.5 이상으로 끌어올림
+
+    # 최종 나머지 rate를 마지막 atempo 필터로 추가
+    filters.append(f"atempo={rate:.6f}")
+
+    # 쉼표로 연결해 ffmpeg -af 인수로 전달 가능한 문자열 반환
+    # 예: "atempo=0.5,atempo=0.5,atempo=0.266667"
+    return ",".join(filters)
+
 def slow_video(input_path: str, output_path: str) -> None:
     """
     영상을 fps배 슬로우로 변환한다.
@@ -79,7 +107,7 @@ def slow_video(input_path: str, output_path: str) -> None:
         "ffmpeg", "-y", # 파일 덮어쓰기
         "-i", input_path, # 입력 파일 경로
         "-vf", f"setpts={factor:.1f}*PTS", # 각 프레임 표시된 시각
-         *(["-af", "atempo=0.5,atempo=0.4"] if has_audio else ["-an"]), # 음성 있으면, 음성도 같이 슬로우 처린
+        *(["-af", _atempo_chain(factor)] if has_audio else ["-an"]), # 음성 있으면, 음성도 같이 슬로우 처린
         "-c:v", "libx264", # 출력 코덱 : H.264
         "-crf", "18", # 화질 설정 : 18 (거의 무손실)
         output_path,
