@@ -1,7 +1,7 @@
 package com.ssafy.wannabe.domain.analysis.entity;
 
 import com.ssafy.wannabe.common.BaseEntity;
-import com.ssafy.wannabe.domain.analysis.enums.AnalysisStatus;
+import com.ssafy.wannabe.domain.analysis.entity.enums.AnalysisStatus;
 import com.ssafy.wannabe.domain.user.entity.User;
 import com.ssafy.wannabe.domain.video.entity.Video;
 import com.ssafy.wannabe.domain.wannabe.entity.Wannabe;
@@ -17,11 +17,11 @@ import org.hibernate.type.SqlTypes;
 import java.util.UUID;
 
 @Entity
-@Table(name = "analysis")
+@Table(name = "analyses")
 @SQLRestriction("deleted_at IS NULL")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class Analysis extends BaseEntity {
+public class Analyses extends BaseEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -56,7 +56,7 @@ public class Analysis extends BaseEntity {
     private String resultJson;
 
     @Builder
-    public Analysis(User user, Wannabe wannabe, Video video) {
+    public Analyses(User user, Wannabe wannabe, Video video) {
         this.user = user;
         this.wannabe = wannabe;
         this.video = video;

@@ -1,4 +1,4 @@
-package com.ssafy.wannabe.domain.video.enums;
+package com.ssafy.wannabe.domain.video.entity.enums;
 
 public enum VideoStatus {
     READY,      // 업로드 완료

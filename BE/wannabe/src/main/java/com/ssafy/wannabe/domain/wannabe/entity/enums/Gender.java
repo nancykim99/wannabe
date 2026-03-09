@@ -1,4 +1,4 @@
-package com.ssafy.wannabe.domain.wannabe.enums;
+package com.ssafy.wannabe.domain.wannabe.entity.enums;
 
 public enum Gender {
     MALE,   // 남성

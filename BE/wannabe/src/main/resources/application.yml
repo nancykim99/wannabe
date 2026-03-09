@@ -18,6 +18,11 @@ spring:
       write-dates-as-timestamps: false
     time-zone: Asia/Seoul
 
+server:
+  port: 8080
+  servlet:
+    context-path: /api/v1
+
 // TODO: 추후 아래 서비스 도커 설치 시 주석 제거 필요
   # RabbitMQ 공통 설정
 #  rabbitmq:

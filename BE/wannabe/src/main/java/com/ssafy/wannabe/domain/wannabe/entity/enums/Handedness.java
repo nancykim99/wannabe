@@ -1,4 +1,4 @@
-package com.ssafy.wannabe.domain.wannabe.enums;
+package com.ssafy.wannabe.domain.wannabe.entity.enums;
 
 public enum Handedness {
     RIGHT,  // 오른손잡이
