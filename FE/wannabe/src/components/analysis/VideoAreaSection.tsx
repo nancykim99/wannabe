@@ -1,15 +1,47 @@
-import { StyleSheet, View, Text } from 'react-native';
+import { useState, useRef, useEffect } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-export default function VideoAreaSection() {
+type Props = {
+  isPlaying: boolean;
+  onTogglePlay: () => void;
+};
+
+export default function VideoAreaSection({ isPlaying, onTogglePlay }: Props) {
+  const [showIndicator, setShowIndicator] = useState(false);
+  const timeoutRef = useRef<NodeJS.Timeout | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timeoutRef.current) {
+        clearTimeout(timeoutRef.current);
+      }
+    };
+  }, []);
+
+  const handlePress = () => {
+    onTogglePlay();
+    setShowIndicator(true);
+
+    if (timeoutRef.current) {
+      clearTimeout(timeoutRef.current);
+    }
+
+    timeoutRef.current = setTimeout(() => {
+      setShowIndicator(false);
+    }, 1500);
+  };
+
   return (
     <View style={styles.container}>
-      <View style={styles.videoCard}>
+      <Pressable style={styles.videoCard} onPress={handlePress}>
         <View style={styles.videoBackground}>
-          <View style={styles.centerIndicator}>
-            <Text style={styles.indicatorText}>▶</Text>
-          </View>
+          {showIndicator && (
+            <View style={styles.centerIndicator}>
+              <Text style={styles.indicatorText}>{isPlaying ? 'Ⅱ' : '▶'}</Text>
+            </View>
+          )}
         </View>
-      </View>
+      </Pressable>
     </View>
   );
 }
