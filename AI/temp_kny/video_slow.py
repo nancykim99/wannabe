@@ -48,12 +48,12 @@ def slow_video(input_path: str, output_path: str) -> None:
     # -an          : 음성 제거 (슬로우 시 음성 싱크 깨짐)
     # -crf 18      : 거의 무손실 품질
     cmd = [
-        "ffmpeg", "-y",
-        "-i", input_path,
-        "-vf", f"setpts={factor:.1f}*PTS",
-        "-an",
-        "-c:v", "libx264",
-        "-crf", "18",
+        "ffmpeg", "-y", # 파일 덮어쓰기
+        "-i", input_path, # 입력 파일 경로
+        "-vf", f"setpts={factor:.1f}*PTS", # 각 프레임 표시된 시각
+        "-an", # 오디오 트랙 제거
+        "-c:v", "libx264", # 출력 코덱 : H.264
+        "-crf", "18", # 화질 설정 : 18 (거의 무손실)
         output_path,
     ]
 
