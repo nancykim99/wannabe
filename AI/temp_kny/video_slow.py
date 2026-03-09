@@ -45,6 +45,20 @@ def slow_video(input_path: str, output_path: str) -> None:
     # ── fps 추출 → 슬로우 배속 결정 ──────────────────────────────────────────
     get_fps(input_path)  # fps 확인 로그 출력
     factor = 5
+    
+    # ── 음성 트랙 존재 여부 확인 ─────────────────────────────────────────────
+    probe = subprocess.run(
+        [
+            "ffprobe", "-v", "error",
+            "-select_streams", "a:0",
+            "-show_entries", "stream=codec_type",
+            "-of", "default=noprint_wrappers=1",
+            input_path,
+        ],
+        capture_output=True, text=True,
+    )
+    has_audio = "codec_type=audio" in probe.stdout
+    print(f"[INFO] 음성 트랙: {'있음' if has_audio else '없음'}")
 
     # ── ffmpeg 슬로우 변환 ────────────────────────────────────────────────────
     # setpts=N*PTS  : 영상을 N배 슬로우
@@ -56,7 +70,7 @@ def slow_video(input_path: str, output_path: str) -> None:
         "ffmpeg", "-y", # 파일 덮어쓰기
         "-i", input_path, # 입력 파일 경로
         "-vf", f"setpts={factor:.1f}*PTS", # 각 프레임 표시된 시각
-        "-af", "atempo=0.5,atempo=0.4", # 음성도 같이 슬로우 처린
+         *(["-af", "atempo=0.5,atempo=0.4"] if has_audio else ["-an"]), # 음성 있으면, 음성도 같이 슬로우 처린
         "-c:v", "libx264", # 출력 코덱 : H.264
         "-crf", "18", # 화질 설정 : 18 (거의 무손실)
         output_path,
