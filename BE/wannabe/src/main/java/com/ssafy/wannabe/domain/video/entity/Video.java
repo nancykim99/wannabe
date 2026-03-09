@@ -2,8 +2,8 @@ package com.ssafy.wannabe.domain.video.entity;
 
 import com.ssafy.wannabe.common.BaseEntity;
 import com.ssafy.wannabe.domain.user.entity.User;
-import com.ssafy.wannabe.domain.video.enums.VideoKind;
-import com.ssafy.wannabe.domain.video.enums.VideoStatus;
+import com.ssafy.wannabe.domain.video.entity.enums.VideoKind;
+import com.ssafy.wannabe.domain.video.entity.enums.VideoStatus;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Builder;

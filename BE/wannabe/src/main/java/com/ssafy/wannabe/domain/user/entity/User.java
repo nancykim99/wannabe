@@ -1,7 +1,7 @@
 package com.ssafy.wannabe.domain.user.entity;
 
 import com.ssafy.wannabe.common.BaseEntity;
-import com.ssafy.wannabe.domain.user.enums.UserStatus;
+import com.ssafy.wannabe.domain.user.entity.enums.UserStatus;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Builder;
