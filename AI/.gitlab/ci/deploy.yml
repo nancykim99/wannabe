@@ -1,0 +1,6 @@
+deploy:
+  stage: deploy
+  script:
+    - echo "Deploy step is intentionally placeholder"
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'

@@ -1,0 +1,13 @@
+default:
+  image: python:3.11
+
+stages:
+  - lint
+  - test
+  - build
+  - deploy
+
+before_script:
+  - python --version
+  - pip install --upgrade pip
+  - pip install -r requirements-common.txt
