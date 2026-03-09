@@ -16,6 +16,10 @@ public enum ErrorCode {
 	USER_NOT_FOUND("USER_NOT_FOUND", "유저를 찾을 수 없습니다", HttpStatus.NOT_FOUND),
 	DUPLICATE_EMAIL("DUPLICATE_EMAIL", "이미 사용 중인 이메일입니다", HttpStatus.CONFLICT),
 
+	// 분석
+	ANALYSIS_NOT_FOUND("ANALYSIS_NOT_FOUND", "분석을 찾을 수 없습니다", HttpStatus.NOT_FOUND),
+	ANALYSIS_FORBIDDEN("ANALYSIS_FORBIDDEN", "해당 분석에 접근 권한이 없습니다", HttpStatus.FORBIDDEN),
+
 	// 인증
 	UNAUTHORIZED("UNAUTHORIZED", "인증이 필요합니다", HttpStatus.UNAUTHORIZED),
 	TOKEN_EXPIRED("TOKEN_EXPIRED", "토큰이 만료되었습니다", HttpStatus.UNAUTHORIZED);
