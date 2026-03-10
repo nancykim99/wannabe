@@ -72,35 +72,49 @@ def detect_phases(
     def stamp(idx: int) -> str:
         return ms_to_ts(ts[idx], fps)
 
-    # ── 1. 임팩트 먼저 감지 ───────────────────────────
-    # 스무딩 데이터로 후보 피크 탐색 → raw 데이터로 ±8프레임 내 실제 최솟값 정밀 보정
-    # (Gaussian 스무딩은 피크를 뒤로 밀 수 있어 raw로 보정 필요)
-    minima, _ = find_peaks(-hw_s, prominence=0.03, distance=10)
-    candidate = (
-        int(minima[np.argmin(hw_s[minima])]) if len(minima)
+    # ── PASS 1: 러프 임팩트 감지 (토스 피크 탐색 범위 제한용) ─
+    # 스무딩 최솟값으로 러프 임팩트 추정 → 이 이전 구간에서만 토스 탐색
+    minima_rough, _ = find_peaks(-hw_s, prominence=0.03, distance=10)
+    rough_impact = (
+        int(minima_rough[np.argmin(hw_s[minima_rough])]) if len(minima_rough)
         else int(np.argmin(hw_s))
     )
-    refine_start = max(0, candidate - 8)
-    refine_end   = min(n, candidate + 8)
-    impact = refine_start + int(np.argmin(hw_y[refine_start:refine_end]))
+
+    # ── 1. 토스 피크 감지 (러프 임팩트 이전 구간에서만) ──
+    # 트로피 자세·피니쉬 구간의 L_WRIST 상승을 오감지하지 않도록
+    # 러프 임팩트 이전으로 탐색 범위 제한
+    # 스무딩 피크 후보 이후 raw가 현저히 낮으면(가짜 토스) raw 최솟값으로 교체
+    TOSS_REFINE_THRESH = 0.03
+    toss_range_end = max(1, rough_impact)
+    toss_peaks_s, _ = find_peaks(-tw_s[:toss_range_end], prominence=0.02)
+    if len(toss_peaks_s):
+        candidate = int(toss_peaks_s[-1])
+        post_min  = float(np.min(tw_y[candidate:toss_range_end])) if candidate < toss_range_end - 1 else tw_y[candidate]
+        if post_min < tw_y[candidate] - TOSS_REFINE_THRESH:
+            toss_peak = candidate + int(np.argmin(tw_y[candidate:toss_range_end]))
+        else:
+            toss_peak = candidate
+    else:
+        toss_peak = int(np.argmin(tw_y[:toss_range_end]))
+
+    # ── 2. 임팩트 정밀 감지 (토스 이후 RAW 로컬 최솟값) ─
+    # 트로피 자세와 임팩트가 동시에 감지되는 문제 해결:
+    # 토스 피크 이후 최소 갭에서 RAW 로컬 최솟값 중 y가 가장 작은 것 = 임팩트
+    HIT_AFTER_TOSS_MIN = 5
+    HIT_AFTER_TOSS_MAX = 30
+    impact_s = min(toss_peak + HIT_AFTER_TOSS_MIN, n - 1)
+    impact_e = min(toss_peak + HIT_AFTER_TOSS_MAX, n)
+    sub_hw_y = hw_y[impact_s:impact_e]
+    local_mins, _ = find_peaks(-sub_hw_y, prominence=0.01)
+    if len(local_mins):
+        impact = impact_s + int(local_mins[np.argmin(sub_hw_y[local_mins])])
+    else:
+        impact = impact_s + int(np.argmin(sub_hw_y))
     backswing_end = impact
 
-    # ── 2. 토스 종료 = 공 릴리즈 (손목 최고점) ────────
-    # 임팩트 이전 최대 90프레임(3초) 내에서 토스 손목 피크를 모두 찾고
-    # 임팩트에 가장 가까운 마지막 피크 = 진짜 토스 (가짜 토스는 더 앞에 위치)
-    # → 임팩트 직전 15프레임은 제외 (손목이 임팩트 근처에서도 높아지는 케이스 방지)
-    TOSS_IMPACT_GAP = 15
-    search_start = max(0, impact - 90)
-    toss_search_end = max(search_start + 1, impact - TOSS_IMPACT_GAP)
-    seg = tw_s[search_start:toss_search_end]
-    toss_peaks, _ = find_peaks(-seg, prominence=0.02)
-    if len(toss_peaks):
-        toss_peak = search_start + int(toss_peaks[-1])  # 임팩트에 가장 가까운 피크
-    else:
-        toss_peak = search_start + int(np.argmin(seg))  # fallback: 전역 최솟값
-    
     # ── 3. 토스 시작 = 팔이 올라가기 시작하는 시점 ───
     # toss_peak에서 역방향으로 tw_v > 0 (내려가는) 구간 마지막 프레임 이후
+    search_start = max(0, toss_peak - 90)
     seg_before  = tw_v[search_start:toss_peak]
     down_before = np.where(seg_before > 0.003)[0]
     toss_start  = (
@@ -232,28 +246,3 @@ def save_json(phases: dict, ts: np.ndarray, out_path: str) -> None:
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(result, f, ensure_ascii=False, indent=2)
     print(f"[INFO] 타임스탬프 저장: {out_path}")
-
-
-# ── 메인 ────────────────────────────────────────────
-if __name__ == "__main__":
-    # 사용법: python detect_serve_phases.py <json> <fps> <handed> <debug> <output_json>
-    # 예시:   python detect_serve_phases.py pose_output.json 30 right 0 phases.json
-    json_path   = sys.argv[1] if len(sys.argv) > 1 else "pose_output.json"
-    fps         = float(sys.argv[2]) if len(sys.argv) > 2 else 30.0
-    handed      = sys.argv[3] if len(sys.argv) > 3 else "right"
-    debug       = (sys.argv[4] != "0") if len(sys.argv) > 4 else True
-    output_json = sys.argv[5] if len(sys.argv) > 5 else "phases.json"
-
-    with open(json_path, encoding="utf-8") as f:
-        data = json.load(f)
-
-    detected = sum(1 for d in data if d["detected"])
-    total    = len(data)
-    print(f"[INFO] {total}프레임 | 감지 {detected}프레임 | {fps}fps | {handed}손잡이")
-
-    phases, frames, ts, tw_s, hw_s = detect_phases(data, fps, handed)
-    print_result(phases, frames)
-    save_json(phases, ts, output_json)
-
-    if debug:
-        plot_debug(phases, frames, ts, tw_s, hw_s, fps)
