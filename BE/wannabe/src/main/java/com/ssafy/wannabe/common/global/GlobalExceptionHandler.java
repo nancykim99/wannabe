@@ -8,7 +8,6 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
-import org.springframework.web.bind.MissingRequestHeaderException;
 
 import com.ssafy.wannabe.common.exception.BusinessException;
 import com.ssafy.wannabe.common.exception.ErrorCode;
@@ -48,7 +47,7 @@ public class GlobalExceptionHandler {
 	// 필수 헤더 누락
 	@ExceptionHandler(MissingRequestHeaderException.class)
 	public ResponseEntity<ApiResponse<Object>> handleMissingRequestHeader(MissingRequestHeaderException e) {
-		String message = "필수 헤더가 없습니다: " + e.getHeaderName();
+		String message = "필수 헤더가 누락되었습니다: " + e.getHeaderName();
 		log.warn("[MissingRequestHeaderException] {}", message);
 
 		return ResponseEntity
@@ -74,16 +73,5 @@ public class GlobalExceptionHandler {
 		return ResponseEntity
 			.internalServerError()
 			.body(ApiResponse.of(HttpStatus.INTERNAL_SERVER_ERROR, "서버 내부 오류입니다", null));
-	}
-
-	// 필수 헤더 누락 (X-User-Id 등)
-	@ExceptionHandler(MissingRequestHeaderException.class)
-	public ResponseEntity<ApiResponse<Object>> handleMissingRequestHeaderException(MissingRequestHeaderException e) {
-		String message = "필수 헤더가 누락되었습니다: " + e.getHeaderName();
-		log.warn("[MissingRequestHeaderException] {}", message);
-
-		return ResponseEntity
-			.badRequest()
-			.body(ApiResponse.of(HttpStatus.BAD_REQUEST, message, null));
 	}
 }

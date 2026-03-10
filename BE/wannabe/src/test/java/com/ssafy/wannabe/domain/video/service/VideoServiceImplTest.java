@@ -51,7 +51,8 @@ class VideoServiceImplTest {
     @InjectMocks
     private VideoServiceImpl videoService;
 
-    private static final String BUCKET = "videos";
+    private static final String TARGET_BUCKET = "target";
+    private static final String WANNABES_BUCKET = "wannabes";
     private static final UUID USER_ID = UUID.fromString("3fa85f64-5717-4562-b3fc-2c963f66afa6");
     private static final UUID VIDEO_ID = UUID.randomUUID();
     private static final String FILE_NAME = "swing.mp4";
@@ -59,7 +60,8 @@ class VideoServiceImplTest {
     @BeforeEach
     void setUp() {
         // @Value 필드 주입 대체
-        ReflectionTestUtils.setField(videoService, "bucket", BUCKET);
+        ReflectionTestUtils.setField(videoService, "targetBucket", TARGET_BUCKET);
+        ReflectionTestUtils.setField(videoService, "wannabesBucket", WANNABES_BUCKET);
     }
 
     @Nested
@@ -80,8 +82,8 @@ class VideoServiceImplTest {
                 return video;
             }).when(videoRepository).save(any(Video.class));
 
-            String expectedS3Key = "videos/" + VIDEO_ID + "/" + FILE_NAME;
-            URL mockUrl = new URL("http://localhost:9000/" + BUCKET + "/" + expectedS3Key
+            String expectedS3Key = VIDEO_ID + "/" + FILE_NAME;
+            URL mockUrl = new URL("http://localhost:9000/" + TARGET_BUCKET + "/" + expectedS3Key
                     + "?X-Amz-Signature=mocksig");
             Instant mockExpiry = Instant.now().plusSeconds(900);
 
@@ -98,9 +100,9 @@ class VideoServiceImplTest {
             VideoUploadResponse response = videoService.createUploadPresignedUrl(USER_ID, request);
 
             // then
-            assertThat(response.getVideoId()).isEqualTo(VIDEO_ID);
-            assertThat(response.getUploadUrl()).isEqualTo(mockUrl.toString());
-            assertThat(response.getExpiresAt()).isEqualTo(mockExpiry);
+            assertThat(response.videoId()).isEqualTo(VIDEO_ID);
+            assertThat(response.uploadUrl()).isEqualTo(mockUrl.toString());
+            assertThat(response.expiresAt()).isEqualTo(mockExpiry);
         }
 
         @Test
@@ -132,8 +134,8 @@ class VideoServiceImplTest {
 
             Video savedVideo = videoCaptor.getValue();
             assertThat(savedVideo.getStatus()).isEqualTo(VideoStatus.UPLOADING);
-            assertThat(savedVideo.getS3Key()).isEqualTo("videos/" + VIDEO_ID + "/" + FILE_NAME);
-            assertThat(savedVideo.getS3Bucket()).isEqualTo(BUCKET);
+            assertThat(savedVideo.getS3Key()).isEqualTo(VIDEO_ID + "/" + FILE_NAME);
+            assertThat(savedVideo.getS3Bucket()).isEqualTo(TARGET_BUCKET);
             assertThat(savedVideo.getContentType()).isEqualTo("video/mp4");
             assertThat(savedVideo.getKind()).isEqualTo(VideoKind.ANALYSIS_TARGET);
         }
@@ -151,8 +153,9 @@ class VideoServiceImplTest {
                 return video;
             }).when(videoRepository).save(any(Video.class));
 
+            PresignedPutObjectRequest presignedReq = mockPresignedRequest();
             given(s3Presigner.presignPutObject(any(PutObjectPresignRequest.class)))
-                    .willReturn(mockPresignedRequest());
+                    .willReturn(presignedReq);
 
             VideoUploadRequest request = buildRequest(FILE_NAME,
                     VideoUploadRequest.VideoKindRequest.WANNABES);
@@ -179,8 +182,9 @@ class VideoServiceImplTest {
                 return video;
             }).when(videoRepository).save(any(Video.class));
 
+            PresignedPutObjectRequest presignedReq = mockPresignedRequest();
             given(s3Presigner.presignPutObject(any(PutObjectPresignRequest.class)))
-                    .willReturn(mockPresignedRequest());
+                    .willReturn(presignedReq);
 
             VideoUploadRequest request = buildRequest(FILE_NAME,
                     VideoUploadRequest.VideoKindRequest.TARGET);
@@ -194,9 +198,9 @@ class VideoServiceImplTest {
             verify(s3Presigner).presignPutObject(presignCaptor.capture());
 
             PutObjectPresignRequest capturedPresignReq = presignCaptor.getValue();
-            assertThat(capturedPresignReq.putObjectRequest().bucket()).isEqualTo(BUCKET);
+            assertThat(capturedPresignReq.putObjectRequest().bucket()).isEqualTo(TARGET_BUCKET);
             assertThat(capturedPresignReq.putObjectRequest().key())
-                    .isEqualTo("videos/" + VIDEO_ID + "/" + FILE_NAME);
+                    .isEqualTo(VIDEO_ID + "/" + FILE_NAME);
             assertThat(capturedPresignReq.putObjectRequest().contentType()).isEqualTo("video/mp4");
         }
     }

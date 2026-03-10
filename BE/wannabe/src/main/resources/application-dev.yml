@@ -29,7 +29,9 @@ cloud:
   aws:
     s3:
       endpoint: ${MINIO_ENDPOINT}
-      bucket: ${MINIO_BUCKET}
+      bucket:
+        target: ${MINIO_BUCKET_TARGET}
+        wannabes: ${MINIO_BUCKET_WANNABES}
     credentials:
       access-key: ${MINIO_ACCESS_KEY}
       secret-key: ${MINIO_SECRET_KEY}

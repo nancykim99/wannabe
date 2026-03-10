@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.data.jpa.mapping.JpaMetamodelMappingContext;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -28,6 +29,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @WebMvcTest(VideoController.class)
+@MockBean(JpaMetamodelMappingContext.class)
 @DisplayName("VideoController 통합 테스트")
 class VideoControllerTest {
 
@@ -55,11 +57,11 @@ class VideoControllerTest {
         void shouldReturn200WithUploadResponse() throws Exception {
             // given
             Instant expiresAt = Instant.now().plusSeconds(900);
-            VideoUploadResponse serviceResponse = VideoUploadResponse.builder()
-                    .videoId(VIDEO_ID)
-                    .uploadUrl("http://localhost:9000/videos/mock-key?X-Amz-Signature=abc")
-                    .expiresAt(expiresAt)
-                    .build();
+            VideoUploadResponse serviceResponse = new VideoUploadResponse(
+                    VIDEO_ID,
+                    "http://localhost:9000/videos/mock-key?X-Amz-Signature=abc",
+                    expiresAt
+            );
 
             given(videoService.createUploadPresignedUrl(any(UUID.class), any(VideoUploadRequest.class)))
                     .willReturn(serviceResponse);
@@ -94,11 +96,11 @@ class VideoControllerTest {
         void shouldAcceptWannabesKind() throws Exception {
             // given
             given(videoService.createUploadPresignedUrl(any(UUID.class), any(VideoUploadRequest.class)))
-                    .willReturn(VideoUploadResponse.builder()
-                            .videoId(VIDEO_ID)
-                            .uploadUrl("http://localhost:9000/videos/mock-key?X-Amz-Signature=abc")
-                            .expiresAt(Instant.now().plusSeconds(900))
-                            .build());
+                    .willReturn(new VideoUploadResponse(
+                            VIDEO_ID,
+                            "http://localhost:9000/videos/mock-key?X-Amz-Signature=abc",
+                            Instant.now().plusSeconds(900)
+                    ));
 
             String requestBody = objectMapper.writeValueAsString(
                     Map.of("fileName", "athlete.mp4", "kind", "WANNABES"));
