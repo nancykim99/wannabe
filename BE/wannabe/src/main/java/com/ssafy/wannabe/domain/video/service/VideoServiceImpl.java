@@ -45,8 +45,8 @@ public class VideoServiceImpl implements VideoService {
         // 1. Video 레코드 생성 (상태: UPLOADING) - s3Key는 ID 확정 후 업데이트
         Video video = Video.builder()
                 .user(user)
-                .kind(request.getKind().toVideoKind())
-                .fileName(request.getFileName())
+                .kind(request.kind().toVideoKind())
+                .fileName(request.fileName())
                 .s3Bucket(bucket)
                 .s3Key("pending")           // ID 생성 전 임시값; 아래서 즉시 교체
                 .contentType(CONTENT_TYPE)
@@ -56,7 +56,7 @@ public class VideoServiceImpl implements VideoService {
         videoRepository.save(video);    // Hibernate가 UUID를 생성하여 video.getId() 확정
 
         // 2. S3 Key 확정: videos/{videoId}/{fileName}
-        String s3Key = "videos/" + video.getId() + "/" + request.getFileName();
+        String s3Key = "videos/" + video.getId() + "/" + request.fileName();
         video.updateS3Key(s3Key);       // dirty-checking으로 트랜잭션 커밋 시 반영
 
         // 3. Presigned PUT URL 생성
@@ -78,10 +78,10 @@ public class VideoServiceImpl implements VideoService {
             throw new BusinessException(ErrorCode.S3_PRESIGN_FAILED);
         }
 
-        return VideoUploadResponse.builder()
-                .videoId(video.getId())
-                .uploadUrl(presigned.url().toString())
-                .expiresAt(presigned.expiration())
-                .build();
+        return new VideoUploadResponse(
+                video.getId(),
+                presigned.url().toString(),
+                presigned.expiration()
+        );
     }
 }
