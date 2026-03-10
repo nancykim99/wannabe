@@ -81,32 +81,43 @@ def detect_phases(
     else:
         toss_peak = int(np.argmin(toss_y_smooth))
 
-    # ── 2. 임팩트 감지 (토스 이후 스윙 손목 첫 번째 최고점) ─────────
-    # 스윙 손목이 토스 이후 가장 높이 올라가는 첫 번째 피크 = 임팩트
-    # - 창을 60으로 넓혀 실제 임팩트가 범위 밖으로 나가는 문제 해결
-    # - smooth signal + find_peaks(첫 번째 피크)로 팔로우스루 오감지 방지
-    HIT_AFTER_TOSS_MIN = 5
-    HIT_AFTER_TOSS_MAX = 60
-    impact_s = min(toss_peak + HIT_AFTER_TOSS_MIN, n_frames - 1)
-    impact_e = min(toss_peak + HIT_AFTER_TOSS_MAX, n_frames)
-    swing_smooth_sub = swing_y_smooth[impact_s:impact_e]
-    impact_candidates, _ = find_peaks(-swing_smooth_sub, prominence=0.02)
-    if len(impact_candidates):
-        raw_impact = impact_s + int(impact_candidates[0])
-    else:
-        raw_impact = impact_s + int(np.argmin(swing_smooth_sub))
+    # ── 2. 임팩트 감지 ──────────────────────────────────────────────────
+    # 전략:
+    #   [갭 있음] Mediapipe 빠른 스윙 감지 실패 → 갭 직전 마지막 프레임 + 갭 내 연장
+    #   [갭 없음] RAW 손목 궤도 첫 번째 prominent peak = 임팩트
+    #             (smooth 사용 시 follow-through와 뭉개져 오감지 → raw 사용)
+    HIT_AFTER_TOSS_MIN       = 5
+    HIT_AFTER_TOSS_MAX_TIGHT = 30   # 갭 없을 때 탐색 범위 (follow-through 방지)
+    HIT_AFTER_TOSS_MAX_WIDE  = 60   # 갭 감지용 프로브 범위
+    IMPACT_GAP_THRESHOLD_MS  = 15_000  # 15s slow = 0.25s original
+    GAP_FRACTION             = 0.15    # 갭의 15%를 백스윙에 추가
+    GAP_EXTRA_MS             = 2_000   # 추가 2 프레임 (1fps 슬로우 기준)
 
-    # 임팩트 직전 대형 감지 갭(빠른 스윙으로 Mediapipe 실패) 처리
-    # → 갭 직전 마지막 감지 프레임 = 백스윙 종료 / 피니쉬 시작
-    # → 갭의 GAP_FRACTION 만큼 추가로 백스윙에 포함 (실제 임팩트가 갭 안에 있음)
-    IMPACT_GAP_THRESHOLD_MS = 15_000  # 15s slow = 0.25s original
-    GAP_FRACTION = 0.15               # 갭의 15%를 백스윙 구간에 추가
-    GAP_EXTRA_MS = 2_000              # 추가 2 프레임 (1fps 슬로우 기준)
-    if raw_impact > 0 and (ts[raw_impact] - ts[raw_impact - 1]) > IMPACT_GAP_THRESHOLD_MS:
-        impact = raw_impact - 1  # 갭 직전 마지막 감지 프레임
-        gap_ms = float(ts[raw_impact] - ts[raw_impact - 1])
+    impact_s = min(toss_peak + HIT_AFTER_TOSS_MIN, n_frames - 1)
+
+    # 넓은 창에서 대형 감지 갭 먼저 탐색
+    probe_e = min(toss_peak + HIT_AFTER_TOSS_MAX_WIDE, n_frames)
+    gap_idx = next(
+        (i for i in range(impact_s, probe_e)
+         if i > 0 and ts[i] - ts[i - 1] > IMPACT_GAP_THRESHOLD_MS),
+        None,
+    )
+
+    if gap_idx is not None:
+        # 갭 감지: 갭 직전 마지막 감지 프레임 + 갭 내 연장
+        impact = gap_idx - 1
+        gap_ms = float(ts[gap_idx] - ts[gap_idx - 1])
         backswing_end_ts = float(ts[impact]) + gap_ms * GAP_FRACTION + GAP_EXTRA_MS
     else:
+        # 갭 없음: RAW 손목 궤도로 첫 번째 피크 탐색 (tight 창)
+        impact_e = min(toss_peak + HIT_AFTER_TOSS_MAX_TIGHT, n_frames)
+        raw_sub  = swing_y[impact_s:impact_e]
+        impact_candidates, _ = find_peaks(-raw_sub, prominence=0.02)
+        raw_impact = (
+            impact_s + int(impact_candidates[0])
+            if len(impact_candidates)
+            else impact_s + int(np.argmin(raw_sub))
+        )
         impact = raw_impact
         backswing_end_ts = float(ts[impact])
 
