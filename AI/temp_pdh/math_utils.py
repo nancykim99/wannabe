@@ -71,6 +71,7 @@ def extract_key_angles(landmarks: list[Landmark]) -> dict[str, float]:
 
     angles: dict[str, float] = {}
 
+    # TODO: 왼쪽 팔, 어깨 각도 추가
     # 1. 오른쪽 팔꿈치 각도 (어깨 - 팔꿈치 - 손목)
     angles["RightElbow"] = calculate_angle(landmarks[12], landmarks[14], landmarks[16])
 
@@ -92,6 +93,7 @@ def calculate_similarity_for_path(
     user_poses: list[list[Landmark]],
 ) -> tuple[dict[str, float], dict[str, float]]:
     """주어진 DTW 경로 부분집합에 대해 MAE와 유사도 점수(0~100)를 계산합니다."""
+    # TODO: 왼쪽 팔, 어깨 각도 추가
     target_keys = ["RightElbow", "RightKnee", "LeftKnee", "RightShoulder"]
     error_sums: dict[str, float] = dict.fromkeys(target_keys, 0.0)
     counts: dict[str, int] = dict.fromkeys(target_keys, 0)
