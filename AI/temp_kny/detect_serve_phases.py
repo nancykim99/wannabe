@@ -127,16 +127,9 @@ def detect_phases(
     # ── 4. 백스윙 시작 = 토스 종료와 동일 (트로피 자세 진입 시점)
     backswing_start = toss_end
 
-    # ── 5. 피니쉬 시작 ───────────────────────────────
-    # 임팩트 이후 손목이 피크에서 충분히 내려온 시점 (y > 임팩트 y + threshold)
-    # → 백스윙 마지막 장면과 피니쉬 첫 장면이 같아 보이는 문제 방지
-    FINISH_DROP = 0.04
-    impact_y    = hw_s[impact]
-    drop_cands  = np.where(hw_s[impact:] > impact_y + FINISH_DROP)[0]
-    finish_start = (
-        impact + int(drop_cands[0]) if len(drop_cands)
-        else min(impact + 5, n - 1)
-    )
+    # ── 5. 피니쉬 시작 = 백스윙 종료 시점 ──────────────
+    impact_y     = hw_s[impact]
+    finish_start = backswing_end
 
     # ── 6. 피니쉬 종료 ───────────────────────────────
     # 충분히 내려온 상태에서 손목 속도가 거의 0이 되는 시점 (팔로우스루 완료)
