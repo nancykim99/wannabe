@@ -1,5 +1,6 @@
 import { StyleSheet } from 'react-native';
 
+// 3D 아바타 오버레이 스타일
 export const styles = StyleSheet.create({
   container: {
     position: 'absolute',

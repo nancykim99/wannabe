@@ -15,10 +15,13 @@ export default function AnalysisDetailPage() {
 
   return (
     <View style={styles.container}>
+      {/* 오버레이 하단 레이어 */}
       <VideoAreaSection isPlaying={isPlaying} onTogglePlay={handleTogglePlay} />
 
+      {/* 오버레이 중단 레이어 */}
       <ThreeAvatarOverlay />
 
+      {/* 오버레이 최상단 레이어 */}
       <OverlayHeader title="경기 분석" />
 
       <View style={styles.phaseTabsOverlay}>
@@ -30,11 +33,13 @@ export default function AnalysisDetailPage() {
 
 const styles = StyleSheet.create({
   container: {
+    // 전체 화면
     flex: 1,
     position: 'relative',
     backgroundColor: '#0F172A',
   },
   phaseTabsOverlay: {
+    // 단계 탭 오버레이
     position: 'absolute',
     bottom: 40,
     left: 0,
