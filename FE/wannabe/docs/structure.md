@@ -62,7 +62,7 @@
 
 ## 📐 컨벤션 (Convention) 규칙
 
-프로젝트는 코드 품질과 일관성을 유지하기 위해 **ESLint**, **Prettier**, **Husky**, **lint-staged**를 사용합니다.
+프로젝트는 코드 품질과 일관성을 유지하기 위해 **ESLint**, **Prettier**, **Husky**, **lint-staged**를 사용합니다,
 
 1. **Prettier (포매팅 규칙)**
    - `semi: true`: 명령문 끝에 세미콜론(;) 사용
