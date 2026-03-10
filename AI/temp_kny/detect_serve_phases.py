@@ -70,30 +70,16 @@ def detect_phases(
     def stamp(idx: int) -> str:
         return ms_to_ts(ts[idx], fps)
 
-    # ── PASS 1: 러프 임팩트 감지 (토스 피크 탐색 범위 제한용) ─
-    # 스무딩 최솟값으로 러프 임팩트 추정 → 이 이전 구간에서만 토스 탐색
-    minima_rough, _ = find_peaks(-swing_y_smooth, prominence=0.03, distance=10)
-    rough_impact = (
-        int(minima_rough[np.argmin(swing_y_smooth[minima_rough])]) if len(minima_rough)
-        else int(np.argmin(swing_y_smooth))
-    )
-
-    # ── 1. 토스 피크 감지 (러프 임팩트 이전 구간에서만) ──
-    # 트로피 자세·피니쉬 구간의 L_WRIST 상승을 오감지하지 않도록
-    # 러프 임팩트 이전으로 탐색 범위 제한
-    # 스무딩 피크 후보 이후 raw가 현저히 낮으면(가짜 토스) raw 최솟값으로 교체
-    TOSS_REFINE_THRESH = 0.03
-    toss_range_end = max(1, rough_impact)
-    toss_peaks_s, _ = find_peaks(-toss_y_smooth[:toss_range_end], prominence=0.02)
-    if len(toss_peaks_s):
-        candidate = int(toss_peaks_s[-1])
-        post_min  = float(np.min(toss_y[candidate:toss_range_end])) if candidate < toss_range_end - 1 else toss_y[candidate]
-        if post_min < toss_y[candidate] - TOSS_REFINE_THRESH:
-            toss_peak = candidate + int(np.argmin(toss_y[candidate:toss_range_end]))
-        else:
-            toss_peak = candidate
+    # ── 1. 토스 피크 감지 ─────────────────────────────────────
+    # 서브 토스 특징: 토스 손목이 최고점이면서 스윙 손목보다 현저히 높음
+    # → 모든 토스 손목 피크 후보 중 diff(토스 - 스윙)가 가장 음수인 것 = 서브 토스
+    # (감지 gap 이후 양팔이 함께 올라가는 동작은 diff ≈ 0으로 제외됨)
+    toss_candidates, _ = find_peaks(-toss_y_smooth, prominence=0.02)
+    if len(toss_candidates):
+        diff_at_candidates = toss_y_smooth[toss_candidates] - swing_y_smooth[toss_candidates]
+        toss_peak = int(toss_candidates[int(np.argmin(diff_at_candidates))])
     else:
-        toss_peak = int(np.argmin(toss_y[:toss_range_end]))
+        toss_peak = int(np.argmin(toss_y_smooth))
 
     # ── 2. 임팩트 정밀 감지 (토스 이후 RAW 로컬 최솟값) ─
     # 트로피 자세와 임팩트가 동시에 감지되는 문제 해결:
