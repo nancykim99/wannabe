@@ -81,22 +81,23 @@ def detect_phases(
     else:
         toss_peak = int(np.argmin(toss_y_smooth))
 
-    # ── 2. 임팩트 정밀 감지 (토스 이후 RAW 로컬 최솟값) ─
-    # 트로피 자세와 임팩트가 동시에 감지되는 문제 해결:
-    # 토스 피크 이후 최소 갭에서 RAW 로컬 최솟값 중 y가 가장 작은 것 = 임팩트
+    # ── 2. 임팩트 감지 (토스 이후 스윙 손목 첫 번째 최고점) ─────────
+    # 스윙 손목이 토스 이후 가장 높이 올라가는 첫 번째 피크 = 임팩트
+    # - 창을 60으로 넓혀 실제 임팩트가 범위 밖으로 나가는 문제 해결
+    # - smooth signal + find_peaks(첫 번째 피크)로 팔로우스루 오감지 방지
     HIT_AFTER_TOSS_MIN = 5
-    HIT_AFTER_TOSS_MAX = 30
+    HIT_AFTER_TOSS_MAX = 60
     impact_s = min(toss_peak + HIT_AFTER_TOSS_MIN, n_frames - 1)
     impact_e = min(toss_peak + HIT_AFTER_TOSS_MAX, n_frames)
-    swing_y_sub = swing_y[impact_s:impact_e]
-    local_mins, _ = find_peaks(-swing_y_sub, prominence=0.01)
-    if len(local_mins):
-        impact = impact_s + int(local_mins[np.argmin(swing_y_sub[local_mins])])
+    swing_smooth_sub = swing_y_smooth[impact_s:impact_e]
+    impact_candidates, _ = find_peaks(-swing_smooth_sub, prominence=0.02)
+    if len(impact_candidates):
+        impact = impact_s + int(impact_candidates[0])  # 첫 번째 유의미한 피크 = 임팩트
     else:
-        impact = impact_s + int(np.argmin(swing_y_sub))
+        impact = impact_s + int(np.argmin(swing_smooth_sub))
     # 손목 최고점(impact) 직후 공 접촉까지 2프레임 연장
     backswing_end = min(impact + 2, n_frames - 1)
-
+    
     # ── 3. 토스 시작 = 팔이 올라가기 시작하는 시점 ───
     # toss_peak에서 역방향으로 toss_vel > 0 (내려가는) 구간 마지막 프레임 이후
     search_start = max(0, toss_peak - 90)
