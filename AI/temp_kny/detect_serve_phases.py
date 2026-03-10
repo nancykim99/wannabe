@@ -109,11 +109,10 @@ def detect_phases(
         gap_ms = float(ts[gap_idx] - ts[gap_idx - 1])
         backswing_end_ts = float(ts[impact]) + gap_ms * GAP_FRACTION + GAP_EXTRA_MS
     else:
-        # 갭 없음: smooth 신호의 y 최솟값 = arm이 실제로 가장 높이 올라간 시점 (임팩트)
-        #   raw는 1프레임 noise spike가 있어 오감지 → smooth로만 탐색
+        # 갭 없음: 탐색 창 내 raw 손목 y 최솟값 = 손목 최고점 = 임팩트
         impact_e   = min(toss_peak + HIT_AFTER_TOSS_MAX_TIGHT, n_frames)
-        smooth_sub = swing_y_smooth[impact_s:impact_e]
-        raw_impact = impact_s + int(np.argmin(smooth_sub))
+        raw_sub    = swing_y[impact_s:impact_e]
+        raw_impact = impact_s + int(np.argmin(raw_sub))
         impact = raw_impact
         backswing_end_ts = float(ts[impact])
 
