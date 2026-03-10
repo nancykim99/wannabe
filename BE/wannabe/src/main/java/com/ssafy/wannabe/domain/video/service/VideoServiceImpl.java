@@ -41,14 +41,23 @@ public class VideoServiceImpl implements VideoService {
     private final UserRepository userRepository;
     private final S3Presigner s3Presigner;
 
-    @Value("${cloud.aws.s3.bucket}")
-    private String bucket;
+    @Value("${cloud.aws.s3.bucket.target}")
+    private String targetBucket;
+
+    @Value("${cloud.aws.s3.bucket.wannabes}")
+    private String wannabesBucket;
+
+    private String resolveBucket(VideoUploadRequest.VideoKindRequest kind) {
+        return kind == VideoUploadRequest.VideoKindRequest.TARGET ? targetBucket : wannabesBucket;
+    }
 
     @Override
     @Transactional
     public VideoUploadResponse createUploadPresignedUrl(UUID userId, VideoUploadRequest request) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
+
+        String bucket = resolveBucket(request.kind());
 
         // 1. Video 레코드 생성 (상태: UPLOADING) - s3Key는 ID 확정 후 업데이트
         Video video = Video.builder()
@@ -63,8 +72,8 @@ public class VideoServiceImpl implements VideoService {
         video.updateStatus(VideoStatus.UPLOADING);
         videoRepository.save(video);    // Hibernate가 UUID를 생성하여 video.getId() 확정
 
-        // 2. S3 Key 확정: videos/{videoId}/{fileName}
-        String s3Key = "videos/" + video.getId() + "/" + request.fileName();
+        // 2. S3 Key 확정: {videoId}/{fileName}
+        String s3Key = video.getId() + "/" + request.fileName();
         video.updateS3Key(s3Key);       // dirty-checking으로 트랜잭션 커밋 시 반영
 
         // 3. Presigned PUT URL 생성
