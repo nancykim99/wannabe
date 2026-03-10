@@ -4,7 +4,7 @@ import { useVideoPlayer, VideoView } from 'expo-video';
 import { styles } from './VideoAreaSection.styles';
 
 import OverlayHeader from '@/components/common/header/OverlayHeader';
-import ServePhaseTabs, { PhaseKey } from '@/components/ServePhaseTabs/ServePhaseTabs';
+import ServePhaseTimeline, { PhaseKey } from '@/components/ServePhaseTimeline/ServePhaseTimeline';
 
 type Props = {
   isPlaying: boolean;
@@ -13,7 +13,7 @@ type Props = {
 
 export default function VideoAreaSection({ isPlaying, onTogglePlay }: Props) {
   const [showIndicator, setShowIndicator] = useState(true);
-  const [selectedPhase, setSelectedPhase] = useState<PhaseKey>('toss');
+  const [currentPhase, setCurrentPhase] = useState<PhaseKey>('toss');
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const videoSource =
@@ -66,7 +66,7 @@ export default function VideoAreaSection({ isPlaying, onTogglePlay }: Props) {
           )}
         </Pressable>
         <View style={styles.phaseTabsOverlay}>
-          <ServePhaseTabs selectedPhase={selectedPhase} onPressPhase={setSelectedPhase} />
+          <ServePhaseTimeline currentPhase={currentPhase} onPressPhase={setCurrentPhase} />
         </View>
       </View>
     </View>
