@@ -90,7 +90,7 @@ def detect_phases(
     impact_s = min(toss_peak + HIT_AFTER_TOSS_MIN, n_frames - 1)
     impact_e = min(toss_peak + HIT_AFTER_TOSS_MAX, n_frames)
     swing_smooth_sub = swing_y_smooth[impact_s:impact_e]
-    impact_candidates, _ = find_peaks(-swing_smooth_sub, prominence=0.01)
+    impact_candidates, _ = find_peaks(-swing_smooth_sub, prominence=0.005)
     if len(impact_candidates):
         impact = impact_s + int(impact_candidates[0])  # 첫 번째 유의미한 피크 = 임팩트
     else:
