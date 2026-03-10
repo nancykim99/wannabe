@@ -101,7 +101,7 @@ def detect_phases(
     # 트로피 자세와 임팩트가 동시에 감지되는 문제 해결:
     # 토스 피크 이후 최소 갭에서 RAW 로컬 최솟값 중 y가 가장 작은 것 = 임팩트
     HIT_AFTER_TOSS_MIN = 5
-    HIT_AFTER_TOSS_MAX = 60
+    HIT_AFTER_TOSS_MAX = 30
     impact_s = min(toss_peak + HIT_AFTER_TOSS_MIN, n - 1)
     impact_e = min(toss_peak + HIT_AFTER_TOSS_MAX, n)
     sub_hw_y = hw_y[impact_s:impact_e]
@@ -110,7 +110,8 @@ def detect_phases(
         impact = impact_s + int(local_mins[np.argmin(sub_hw_y[local_mins])])
     else:
         impact = impact_s + int(np.argmin(sub_hw_y))
-    backswing_end = impact
+    # 손목 최고점(impact) 직후 공 접촉까지 2프레임 연장
+    backswing_end = min(impact + 2, n - 1)
 
     # ── 3. 토스 시작 = 팔이 올라가기 시작하는 시점 ───
     # toss_peak에서 역방향으로 tw_v > 0 (내려가는) 구간 마지막 프레임 이후
