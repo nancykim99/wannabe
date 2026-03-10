@@ -19,10 +19,13 @@ public enum ErrorCode {
 	// 분석
 	ANALYSIS_NOT_FOUND("ANALYSIS_NOT_FOUND", "분석을 찾을 수 없습니다", HttpStatus.NOT_FOUND),
 	ANALYSIS_FORBIDDEN("ANALYSIS_FORBIDDEN", "해당 분석에 접근 권한이 없습니다", HttpStatus.FORBIDDEN),
+	ANALYSIS_ALREADY_COMPLETED("ANALYSIS_ALREADY_COMPLETED", "이미 완료된 분석입니다", HttpStatus.CONFLICT),
+	ANALYSIS_RESULT_REQUIRED("ANALYSIS_RESULT_REQUIRED", "분석 성공 시 result_json 은 필수입니다", HttpStatus.BAD_REQUEST),
 
 	// 인증
 	UNAUTHORIZED("UNAUTHORIZED", "인증이 필요합니다", HttpStatus.UNAUTHORIZED),
 	TOKEN_EXPIRED("TOKEN_EXPIRED", "토큰이 만료되었습니다", HttpStatus.UNAUTHORIZED),
+	INVALID_API_KEY("INVALID_API_KEY", "유효하지 않은 API Key 입니다", HttpStatus.UNAUTHORIZED),
 
 	// 비디오
 	VIDEO_NOT_FOUND("VIDEO_NOT_FOUND", "영상을 찾을 수 없습니다", HttpStatus.NOT_FOUND),

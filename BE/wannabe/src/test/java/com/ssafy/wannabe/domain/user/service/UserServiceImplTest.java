@@ -3,13 +3,14 @@ package com.ssafy.wannabe.domain.user.service;
 import com.ssafy.wannabe.domain.user.dto.request.RegisterUserRequest;
 import com.ssafy.wannabe.domain.user.entity.User;
 import com.ssafy.wannabe.domain.user.repository.UserRepository;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
-import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDateTime;
@@ -22,7 +23,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
-@ActiveProfiles("test")
+@DisplayName("UserServiceImpl 단위 테스트")
 class UserServiceImplTest {
 
     @Mock
@@ -33,49 +34,61 @@ class UserServiceImplTest {
 
     private static final UUID USER_ID = UUID.fromString("550e8400-e29b-41d4-a716-446655440000");
 
-    @Test
-    void register_신규사용자_등록_CREATED반환() {
-        RegisterUserRequest request = new RegisterUserRequest(USER_ID);
-
-        User savedUser = User.builder().id(USER_ID).build();
-        ReflectionTestUtils.setField(savedUser, "createdAt", LocalDateTime.now());
-        ReflectionTestUtils.setField(savedUser, "updatedAt", LocalDateTime.now());
-
-        when(userRepository.findById(USER_ID)).thenReturn(Optional.empty());
-        when(userRepository.save(any(User.class))).thenReturn(savedUser);
-
-        UserService.RegisterResult result = userService.register(request);
-
-        assertThat(result.httpStatus()).isEqualTo(HttpStatus.CREATED);
-        assertThat(result.response().userId()).isEqualTo(USER_ID);
-        assertThat(result.response().status()).isEqualTo("ACTIVE");
-        verify(userRepository).save(any(User.class));
+    // BaseEntity의 createdAt/updatedAt은 JPA가 주입하므로 ReflectionTestUtils로 세팅
+    private User makeUser() {
+        User user = User.builder().id(USER_ID).build();
+        ReflectionTestUtils.setField(user, "createdAt", LocalDateTime.now());
+        ReflectionTestUtils.setField(user, "updatedAt", LocalDateTime.now());
+        return user;
     }
 
-    @Test
-    void register_기존사용자_조회_OK반환() {
-        RegisterUserRequest request = new RegisterUserRequest(USER_ID);
+    @Nested
+    @DisplayName("유저 등록")
+    class Register {
 
-        User existingUser = User.builder().id(USER_ID).build();
-        ReflectionTestUtils.setField(existingUser, "createdAt", LocalDateTime.now());
-        ReflectionTestUtils.setField(existingUser, "updatedAt", LocalDateTime.now());
+        @Test
+        @DisplayName("신규 사용자 → save 호출, CREATED 반환")
+        void register_신규사용자_등록_CREATED반환() {
+            RegisterUserRequest request = new RegisterUserRequest(USER_ID);
+            User savedUser = makeUser();
 
-        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(existingUser));
+            when(userRepository.findById(USER_ID)).thenReturn(Optional.empty());
+            when(userRepository.save(any(User.class))).thenReturn(savedUser);
 
-        UserService.RegisterResult result = userService.register(request);
+            UserService.RegisterResult result = userService.register(request);
 
-        assertThat(result.httpStatus()).isEqualTo(HttpStatus.OK);
-        assertThat(result.response().userId()).isEqualTo(USER_ID);
-        verify(userRepository, never()).save(any(User.class));
-    }
+            // RegisterResult(response, httpStatus) 순서
+            assertThat(result.httpStatus()).isEqualTo(HttpStatus.CREATED);
+            assertThat(result.response().userId()).isEqualTo(USER_ID);
+            assertThat(result.response().status()).isEqualTo("ACTIVE");
+            verify(userRepository).save(any(User.class));
+        }
 
-    @Test
-    void register_userId_null_예외발생() {
-        RegisterUserRequest request = new RegisterUserRequest(null);
+        @Test
+        @DisplayName("기존 사용자 → save 미호출, OK 반환")
+        void register_기존사용자_조회_OK반환() {
+            RegisterUserRequest request = new RegisterUserRequest(USER_ID);
+            User existingUser = makeUser();
 
-        doThrow(IllegalArgumentException.class).when(userRepository).findById(null);
+            when(userRepository.findById(USER_ID)).thenReturn(Optional.of(existingUser));
 
-        assertThatThrownBy(() -> userService.register(request))
+            UserService.RegisterResult result = userService.register(request);
+
+            assertThat(result.httpStatus()).isEqualTo(HttpStatus.OK);
+            assertThat(result.response().userId()).isEqualTo(USER_ID);
+            assertThat(result.response().status()).isEqualTo("ACTIVE");
+            verify(userRepository, never()).save(any(User.class));
+        }
+
+        @Test
+        @DisplayName("userId null → IllegalArgumentException 발생")
+        void register_userId_null_예외발생() {
+            RegisterUserRequest request = new RegisterUserRequest(null);
+
+            doThrow(IllegalArgumentException.class).when(userRepository).findById(null);
+
+            assertThatThrownBy(() -> userService.register(request))
                 .isInstanceOf(IllegalArgumentException.class);
+        }
     }
 }
