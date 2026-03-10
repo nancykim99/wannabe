@@ -5,6 +5,7 @@ import com.ssafy.wannabe.common.exception.ErrorCode;
 import com.ssafy.wannabe.domain.user.entity.User;
 import com.ssafy.wannabe.domain.user.repository.UserRepository;
 import com.ssafy.wannabe.domain.video.dto.request.VideoUploadRequest;
+import com.ssafy.wannabe.domain.video.dto.response.VideoDownloadResponse;
 import com.ssafy.wannabe.domain.video.dto.response.VideoUploadResponse;
 import com.ssafy.wannabe.domain.video.entity.Video;
 import com.ssafy.wannabe.domain.video.entity.enums.VideoStatus;
@@ -13,13 +14,20 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
+import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
+import software.amazon.awssdk.services.s3.presigner.model.PresignedGetObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.model.PresignedPutObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignRequest;
 
 import java.time.Duration;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -82,6 +90,39 @@ public class VideoServiceImpl implements VideoService {
                 video.getId(),
                 presigned.url().toString(),
                 presigned.expiration()
+        );
+    }
+
+    @Override
+    public VideoDownloadResponse getDownloadPresignedUrl(UUID videoId) {
+        Video video = videoRepository.findById(videoId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.VIDEO_NOT_FOUND));
+
+        GetObjectRequest getObjectRequest = GetObjectRequest.builder()
+                .bucket(video.getS3Bucket())
+                .key(video.getS3Key())
+                .build();
+
+        GetObjectPresignRequest presignRequest = GetObjectPresignRequest.builder()
+                .signatureDuration(Duration.ofHours(1))
+                .getObjectRequest(getObjectRequest)
+                .build();
+
+        PresignedGetObjectRequest presigned;
+        try {
+            presigned = s3Presigner.presignGetObject(presignRequest);
+        } catch (Exception e) {
+            throw new BusinessException(ErrorCode.S3_PRESIGN_FAILED);
+        }
+
+        Map<String, String> requiredHeaders = presigned.signedHeaders().entrySet().stream()
+                .collect(Collectors.toMap(Map.Entry::getKey, e -> String.join(", ", e.getValue())));
+
+        return new VideoDownloadResponse(
+                video.getId(),
+                presigned.url().toString(),
+                requiredHeaders,
+                presigned.expiration().atOffset(ZoneOffset.UTC)
         );
     }
 }

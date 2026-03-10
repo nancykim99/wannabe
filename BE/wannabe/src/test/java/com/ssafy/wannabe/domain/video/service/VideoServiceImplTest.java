@@ -98,9 +98,9 @@ class VideoServiceImplTest {
             VideoUploadResponse response = videoService.createUploadPresignedUrl(USER_ID, request);
 
             // then
-            assertThat(response.getVideoId()).isEqualTo(VIDEO_ID);
-            assertThat(response.getUploadUrl()).isEqualTo(mockUrl.toString());
-            assertThat(response.getExpiresAt()).isEqualTo(mockExpiry);
+            assertThat(response.videoId()).isEqualTo(VIDEO_ID);
+            assertThat(response.uploadUrl()).isEqualTo(mockUrl.toString());
+            assertThat(response.expiresAt()).isEqualTo(mockExpiry);
         }
 
         @Test
@@ -151,8 +151,9 @@ class VideoServiceImplTest {
                 return video;
             }).when(videoRepository).save(any(Video.class));
 
+            PresignedPutObjectRequest presignedReq = mockPresignedRequest();
             given(s3Presigner.presignPutObject(any(PutObjectPresignRequest.class)))
-                    .willReturn(mockPresignedRequest());
+                    .willReturn(presignedReq);
 
             VideoUploadRequest request = buildRequest(FILE_NAME,
                     VideoUploadRequest.VideoKindRequest.WANNABES);
@@ -179,8 +180,9 @@ class VideoServiceImplTest {
                 return video;
             }).when(videoRepository).save(any(Video.class));
 
+            PresignedPutObjectRequest presignedReq = mockPresignedRequest();
             given(s3Presigner.presignPutObject(any(PutObjectPresignRequest.class)))
-                    .willReturn(mockPresignedRequest());
+                    .willReturn(presignedReq);
 
             VideoUploadRequest request = buildRequest(FILE_NAME,
                     VideoUploadRequest.VideoKindRequest.TARGET);
