@@ -90,13 +90,27 @@ def detect_phases(
     impact_s = min(toss_peak + HIT_AFTER_TOSS_MIN, n_frames - 1)
     impact_e = min(toss_peak + HIT_AFTER_TOSS_MAX, n_frames)
     swing_smooth_sub = swing_y_smooth[impact_s:impact_e]
-    impact_candidates, _ = find_peaks(-swing_smooth_sub, prominence=0.005)
+    impact_candidates, _ = find_peaks(-swing_smooth_sub, prominence=0.02)
     if len(impact_candidates):
-        impact = impact_s + int(impact_candidates[0])  # 첫 번째 유의미한 피크 = 임팩트
+        raw_impact = impact_s + int(impact_candidates[0])
     else:
-        impact = impact_s + int(np.argmin(swing_smooth_sub))
-    # 손목 최고점(impact) 직후 공 접촉까지 2프레임 연장
-    backswing_end = min(impact + 2, n_frames - 1)
+        raw_impact = impact_s + int(np.argmin(swing_smooth_sub))
+
+    # 임팩트 직전 대형 감지 갭(빠른 스윙으로 Mediapipe 실패) 처리
+    # → 갭 직전 마지막 감지 프레임 = 백스윙 종료 / 피니쉬 시작
+    # → 갭의 GAP_FRACTION 만큼 추가로 백스윙에 포함 (실제 임팩트가 갭 안에 있음)
+    IMPACT_GAP_THRESHOLD_MS = 15_000  # 15s slow = 0.25s original
+    GAP_FRACTION = 0.15               # 갭의 15%를 백스윙 구간에 추가
+    GAP_EXTRA_MS = 2_000              # 추가 2 프레임 (1fps 슬로우 기준)
+    if raw_impact > 0 and (ts[raw_impact] - ts[raw_impact - 1]) > IMPACT_GAP_THRESHOLD_MS:
+        impact = raw_impact - 1  # 갭 직전 마지막 감지 프레임
+        gap_ms = float(ts[raw_impact] - ts[raw_impact - 1])
+        backswing_end_ts = float(ts[impact]) + gap_ms * GAP_FRACTION + GAP_EXTRA_MS
+    else:
+        impact = raw_impact
+        backswing_end_ts = float(ts[impact])
+
+    backswing_end = impact
 
     # ── 3. 토스 시작 = 팔이 올라가기 시작하는 시점 ───
     # toss_peak에서 역방향으로 toss_vel > 0 (내려가는) 구간 마지막 프레임 이후
@@ -118,19 +132,20 @@ def detect_phases(
     finish_start   = backswing_end
 
     # ── 6. 피니쉬 종료 ───────────────────────────────
-    # 충분히 내려온 상태에서 손목 속도가 거의 0이 되는 시점 (팔로우스루 완료)
-    # 최대 탐색 범위: 슬로우 영상 기준 90초 이내 (원본 ~1.5s for 60x slow)
-    FINISH_STOP_VEL   = 0.005
+    # 충분히 내려온 후 팔이 다시 위로 올라가기 시작하는 시점 = 팔로우스루 완료
+    # (멈추는 시점이 아닌 다음 동작 시작 시점으로 정의)
+    FINISH_UP_VEL      = -0.008  # 팔이 다시 올라가는 속도 임계값
     FINISH_MAX_SLOW_MS = 90_000  # 슬로우 영상 90s 캡
-    finish_start_ms   = float(ts[finish_start])
-    in_window         = ts[finish_start:] <= finish_start_ms + FINISH_MAX_SLOW_MS
-    finish_search_e   = max(finish_start + int(np.sum(in_window)), finish_start + 1)
-    seg_vel     = swing_vel[finish_start:finish_search_e]
-    seg_y       = swing_y_smooth[finish_start:finish_search_e]
-    fallen      = seg_y > impact_y_smooth + FINISH_DROP
-    slow        = np.abs(seg_vel) < FINISH_STOP_VEL
-    done        = np.where(fallen & slow)[0]
-    finish_end  = (
+    finish_start_ms    = float(ts[finish_start])
+    in_window          = ts[finish_start:] <= finish_start_ms + FINISH_MAX_SLOW_MS
+    finish_search_e    = max(finish_start + int(np.sum(in_window)), finish_start + 1)
+    seg_vel = swing_vel[finish_start:finish_search_e]
+    seg_y   = swing_y_smooth[finish_start:finish_search_e]
+    fallen     = seg_y > impact_y_smooth + FINISH_DROP
+    FINISH_STOP_VEL = 0.005
+    slow       = np.abs(seg_vel) < FINISH_STOP_VEL
+    done       = np.where(fallen & slow)[0]
+    finish_end = (
         finish_start + int(done[0]) if len(done)
         else finish_search_e - 1
     )
@@ -139,8 +154,8 @@ def detect_phases(
         "toss_start":      (toss_start,     stamp(toss_start)),
         "toss_end":        (toss_end,        stamp(toss_end)),
         "backswing_start": (backswing_start, stamp(backswing_start)),
-        "backswing_end":   (backswing_end,   stamp(backswing_end)),
-        "finish_start":    (finish_start,    stamp(finish_start)),
+        "backswing_end":   (backswing_end,   ms_to_ts(backswing_end_ts, fps), backswing_end_ts),
+        "finish_start":    (finish_start,    ms_to_ts(backswing_end_ts, fps), backswing_end_ts),
         "finish_end":      (finish_end,      stamp(finish_end)),
     }, frames, ts, toss_y_smooth, swing_y_smooth
 
@@ -223,10 +238,13 @@ def plot_debug(
 # ── JSON 저장 ─────────────────────────────────────────
 def save_json(phases: dict, ts: np.ndarray, out_path: str) -> None:
     result = {}
-    for phase_key, (idx, timestamp) in phases.items():
+    for phase_key, phase_data in phases.items():
+        idx       = phase_data[0]
+        timestamp = phase_data[1]
+        ts_ms     = phase_data[2] if len(phase_data) > 2 else float(ts[idx])
         result[phase_key] = {
             "timestamp":    timestamp,
-            "timestamp_ms": float(ts[idx]),
+            "timestamp_ms": ts_ms,
         }
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(result, f, ensure_ascii=False, indent=2)
