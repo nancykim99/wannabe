@@ -101,7 +101,7 @@ def detect_phases(
     # 트로피 자세와 임팩트가 동시에 감지되는 문제 해결:
     # 토스 피크 이후 최소 갭에서 RAW 로컬 최솟값 중 y가 가장 작은 것 = 임팩트
     HIT_AFTER_TOSS_MIN = 5
-    HIT_AFTER_TOSS_MAX = 30
+    HIT_AFTER_TOSS_MAX = 60
     impact_s = min(toss_peak + HIT_AFTER_TOSS_MIN, n - 1)
     impact_e = min(toss_peak + HIT_AFTER_TOSS_MAX, n)
     sub_hw_y = hw_y[impact_s:impact_e]
