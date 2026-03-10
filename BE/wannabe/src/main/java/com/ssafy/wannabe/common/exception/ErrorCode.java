@@ -22,7 +22,11 @@ public enum ErrorCode {
 
 	// 인증
 	UNAUTHORIZED("UNAUTHORIZED", "인증이 필요합니다", HttpStatus.UNAUTHORIZED),
-	TOKEN_EXPIRED("TOKEN_EXPIRED", "토큰이 만료되었습니다", HttpStatus.UNAUTHORIZED);
+	TOKEN_EXPIRED("TOKEN_EXPIRED", "토큰이 만료되었습니다", HttpStatus.UNAUTHORIZED),
+
+	// 비디오
+	VIDEO_NOT_FOUND("VIDEO_NOT_FOUND", "영상을 찾을 수 없습니다", HttpStatus.NOT_FOUND),
+	S3_PRESIGN_FAILED("S3_PRESIGN_FAILED", "업로드 URL 생성에 실패했습니다", HttpStatus.INTERNAL_SERVER_ERROR);
 
 	private final String code;
 	private final String message;
