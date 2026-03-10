@@ -97,7 +97,7 @@ def detect_phases(
         impact = impact_s + int(np.argmin(swing_smooth_sub))
     # 손목 최고점(impact) 직후 공 접촉까지 2프레임 연장
     backswing_end = min(impact + 2, n_frames - 1)
-    
+
     # ── 3. 토스 시작 = 팔이 올라가기 시작하는 시점 ───
     # toss_peak에서 역방향으로 toss_vel > 0 (내려가는) 구간 마지막 프레임 이후
     search_start = max(0, toss_peak - 90)
