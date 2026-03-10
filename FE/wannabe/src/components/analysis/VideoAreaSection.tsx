@@ -3,9 +3,6 @@ import { Pressable, Text, View } from 'react-native';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { styles } from './VideoAreaSection.styles';
 
-import OverlayHeader from '@/components/common/header/OverlayHeader';
-import ServePhaseTimeline, { PhaseKey } from '@/components/ServePhaseTimeline/ServePhaseTimeline';
-
 type Props = {
   isPlaying: boolean;
   onTogglePlay: () => void;
@@ -13,7 +10,6 @@ type Props = {
 
 export default function VideoAreaSection({ isPlaying, onTogglePlay }: Props) {
   const [showIndicator, setShowIndicator] = useState(true);
-  const [currentPhase, setCurrentPhase] = useState<PhaseKey>('toss');
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const videoSource =
@@ -49,7 +45,6 @@ export default function VideoAreaSection({ isPlaying, onTogglePlay }: Props) {
 
   return (
     <View style={styles.container}>
-      <OverlayHeader title="경기 분석" />
       <View style={styles.videoCard}>
         <VideoView
           player={player}
@@ -65,9 +60,6 @@ export default function VideoAreaSection({ isPlaying, onTogglePlay }: Props) {
             </View>
           )}
         </Pressable>
-        <View style={styles.phaseTabsOverlay}>
-          <ServePhaseTimeline currentPhase={currentPhase} onPressPhase={setCurrentPhase} />
-        </View>
       </View>
     </View>
   );
