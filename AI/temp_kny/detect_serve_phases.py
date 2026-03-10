@@ -109,10 +109,16 @@ def detect_phases(
         gap_ms = float(ts[gap_idx] - ts[gap_idx - 1])
         backswing_end_ts = float(ts[impact]) + gap_ms * GAP_FRACTION + GAP_EXTRA_MS
     else:
-        # 갭 없음: RAW 손목 궤도 tight 창 내 y 최솟값 = 손목이 가장 높이 올라간 지점
-        impact_e   = min(toss_peak + HIT_AFTER_TOSS_MAX_TIGHT, n_frames)
-        raw_sub    = swing_y[impact_s:impact_e]
-        raw_impact = impact_s + int(np.argmin(raw_sub))
+        # 갭 없음: RAW 손목 궤도 tight 창 내 prominent 피크 중 y 최솟값
+        #   (손목이 가장 높이 올라간 로컬 피크 = 임팩트)
+        impact_e = min(toss_peak + HIT_AFTER_TOSS_MAX_TIGHT, n_frames)
+        raw_sub  = swing_y[impact_s:impact_e]
+        impact_candidates, _ = find_peaks(-raw_sub, prominence=0.02)
+        if len(impact_candidates):
+            best       = impact_candidates[int(np.argmin(raw_sub[impact_candidates]))]
+            raw_impact = impact_s + int(best)
+        else:
+            raw_impact = impact_s + int(np.argmin(raw_sub))
         impact = raw_impact
         backswing_end_ts = float(ts[impact])
 
