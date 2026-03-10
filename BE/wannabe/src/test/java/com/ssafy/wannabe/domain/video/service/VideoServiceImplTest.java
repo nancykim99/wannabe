@@ -153,12 +153,13 @@ class VideoServiceImplTest {
                 return video;
             }).when(videoRepository).save(any(Video.class));
 
-            PresignedPutObjectRequest presignedReq = mockPresignedRequest();
+            // ✅ 변수로 먼저 분리
+            PresignedPutObjectRequest presignedRequest = mockPresignedRequest();
             given(s3Presigner.presignPutObject(any(PutObjectPresignRequest.class)))
-                    .willReturn(presignedReq);
+                .willReturn(presignedRequest);
 
             VideoUploadRequest request = buildRequest(FILE_NAME,
-                    VideoUploadRequest.VideoKindRequest.WANNABES);
+                VideoUploadRequest.VideoKindRequest.WANNABES);
 
             // when
             videoService.createUploadPresignedUrl(USER_ID, request);
@@ -182,25 +183,26 @@ class VideoServiceImplTest {
                 return video;
             }).when(videoRepository).save(any(Video.class));
 
-            PresignedPutObjectRequest presignedReq = mockPresignedRequest();
+            // ✅ 변수로 먼저 분리
+            PresignedPutObjectRequest presignedRequest = mockPresignedRequest();
             given(s3Presigner.presignPutObject(any(PutObjectPresignRequest.class)))
-                    .willReturn(presignedReq);
+                .willReturn(presignedRequest);
 
             VideoUploadRequest request = buildRequest(FILE_NAME,
-                    VideoUploadRequest.VideoKindRequest.TARGET);
+                VideoUploadRequest.VideoKindRequest.TARGET);
 
             // when
             videoService.createUploadPresignedUrl(USER_ID, request);
 
-            // then: presignPutObject 호출 시 PutObjectPresignRequest 내용 검증
+            // then
             ArgumentCaptor<PutObjectPresignRequest> presignCaptor =
-                    ArgumentCaptor.forClass(PutObjectPresignRequest.class);
+                ArgumentCaptor.forClass(PutObjectPresignRequest.class);
             verify(s3Presigner).presignPutObject(presignCaptor.capture());
 
             PutObjectPresignRequest capturedPresignReq = presignCaptor.getValue();
             assertThat(capturedPresignReq.putObjectRequest().bucket()).isEqualTo(TARGET_BUCKET);
             assertThat(capturedPresignReq.putObjectRequest().key())
-                    .isEqualTo(VIDEO_ID + "/" + FILE_NAME);
+                .isEqualTo(VIDEO_ID + "/" + FILE_NAME);
             assertThat(capturedPresignReq.putObjectRequest().contentType()).isEqualTo("video/mp4");
         }
     }
