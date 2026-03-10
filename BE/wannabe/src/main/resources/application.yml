@@ -44,6 +44,11 @@ springdoc:
   default-consumes-media-type: application/json
   default-produces-media-type: application/json
 
+# AI 서버 인증 키 (X-API-Key 헤더 검증에 사용)
+ai:
+  api-key: ${AI_API_KEY:local-ai-api-key}   # 운영 환경에선 환경변수로 주입
+
+
 # 로깅 공통
 logging:
   level:
