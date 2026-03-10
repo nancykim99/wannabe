@@ -54,15 +54,27 @@ export const styles = StyleSheet.create({
     backgroundColor: ACTIVE_COLOR,
   },
 
-  segmentTouchRow: {
+  // 텍스트 줄만 담당 : 터치와 표시 역할을 분리해서 라인 영역까지 누를 수 있게 함
+  labelRow: {
     flexDirection: 'row',
     marginTop: 18,
   },
 
-  segmentButton: {
+  labelItem: {
     flex: 1,
     alignItems: 'center',
     paddingVertical: 8,
+  },
+
+  // 타임라인 전체를 덮는 투명 터치 레이어 : 라인/점/글자 어느 영역을 눌러도 같은 구간이 선택되도록 함
+  touchOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    flexDirection: 'row',
+  },
+
+  // 3개 구간을 동일한 크기로 분할하는 터치 영역
+  touchSegment: {
+    flex: 1,
   },
 
   labelText: {

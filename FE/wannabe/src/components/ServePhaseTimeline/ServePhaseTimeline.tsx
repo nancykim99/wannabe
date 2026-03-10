@@ -46,23 +46,30 @@ export default function ServePhaseTimeline({ progress, currentPhase, onPressPhas
         </View>
 
         {/* 구간 터치 영역 */}
-        {/* → 텍스트만 아니라 각 구간 전체를 눌러도 선택되도록 구현 */}
-        <View style={styles.segmentTouchRow}>
+        {/* 라벨은 표시만 하고, 터치는 별도 overlay에서 처리 */}
+        <View style={styles.labelRow}>
           {SERVE_PHASE_LABELS.map((phase) => {
             const isActive = currentPhase === phase.key;
 
             return (
-              <Pressable
-                key={phase.key}
-                style={styles.segmentButton}
-                onPress={() => onPressPhase(phase.key)}
-              >
+              <View key={phase.key} style={styles.labelItem}>
                 <Text style={[styles.labelText, isActive && styles.activeLabelText]}>
                   {phase.label}
                 </Text>
-              </Pressable>
+              </View>
             );
           })}
+        </View>
+
+        {/* 타임라인 전체를 덮는 투명 터치 레이어 추가 : 기존에는 글자 영역만 Pressable이라 라인/점 터치가 안됨 */}
+        <View style={styles.touchOverlay}>
+          {SERVE_PHASE_LABELS.map((phase) => (
+            <Pressable
+              key={phase.key}
+              style={styles.touchSegment}
+              onPress={() => onPressPhase(phase.key)}
+            />
+          ))}
         </View>
       </View>
     </View>
