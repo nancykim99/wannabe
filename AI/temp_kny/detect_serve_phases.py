@@ -109,14 +109,19 @@ def detect_phases(
         gap_ms = float(ts[gap_idx] - ts[gap_idx - 1])
         backswing_end_ts = float(ts[impact]) + gap_ms * GAP_FRACTION + GAP_EXTRA_MS
     else:
-        # 갭 없음: RAW 손목 궤도 tight 창 내 prominent 피크 중 y 최솟값
-        #   (손목이 가장 높이 올라간 로컬 피크 = 임팩트)
+        # 갭 없음: RAW 손목 궤도
+        #   1) 첫 번째 prominent 피크 = 임팩트 기준점
+        #   2) 기준점 이후 5프레임 이내에 더 낮은 y(더 높이 올라간 지점)가 있으면 연장
+        #      → follow-through oscillation (5프레임 이상 거리)은 제외됨
+        LOOK_AHEAD = 5
         impact_e = min(toss_peak + HIT_AFTER_TOSS_MAX_TIGHT, n_frames)
         raw_sub  = swing_y[impact_s:impact_e]
         impact_candidates, _ = find_peaks(-raw_sub, prominence=0.02)
         if len(impact_candidates):
-            best       = impact_candidates[int(np.argmin(raw_sub[impact_candidates]))]
-            raw_impact = impact_s + int(best)
+            first      = int(impact_candidates[0])
+            look_end   = min(first + LOOK_AHEAD + 1, len(raw_sub))
+            local_best = first + int(np.argmin(raw_sub[first:look_end]))
+            raw_impact = impact_s + local_best
         else:
             raw_impact = impact_s + int(np.argmin(raw_sub))
         impact = raw_impact
