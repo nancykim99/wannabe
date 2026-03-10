@@ -1,57 +1,68 @@
 import { Pressable, Text, View } from 'react-native';
 import { styles } from './ServePhaseTimeline.styles';
-
-// 서브 단계 타입
-export type PhaseKey = 'toss' | 'backswing' | 'finish';
+import { PhaseKey, SERVE_PHASE_LABELS } from '@/constants/ServePhase';
+import { useState } from 'react';
+import { LayoutChangeEvent } from 'react-native';
 
 // 서브 단계 타임라인 props
 type Props = {
+  progress: number;
   currentPhase: PhaseKey;
   onPressPhase: (phase: PhaseKey) => void;
 };
 
-const PHASES: { key: PhaseKey; label: string }[] = [
-  { key: 'toss', label: '토스' },
-  { key: 'backswing', label: '백스윙' },
-  { key: 'finish', label: '피니쉬' },
-];
+const POINT_PROGRESS = [0, 1 / 3, 2 / 3, 1];
 
 // 서브 단계 타임라인 컴포넌트
+export default function ServePhaseTimeline({ progress, currentPhase, onPressPhase }: Props) {
+  const [trackWidth, setTrackWidth] = useState(0);
 
-export default function ServePhaseTimeline({ currentPhase, onPressPhase }: Props) {
-  const selectedIndex = PHASES.findIndex((phase) => phase.key === currentPhase);
+  // baseTrack 실제 길이 측정
+  const handleTrackLayout = (e: LayoutChangeEvent) => {
+    setTrackWidth(e.nativeEvent.layout.width);
+  };
+  // 잘못된 progress 값이 들어와도 UI가 깨지지 않도록 보정
+  const clampedProgress = Math.max(0, Math.min(progress, 1));
 
   return (
     <View style={styles.container}>
       <View style={styles.timelineWrapper}>
-        <View style={styles.segmentRow}>
-          {PHASES.map((phase, index) => {
-            const isLineActive = index <= selectedIndex;
-            const isLabelActive = index === selectedIndex;
+        {/* 기본 타임라인 선 */}
+        {/* → 전체 길이 기준선 */}
+        <View style={styles.baseTrack} onLayout={handleTrackLayout} />
+
+        {/* 진행 타임라인 선 */}
+        {/* → 영상 현재 시간에 따라 왼쪽부터 차오르는 선 */}
+        <View style={[styles.activeTrack, { width: trackWidth * clampedProgress }]} />
+
+        {/* 점 4개 */}
+        {/* → 시작점 + 단계 경계점 표시 */}
+        <View style={styles.pointRow}>
+          {POINT_PROGRESS.map((pointProgress, index) => {
+            const isActive = clampedProgress >= pointProgress;
+
+            return <View key={index} style={[styles.point, isActive && styles.activePoint]} />;
+          })}
+        </View>
+
+        {/* 구간 터치 영역 */}
+        {/* → 텍스트만 아니라 각 구간 전체를 눌러도 선택되도록 구현 */}
+        <View style={styles.segmentTouchRow}>
+          {SERVE_PHASE_LABELS.map((phase) => {
+            const isActive = currentPhase === phase.key;
 
             return (
               <Pressable
                 key={phase.key}
-                style={styles.segmentPressable}
+                style={styles.segmentButton}
                 onPress={() => onPressPhase(phase.key)}
               >
-                <View style={styles.segmentTop}>
-                  <View style={styles.dot} />
-                  <View style={[styles.line, isLineActive && styles.activeLine]} />
-                </View>
-
-                <View style={styles.segmentBottom}>
-                  <Text style={[styles.labelText, isLabelActive && styles.activeLabelText]}>
-                    {phase.label}
-                  </Text>
-                </View>
+                <Text style={[styles.labelText, isActive && styles.activeLabelText]}>
+                  {phase.label}
+                </Text>
               </Pressable>
             );
           })}
-
-          <View style={styles.lastDotWrapper}>
-            <View style={styles.dot} />
-          </View>
         </View>
       </View>
     </View>
