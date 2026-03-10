@@ -3,6 +3,8 @@ import os
 import subprocess
 import sys
 
+from detect_serve_phases import ms_to_ts
+
 SEGMENTS = [
     ("toss",      "토스",   "toss_start",      "toss_end"),
     ("backswing", "백스윙", "backswing_start",  "backswing_end"),
@@ -18,16 +20,6 @@ def load_phases(path: str) -> dict:
 def duration_ms(phases: dict, s_key: str, e_key: str) -> float:
     return phases[e_key]["timestamp_ms"] - phases[s_key]["timestamp_ms"]
 
-
-def ms_to_ts(ms: float, fps: float = 30.0) -> str:
-    total_sec = ms / 1000.0
-    h = int(total_sec // 3600)
-    m = int((total_sec % 3600) // 60)
-    s = int(total_sec % 60)
-    f = int(round((total_sec % 1) * fps))
-    if f >= int(fps):
-        f = int(fps) - 1
-    return f"{h:02d}:{m:02d}:{s:02d}:{f:02d}"
 
 
 def clip(
