@@ -1,8 +1,10 @@
 import { useState, useRef, useEffect } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { useVideoPlayer, VideoView } from 'expo-video';
+import { styles } from './VideoAreaSection.styles';
 
 import OverlayHeader from '@/components/common/header/OverlayHeader';
+import ServePhaseTimeline, { PhaseKey } from '@/components/ServePhaseTimeline/ServePhaseTimeline';
 
 type Props = {
   isPlaying: boolean;
@@ -11,6 +13,7 @@ type Props = {
 
 export default function VideoAreaSection({ isPlaying, onTogglePlay }: Props) {
   const [showIndicator, setShowIndicator] = useState(true);
+  const [currentPhase, setCurrentPhase] = useState<PhaseKey>('toss');
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const videoSource =
@@ -26,7 +29,7 @@ export default function VideoAreaSection({ isPlaying, onTogglePlay }: Props) {
     } else {
       player.pause();
     }
-  }, [isPlaying]);
+  }, [isPlaying, player]);
 
   useEffect(() => {
     return () => {
@@ -62,41 +65,10 @@ export default function VideoAreaSection({ isPlaying, onTogglePlay }: Props) {
             </View>
           )}
         </Pressable>
+        <View style={styles.phaseTabsOverlay}>
+          <ServePhaseTimeline currentPhase={currentPhase} onPressPhase={setCurrentPhase} />
+        </View>
       </View>
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1 },
-  videoCard: {
-    flex: 1,
-    backgroundColor: '#000000ff',
-    position: 'relative',
-  },
-  video: {
-    width: '100%',
-    height: '100%',
-  },
-  overlay: {
-    ...StyleSheet.absoluteFillObject,
-  },
-  centerIndicator: {
-    position: 'absolute',
-    top: '50%',
-    left: '50%',
-    transform: [{ translateX: -24 }, { translateY: -24 }],
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: 'rgba(0, 0, 0, 0.35)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    zIndex: 20,
-  },
-  indicatorText: {
-    color: '#FFFFFF',
-    fontSize: 20,
-    fontWeight: '700',
-  },
-});
