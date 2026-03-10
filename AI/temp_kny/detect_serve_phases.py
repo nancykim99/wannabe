@@ -118,10 +118,12 @@ def detect_phases(
 
     # ── 6. 피니쉬 종료 ───────────────────────────────
     # 충분히 내려온 상태에서 손목 속도가 거의 0이 되는 시점 (팔로우스루 완료)
-    # 최대 탐색 범위: 90프레임 (슬로우 영상 90s ≈ 원본 ~1.5s)
-    FINISH_STOP_VEL  = 0.005
-    FINISH_MAX_FRAMES = 90
-    finish_search_e  = min(finish_start + FINISH_MAX_FRAMES, n_frames)
+    # 최대 탐색 범위: 슬로우 영상 기준 90초 이내 (원본 ~1.5s for 60x slow)
+    FINISH_STOP_VEL   = 0.005
+    FINISH_MAX_SLOW_MS = 90_000  # 슬로우 영상 90s 캡
+    finish_start_ms   = float(ts[finish_start])
+    in_window         = ts[finish_start:] <= finish_start_ms + FINISH_MAX_SLOW_MS
+    finish_search_e   = max(finish_start + int(np.sum(in_window)), finish_start + 1)
     seg_vel     = swing_vel[finish_start:finish_search_e]
     seg_y       = swing_y_smooth[finish_start:finish_search_e]
     fallen      = seg_y > impact_y_smooth + FINISH_DROP
