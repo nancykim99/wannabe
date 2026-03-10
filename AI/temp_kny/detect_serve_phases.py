@@ -1,5 +1,3 @@
-# 추후 수정 코드 : 서브 동작별 패턴화
-
 import json
 import sys
 
@@ -60,24 +58,24 @@ def detect_phases(
         TOSS_WRIST, HIT_WRIST = R_WRIST, L_WRIST
         HIT_SHOULDER = L_SHOULDER
 
-    frames, ts, tw_y = extract_series(data, TOSS_WRIST)
-    _,      _,  hw_y = extract_series(data, HIT_WRIST)
+    frames, ts, toss_y  = extract_series(data, TOSS_WRIST)
+    _,      _,  swing_y = extract_series(data, HIT_WRIST)
 
-    tw_s = smooth(tw_y)
-    hw_s = smooth(hw_y)
-    tw_v = vel(tw_s)
-    hw_v = vel(hw_s)
-    n = len(frames)
+    toss_y_smooth  = smooth(toss_y)
+    swing_y_smooth = smooth(swing_y)
+    toss_vel       = vel(toss_y_smooth)
+    swing_vel      = vel(swing_y_smooth)
+    n_frames = len(frames)
 
     def stamp(idx: int) -> str:
         return ms_to_ts(ts[idx], fps)
 
     # ── PASS 1: 러프 임팩트 감지 (토스 피크 탐색 범위 제한용) ─
     # 스무딩 최솟값으로 러프 임팩트 추정 → 이 이전 구간에서만 토스 탐색
-    minima_rough, _ = find_peaks(-hw_s, prominence=0.03, distance=10)
+    minima_rough, _ = find_peaks(-swing_y_smooth, prominence=0.03, distance=10)
     rough_impact = (
-        int(minima_rough[np.argmin(hw_s[minima_rough])]) if len(minima_rough)
-        else int(np.argmin(hw_s))
+        int(minima_rough[np.argmin(swing_y_smooth[minima_rough])]) if len(minima_rough)
+        else int(np.argmin(swing_y_smooth))
     )
 
     # ── 1. 토스 피크 감지 (러프 임팩트 이전 구간에서만) ──
@@ -86,37 +84,37 @@ def detect_phases(
     # 스무딩 피크 후보 이후 raw가 현저히 낮으면(가짜 토스) raw 최솟값으로 교체
     TOSS_REFINE_THRESH = 0.03
     toss_range_end = max(1, rough_impact)
-    toss_peaks_s, _ = find_peaks(-tw_s[:toss_range_end], prominence=0.02)
+    toss_peaks_s, _ = find_peaks(-toss_y_smooth[:toss_range_end], prominence=0.02)
     if len(toss_peaks_s):
         candidate = int(toss_peaks_s[-1])
-        post_min  = float(np.min(tw_y[candidate:toss_range_end])) if candidate < toss_range_end - 1 else tw_y[candidate]
-        if post_min < tw_y[candidate] - TOSS_REFINE_THRESH:
-            toss_peak = candidate + int(np.argmin(tw_y[candidate:toss_range_end]))
+        post_min  = float(np.min(toss_y[candidate:toss_range_end])) if candidate < toss_range_end - 1 else toss_y[candidate]
+        if post_min < toss_y[candidate] - TOSS_REFINE_THRESH:
+            toss_peak = candidate + int(np.argmin(toss_y[candidate:toss_range_end]))
         else:
             toss_peak = candidate
     else:
-        toss_peak = int(np.argmin(tw_y[:toss_range_end]))
+        toss_peak = int(np.argmin(toss_y[:toss_range_end]))
 
     # ── 2. 임팩트 정밀 감지 (토스 이후 RAW 로컬 최솟값) ─
     # 트로피 자세와 임팩트가 동시에 감지되는 문제 해결:
     # 토스 피크 이후 최소 갭에서 RAW 로컬 최솟값 중 y가 가장 작은 것 = 임팩트
     HIT_AFTER_TOSS_MIN = 5
     HIT_AFTER_TOSS_MAX = 30
-    impact_s = min(toss_peak + HIT_AFTER_TOSS_MIN, n - 1)
-    impact_e = min(toss_peak + HIT_AFTER_TOSS_MAX, n)
-    sub_hw_y = hw_y[impact_s:impact_e]
-    local_mins, _ = find_peaks(-sub_hw_y, prominence=0.01)
+    impact_s = min(toss_peak + HIT_AFTER_TOSS_MIN, n_frames - 1)
+    impact_e = min(toss_peak + HIT_AFTER_TOSS_MAX, n_frames)
+    swing_y_sub = swing_y[impact_s:impact_e]
+    local_mins, _ = find_peaks(-swing_y_sub, prominence=0.01)
     if len(local_mins):
-        impact = impact_s + int(local_mins[np.argmin(sub_hw_y[local_mins])])
+        impact = impact_s + int(local_mins[np.argmin(swing_y_sub[local_mins])])
     else:
-        impact = impact_s + int(np.argmin(sub_hw_y))
+        impact = impact_s + int(np.argmin(swing_y_sub))
     # 손목 최고점(impact) 직후 공 접촉까지 2프레임 연장
-    backswing_end = min(impact + 2, n - 1)
+    backswing_end = min(impact + 2, n_frames - 1)
 
     # ── 3. 토스 시작 = 팔이 올라가기 시작하는 시점 ───
-    # toss_peak에서 역방향으로 tw_v > 0 (내려가는) 구간 마지막 프레임 이후
+    # toss_peak에서 역방향으로 toss_vel > 0 (내려가는) 구간 마지막 프레임 이후
     search_start = max(0, toss_peak - 90)
-    seg_before  = tw_v[search_start:toss_peak]
+    seg_before  = toss_vel[search_start:toss_peak]
     down_before = np.where(seg_before > 0.003)[0]
     toss_start  = (
         search_start + int(down_before[-1]) + 1
@@ -128,21 +126,21 @@ def detect_phases(
     backswing_start = toss_end
 
     # ── 5. 피니쉬 시작 = 백스윙 종료 시점 ──────────────
-    FINISH_DROP  = 0.04
-    impact_y     = hw_s[impact]
-    finish_start = backswing_end
+    FINISH_DROP    = 0.04
+    impact_y_smooth = swing_y_smooth[impact]
+    finish_start   = backswing_end
 
     # ── 6. 피니쉬 종료 ───────────────────────────────
     # 충분히 내려온 상태에서 손목 속도가 거의 0이 되는 시점 (팔로우스루 완료)
     FINISH_STOP_VEL = 0.005
-    seg_v = hw_v[finish_start:]
-    seg_y = hw_s[finish_start:]
-    fallen = seg_y > impact_y + FINISH_DROP
-    slow   = np.abs(seg_v) < FINISH_STOP_VEL
-    done   = np.where(fallen & slow)[0]
-    finish_end = (
+    seg_vel     = swing_vel[finish_start:]
+    seg_y       = swing_y_smooth[finish_start:]
+    fallen      = seg_y > impact_y_smooth + FINISH_DROP
+    slow        = np.abs(seg_vel) < FINISH_STOP_VEL
+    done        = np.where(fallen & slow)[0]
+    finish_end  = (
         finish_start + int(done[0]) if len(done)
-        else n - 1
+        else n_frames - 1
     )
 
     return {
@@ -152,7 +150,7 @@ def detect_phases(
         "backswing_end":   (backswing_end,   stamp(backswing_end)),
         "finish_start":    (finish_start,    stamp(finish_start)),
         "finish_end":      (finish_end,      stamp(finish_end)),
-    }, frames, ts, tw_s, hw_s
+    }, frames, ts, toss_y_smooth, swing_y_smooth
 
 
 # ── 출력 ────────────────────────────────────────────
@@ -186,8 +184,8 @@ def plot_debug(
     phases: dict,
     frames: np.ndarray,
     ts: np.ndarray,
-    tw_s: np.ndarray,
-    hw_s: np.ndarray,
+    toss_y_smooth: np.ndarray,
+    swing_y_smooth: np.ndarray,
     fps: float,
 ) -> None:
     try:
@@ -202,8 +200,8 @@ def plot_debug(
     t = ts / 1000.0
 
     fig, ax = plt.subplots(figsize=(13, 4))
-    ax.plot(t, tw_s, color="steelblue",  label="토스 손목 (smooth)")
-    ax.plot(t, hw_s, color="darkorange", label="스윙 손목 (smooth)")
+    ax.plot(t, toss_y_smooth,  color="steelblue",  label="토스 손목 (smooth)")
+    ax.plot(t, swing_y_smooth, color="darkorange", label="스윙 손목 (smooth)")
 
     markers = [
         ("toss_start",      "토스 시작",   "green",      "--"),
