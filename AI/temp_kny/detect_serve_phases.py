@@ -128,6 +128,7 @@ def detect_phases(
     backswing_start = toss_end
 
     # ── 5. 피니쉬 시작 = 백스윙 종료 시점 ──────────────
+    FINISH_DROP  = 0.04
     impact_y     = hw_s[impact]
     finish_start = backswing_end
 
