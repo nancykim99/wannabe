@@ -1,8 +1,10 @@
 import { Pressable, Text, View } from 'react-native';
 import { styles } from './ServePhaseTimeline.styles';
 
+// 서브 단계 타입
 export type PhaseKey = 'toss' | 'backswing' | 'finish';
 
+// 서브 단계 타임라인 props
 type Props = {
   currentPhase: PhaseKey;
   onPressPhase: (phase: PhaseKey) => void;
@@ -13,6 +15,8 @@ const PHASES: { key: PhaseKey; label: string }[] = [
   { key: 'backswing', label: '백스윙' },
   { key: 'finish', label: '피니쉬' },
 ];
+
+// 서브 단계 타임라인 컴포넌트
 
 export default function ServePhaseTimeline({ currentPhase, onPressPhase }: Props) {
   const selectedIndex = PHASES.findIndex((phase) => phase.key === currentPhase);
