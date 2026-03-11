@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { useEventListener } from 'expo';
 import { useVideoPlayer, VideoView } from 'expo-video';
 
@@ -16,9 +16,26 @@ import { styles } from './VideoAreaSection.styles';
 type Props = {
   isPlaying: boolean;
   onTogglePlay: () => void;
+
+  // 부모 페이지가 백엔드에서 받아온 presigned URL
+  videoUrl: string | null;
+
+  // 백엔드에서 받아온 requiredHeaders
+  requiredHeaders?: Record<string, string>;
+
+  // 부모 페이지의 로딩/에러 상태를 그대로 받아서 표시
+  isLoading?: boolean;
+  errorMessage?: string | null;
 };
 
-export default function VideoAreaSection({ isPlaying, onTogglePlay }: Props) {
+export default function VideoAreaSection({
+  isPlaying,
+  onTogglePlay,
+  videoUrl,
+  requiredHeaders = {},
+  isLoading = false,
+  errorMessage = null,
+}: Props) {
   const [showIndicator, setShowIndicator] = useState(true);
 
   // 현재 영상 재생 시간
@@ -27,18 +44,28 @@ export default function VideoAreaSection({ isPlaying, onTogglePlay }: Props) {
 
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const videoSource =
-    'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4';
+  // presigned URL이 준비됐을 때만 player 생성
+  // expo-video는 source가 바뀌면 해당 source 기준으로 player를 다룸
+  const player = useVideoPlayer(
+    videoUrl
+      ? {
+          uri: videoUrl,
+          headers: requiredHeaders,
+        }
+      : null,
+    (videoPlayer) => {
+      videoPlayer.loop = true;
 
-  const player = useVideoPlayer(videoSource, (videoPlayer) => {
-    videoPlayer.loop = true;
-
-    // timeUpdate 이벤트가 발생하도록 interval 설정
-    // → 현재 시간을 주기적으로 받아 타임라인 UI를 갱신하기 위해 필요
-    videoPlayer.timeUpdateEventInterval = 0.1;
-  });
+      // timeUpdate 이벤트가 발생하도록 interval 설정
+      // → 현재 시간을 주기적으로 받아 타임라인 UI를 갱신하기 위해 필요
+      videoPlayer.timeUpdateEventInterval = 0.1;
+    },
+  );
 
   useEffect(() => {
+    // player가 아직 없으면 제어 안함
+    if (!player) return;
+
     if (isPlaying) {
       player.play();
     } else {
@@ -60,6 +87,9 @@ export default function VideoAreaSection({ isPlaying, onTogglePlay }: Props) {
   });
 
   const handlePress = () => {
+    // URL 또는 player가 준비되지 않았으면 제어 안함
+    if (!player || !videoUrl) return;
+
     onTogglePlay();
     setShowIndicator(true);
 
@@ -86,6 +116,33 @@ export default function VideoAreaSection({ isPlaying, onTogglePlay }: Props) {
     // 이벤트 반영 전에 UI가 바로 바뀌도록 로컬 state도 함께 갱신
     setCurrentTime(targetTime);
   };
+
+  // 로딩 상태
+  if (isLoading) {
+    return (
+      <View style={styles.container}>
+        <View style={styles.videoCard}>
+          <View style={[styles.video, { alignItems: 'center', justifyContent: 'center' }]}>
+            <ActivityIndicator />
+            <Text style={{ marginTop: 8, color: '#fff' }}>영상 불러오는 중...</Text>
+          </View>
+        </View>
+      </View>
+    );
+  }
+
+  // 에러 또는 URL 없음 상태
+  if (errorMessage || !videoUrl || !player) {
+    return (
+      <View style={styles.container}>
+        <View style={styles.videoCard}>
+          <View style={[styles.video, { alignItems: 'center', justifyContent: 'center' }]}>
+            <Text style={{ color: '#fff' }}>{errorMessage ?? '영상 URL이 없습니다.'}</Text>
+          </View>
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.container}>

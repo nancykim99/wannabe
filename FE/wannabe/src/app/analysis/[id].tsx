@@ -1,20 +1,82 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { useLocalSearchParams } from 'expo-router';
+
 import VideoAreaSection from '@/components/analysis/VideoAreaSection';
 import ThreeAvatarOverlay from '@/components/analysis/AvatarOverlay';
 import OverlayHeader from '@/components/common/header/OverlayHeader';
+import { fetchVideoDownloadUrl } from '@/services/api/video';
 
 export default function AnalysisDetailPage() {
   const [isPlaying, setIsPlaying] = useState(true);
+
+  // 라우트 파라미터의 id
+  // 명세 기준으로 total_analysis.id를 의미
+  const { id } = useLocalSearchParams<{ id: string }>();
+
+  // presigned URL과 헤더 상태
+  const [videoUrl, setVideoUrl] = useState<string | null>(null);
+  const [requiredHeaders, setRequiredHeaders] = useState<Record<string, string>>({});
+
+  // 페이지 로딩/에러 상태
+  const [isLoading, setIsLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const handleTogglePlay = () => {
     setIsPlaying((prev) => !prev);
   };
 
+  useEffect(() => {
+    if (!id) {
+      setIsLoading(false);
+      setErrorMessage('analysis id가 없습니다.');
+      return;
+    }
+
+    let isMounted = true;
+
+    const loadVideoDownloadUrl = async () => {
+      try {
+        setIsLoading(true);
+        setErrorMessage(null);
+
+        // 백엔드에서 presigned URL 발급
+        const result = await fetchVideoDownloadUrl(id);
+
+        if (!isMounted) return;
+
+        setVideoUrl(result.presignedUrl);
+        setRequiredHeaders(result.requiredHeaders);
+      } catch (error) {
+        if (!isMounted) return;
+
+        setErrorMessage('영상 정보를 불러오지 못했습니다.');
+        console.error('fetchVideoDownloadUrl error:', error);
+      } finally {
+        if (isMounted) {
+          setIsLoading(false);
+        }
+      }
+    };
+
+    loadVideoDownloadUrl();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [id]);
+
   return (
     <View style={styles.container}>
       {/* 오버레이 하단 레이어 */}
-      <VideoAreaSection isPlaying={isPlaying} onTogglePlay={handleTogglePlay} />
+      <VideoAreaSection
+        isPlaying={isPlaying}
+        onTogglePlay={handleTogglePlay}
+        videoUrl={videoUrl}
+        requiredHeaders={requiredHeaders}
+        isLoading={isLoading}
+        errorMessage={errorMessage}
+      />
 
       {/* 오버레이 중단 레이어 */}
       <ThreeAvatarOverlay />
