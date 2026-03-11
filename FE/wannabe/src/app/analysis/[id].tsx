@@ -6,6 +6,8 @@ import VideoAreaSection from '@/components/analysis/VideoAreaSection';
 import ThreeAvatarOverlay from '@/components/analysis/AvatarOverlay';
 import OverlayHeader from '@/components/common/header/OverlayHeader';
 import { fetchVideoDownloadUrl } from '@/services/api/video';
+import { fetchAnalysisDetail } from '@/services/api/analysis';
+import type { AnalysisPhaseDto } from '@/types/analysis';
 
 export default function AnalysisDetailPage() {
   const [isPlaying, setIsPlaying] = useState(true);
@@ -17,6 +19,9 @@ export default function AnalysisDetailPage() {
   // presigned URL과 헤더 상태
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [requiredHeaders, setRequiredHeaders] = useState<Record<string, string>>({});
+
+  // 분석 단계 상태
+  const [phases, setPhases] = useState<AnalysisPhaseDto[]>([]);
 
   // 페이지 로딩/에러 상태
   const [isLoading, setIsLoading] = useState(true);
@@ -35,28 +40,36 @@ export default function AnalysisDetailPage() {
 
     let isMounted = true;
 
-    const loadVideoDownloadUrl = async () => {
+    const loadAnalysisPageData = async () => {
       try {
         setIsLoading(true);
         setErrorMessage(null);
 
-        const id = '2a1f9e0d-35cd-4219-8444-d452a850c97a';
-        // 백엔드에서 presigned URL 발급
-        const result = await fetchVideoDownloadUrl(id);
+        // 현재는 테스트용 static id 사용
+        const analysisId = '2a1f9e0d-35cd-4219-8444-d452a850c97a';
 
-        console.log('analysis id:', id);
-        console.log('presigned url result:', result);
-        console.log('required headers:', result.requiredHeaders);
+        // 영상 URL API와 분석 상세 API를 동시에 호출
+        const [videoResult, analysisResult] = await Promise.all([
+          fetchVideoDownloadUrl(analysisId),
+          fetchAnalysisDetail(analysisId),
+        ]);
+
+        console.log('analysis id:', analysisId);
+        console.log('presigned url result:', videoResult);
+        console.log('analysis phases:', analysisResult.phases);
 
         if (!isMounted) return;
 
-        setVideoUrl(result.presignedUrl);
-        setRequiredHeaders(result.requiredHeaders);
+        setVideoUrl(videoResult.presignedUrl);
+        setRequiredHeaders(videoResult.requiredHeaders);
+
+        // 단계 타임라인용 phases 저장
+        setPhases(analysisResult.phases);
       } catch (error) {
         if (!isMounted) return;
 
-        setErrorMessage('영상 정보를 불러오지 못했습니다.');
-        console.error('fetchVideoDownloadUrl error:', error);
+        setErrorMessage('분석 정보를 불러오지 못했습니다.');
+        console.error('loadAnalysisPageData error:', error);
       } finally {
         if (isMounted) {
           setIsLoading(false);
@@ -64,7 +77,7 @@ export default function AnalysisDetailPage() {
       }
     };
 
-    loadVideoDownloadUrl();
+    loadAnalysisPageData();
 
     return () => {
       isMounted = false;
@@ -81,6 +94,7 @@ export default function AnalysisDetailPage() {
         requiredHeaders={requiredHeaders}
         isLoading={isLoading}
         errorMessage={errorMessage}
+        phases={phases}
       />
 
       {/* 오버레이 중단 레이어 */}
