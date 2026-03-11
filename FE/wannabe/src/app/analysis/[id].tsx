@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import VideoAreaSection from '@/components/analysis/VideoAreaSection';
-import ThreeAvatarOverlay from '@/components/analysis/ThreeAvatarOverlay';
+import ThreeAvatarOverlay from '@/components/analysis/AvatarOverlay';
 import OverlayHeader from '@/components/common/header/OverlayHeader';
 import SkiaTest from '@/components/SkiaTest';
 

@@ -1,5 +1,5 @@
 import { View } from 'react-native';
-import { styles } from './ThreeAvatarOverlay.styles';
+import { styles } from './AvatarOverlay.styles';
 
 // 3D 아바타 오버레이 컴포넌트
 export default function ThreeAvatarOverlay() {
