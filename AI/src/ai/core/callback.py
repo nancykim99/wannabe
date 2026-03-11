@@ -1,5 +1,3 @@
-"""HTTP callback client for notifying Spring Boot upon task completion."""
-
 from __future__ import annotations
 
 import asyncio
@@ -14,25 +12,38 @@ from ai.core.logging import get_logger
 logger = get_logger(__name__)
 
 
+def _build_headers(headers: dict[str, str] | None = None) -> dict[str, str] | None:
+    """Return callback headers with the configured AI API key."""
+    settings = get_settings()
+    merged_headers: dict[str, str] = {}
+
+    if settings.ai_api_key:
+        merged_headers["X-API-Key"] = settings.ai_api_key
+
+    if headers:
+        merged_headers.update(headers)
+
+    return merged_headers or None
+
+
 async def send_callback_async(
     callback_url: str,
     payload: dict[str, Any],
     *,
+    headers: dict[str, str] | None = None,
     timeout: int | None = None,
     max_retries: int | None = None,
 ) -> bool:
-    """POST *payload* to *callback_url* with simple retry & exponential back-off.
-
-    Returns ``True`` on success, ``False`` after all retries are exhausted.
-    """
+    """POST *payload* to *callback_url* with simple retry and exponential back-off."""
     settings = get_settings()
     timeout = timeout or settings.callback_timeout
     max_retries = max_retries or settings.callback_max_retries
+    request_headers = _build_headers(headers)
 
     async with httpx.AsyncClient(timeout=timeout) as client:
         for attempt in range(1, max_retries + 1):
             try:
-                resp = await client.post(callback_url, json=payload)
+                resp = await client.post(callback_url, json=payload, headers=request_headers)
                 resp.raise_for_status()
                 logger.info(
                     "Callback succeeded: url=%s status=%s attempt=%d",
@@ -44,7 +55,7 @@ async def send_callback_async(
             except httpx.HTTPError as exc:
                 wait = 2 ** (attempt - 1)
                 logger.warning(
-                    "Callback failed (attempt %d/%d): url=%s error=%s — retrying in %ds",
+                    "Callback failed (attempt %d/%d): url=%s error=%s - retrying in %ds",
                     attempt,
                     max_retries,
                     callback_url,
@@ -65,20 +76,24 @@ def send_callback(
     callback_url: str,
     payload: dict[str, Any],
     *,
+    headers: dict[str, str] | None = None,
     timeout: int | None = None,
     max_retries: int | None = None,
 ) -> bool:
-    """Synchronous wrapper around :func:`send_callback_async`.
-
-    Suitable for use inside Docker workers (no running event loop).
-    """
+    """Synchronous wrapper around :func:`send_callback_async`."""
     settings = get_settings()
     timeout = timeout or settings.callback_timeout
     max_retries = max_retries or settings.callback_max_retries
+    request_headers = _build_headers(headers)
 
     for attempt in range(1, max_retries + 1):
         try:
-            resp = httpx.post(callback_url, json=payload, timeout=timeout)
+            resp = httpx.post(
+                callback_url,
+                json=payload,
+                headers=request_headers,
+                timeout=timeout,
+            )
             resp.raise_for_status()
             logger.info(
                 "Callback succeeded: url=%s status=%s attempt=%d",
@@ -90,7 +105,7 @@ def send_callback(
         except httpx.HTTPError as exc:
             wait = 2 ** (attempt - 1)
             logger.warning(
-                "Callback failed (attempt %d/%d): url=%s error=%s — retrying in %ds",
+                "Callback failed (attempt %d/%d): url=%s error=%s - retrying in %ds",
                 attempt,
                 max_retries,
                 callback_url,
