@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import VideoAreaSection from '@/components/analysis/VideoAreaSection';
-import ThreeAvatarOverlay from '@/components/analysis/AvatarOverlay';
+import AvatarOverlay from '@/components/analysis/AvatarOverlay';
 import OverlayHeader from '@/components/common/header/OverlayHeader';
 
 export default function AnalysisDetailPage() {
@@ -17,7 +17,7 @@ export default function AnalysisDetailPage() {
       <VideoAreaSection isPlaying={isPlaying} onTogglePlay={handleTogglePlay} />
 
       {/* 오버레이 중단 레이어 */}
-      <ThreeAvatarOverlay />
+      <AvatarOverlay />
 
       {/* 오버레이 최상단 레이어 */}
       <OverlayHeader title="경기 분석" />
