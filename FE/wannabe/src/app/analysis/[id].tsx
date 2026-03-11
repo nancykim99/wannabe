@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import VideoAreaSection from '@/components/analysis/VideoAreaSection';
 import ThreeAvatarOverlay from '@/components/analysis/ThreeAvatarOverlay';
 import OverlayHeader from '@/components/common/header/OverlayHeader';
+import SkiaTest from '@/components/SkiaTest';
 
 export default function AnalysisDetailPage() {
   const [isPlaying, setIsPlaying] = useState(true);
@@ -18,6 +19,11 @@ export default function AnalysisDetailPage() {
 
       {/* 오버레이 중단 레이어 */}
       <ThreeAvatarOverlay />
+
+      {/* 2. Skia 테스트 컴포넌트 추가 */}
+      <View style={StyleSheet.absoluteFill} pointerEvents="none">
+        <SkiaTest />
+      </View>
 
       {/* 오버레이 최상단 레이어 */}
       <OverlayHeader title="경기 분석" />
