@@ -10,10 +10,10 @@ export type ApiResponse<T> = {
 // 다운로드 presigned URL 발급 API의 data 영역 DTO
 // 서버 응답 필드명은 명세대로 snake_case를 유지
 export type VideoDownloadUrlDataDto = {
-  videoId: string;
+  video_id: string;
   presigned_url: string;
-  requiredHeaders: Record<string, string>;
-  expiresAt: string;
+  required_headers: Record<string, string>;
+  expires_at: string;
 };
 
 // 전체 응답 DTO

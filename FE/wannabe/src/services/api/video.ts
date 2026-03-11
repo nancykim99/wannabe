@@ -11,9 +11,9 @@ export async function fetchVideoDownloadUrl(videoId: string): Promise<VideoDownl
 
   // 서버 DTO를 프론트 내부 형식으로 변환
   return {
-    videoId: data.videoId,
+    videoId: data.video_id,
     presignedUrl: data.presigned_url,
-    requiredHeaders: data.requiredHeaders,
-    expiresAt: data.expiresAt,
+    requiredHeaders: data.required_headers,
+    expiresAt: data.expires_at,
   };
 }
