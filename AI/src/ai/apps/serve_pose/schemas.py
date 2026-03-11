@@ -1,30 +1,59 @@
-"""Pydantic models for serve-pose API contracts."""
-
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from typing import Any, Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field
 
 
-class ServePoseRequest(BaseModel):
+class AnalysisRequest(BaseModel):
     """Incoming request from Spring Boot."""
 
-    video_path: str = Field(..., description="Path to the input serve video file")
-    callback_url: str = Field(..., description="URL to POST results upon completion")
-    fps: float = Field(default=30.0, description="Target FPS for analysis")
+    model_config = ConfigDict(populate_by_name=True)
+
+    analysis_id: UUID = Field(..., alias="analysisId")
+    video_url: str = Field(..., alias="videoUrl", description="Presigned video download URL")
+    wannabe_id: UUID | None = Field(default=None, alias="wannabeId")
+    callback_url: str = Field(..., alias="callbackUrl", description="Spring callback URL")
 
 
-class ServePoseAccepted(BaseModel):
+class AnalysisAccepted(BaseModel):
     """Immediate 202 response."""
 
-    task_id: str
+    model_config = ConfigDict(populate_by_name=True)
+
+    analysis_id: UUID = Field(..., alias="analysisId")
     status: str = "accepted"
-    message: str = "Task has been queued for processing"
 
 
-class ServePoseResult(BaseModel):
+class AnalysisCallbackPayload(BaseModel):
     """Result payload sent to Spring Boot via callback."""
 
-    task_id: str
-    status: str  # "completed" | "failed"
-    output_path: str | None = None
-    error: str | None = None
+    status: Literal["SUCCEEDED", "FAILED"]
+    progress_pct: int | None = Field(default=None, ge=0, le=100)
+    result_json: dict[str, Any] | None = None
+    error_message: str | None = None
+
+    @classmethod
+    def success(
+        cls,
+        result_json: dict[str, Any],
+        *,
+        progress_pct: int = 100,
+    ) -> AnalysisCallbackPayload:
+        """Build a success payload."""
+        return cls(
+            status="SUCCEEDED",
+            progress_pct=progress_pct,
+            result_json=result_json,
+        )
+
+    @classmethod
+    def failure(cls, error_message: str) -> AnalysisCallbackPayload:
+        """Build a failure payload."""
+        return cls(status="FAILED", error_message=error_message)
+
+
+ServePoseRequest = AnalysisRequest
+ServePoseAccepted = AnalysisAccepted
+ServePoseResult = AnalysisCallbackPayload
