@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     download_timeout: int = 120  # seconds
     callback_timeout: int = 30  # seconds
     callback_max_retries: int = 3
-    ai_api_key: str = "local-ai-api-key"
+    ai_api_key: str | None = None
 
     model_config = {"env_file": ".env", "env_file_encoding": "utf-8"}
 
