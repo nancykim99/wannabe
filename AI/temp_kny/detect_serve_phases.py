@@ -70,46 +70,53 @@ def detect_phases(
     def stamp(idx: int) -> str:
         return ms_to_ts(ts[idx], fps)
 
-    # ── PASS 1: 러프 임팩트 감지 (토스 피크 탐색 범위 제한용) ─
-    # 스무딩 최솟값으로 러프 임팩트 추정 → 이 이전 구간에서만 토스 탐색
-    minima_rough, _ = find_peaks(-swing_y_smooth, prominence=0.03, distance=10)
-    rough_impact = (
-        int(minima_rough[np.argmin(swing_y_smooth[minima_rough])]) if len(minima_rough)
-        else int(np.argmin(swing_y_smooth))
+    # ── 1. 토스 피크 감지 ─────────────────────────────────────
+    # 서브 토스 특징: 토스 손목이 최고점이면서 스윙 손목보다 현저히 높음
+    # → 모든 토스 손목 피크 후보 중 diff(토스 - 스윙)가 가장 음수인 것 = 서브 토스
+    # (감지 gap 이후 양팔이 함께 올라가는 동작은 diff ≈ 0으로 제외됨)
+    toss_candidates, _ = find_peaks(-toss_y_smooth, prominence=0.02)
+    if len(toss_candidates):
+        diff_at_candidates = toss_y_smooth[toss_candidates] - swing_y_smooth[toss_candidates]
+        toss_peak = int(toss_candidates[int(np.argmin(diff_at_candidates))])
+    else:
+        toss_peak = int(np.argmin(toss_y_smooth))
+
+    # ── 2. 임팩트 감지 ──────────────────────────────────────────────────
+    # 전략:
+    #   [갭 있음] Mediapipe 빠른 스윙 감지 실패 → 갭 직전 마지막 프레임 + 갭 내 연장
+    #   [갭 없음] RAW 손목 궤도 첫 번째 prominent peak = 임팩트
+    #             (smooth 사용 시 follow-through와 뭉개져 오감지 → raw 사용)
+    HIT_AFTER_TOSS_MIN       = 5
+    HIT_AFTER_TOSS_MAX_TIGHT = 30   # 갭 없을 때 탐색 범위 (follow-through 방지)
+    HIT_AFTER_TOSS_MAX_WIDE  = 60   # 갭 감지용 프로브 범위
+    IMPACT_GAP_THRESHOLD_MS  = 15_000  # 15s slow = 0.25s original
+    GAP_FRACTION             = 0.15    # 갭의 15%를 백스윙에 추가
+    GAP_EXTRA_MS             = 2_000   # 추가 2 프레임 (1fps 슬로우 기준)
+
+    impact_s = min(toss_peak + HIT_AFTER_TOSS_MIN, n_frames - 1)
+
+    # 넓은 창에서 대형 감지 갭 먼저 탐색
+    probe_e = min(toss_peak + HIT_AFTER_TOSS_MAX_WIDE, n_frames)
+    gap_idx = next(
+        (i for i in range(impact_s, probe_e)
+         if i > 0 and ts[i] - ts[i - 1] > IMPACT_GAP_THRESHOLD_MS),
+        None,
     )
 
-    # ── 1. 토스 피크 감지 (러프 임팩트 이전 구간에서만) ──
-    # 트로피 자세·피니쉬 구간의 L_WRIST 상승을 오감지하지 않도록
-    # 러프 임팩트 이전으로 탐색 범위 제한
-    # 스무딩 피크 후보 이후 raw가 현저히 낮으면(가짜 토스) raw 최솟값으로 교체
-    TOSS_REFINE_THRESH = 0.03
-    toss_range_end = max(1, rough_impact)
-    toss_peaks_s, _ = find_peaks(-toss_y_smooth[:toss_range_end], prominence=0.02)
-    if len(toss_peaks_s):
-        candidate = int(toss_peaks_s[-1])
-        post_min  = float(np.min(toss_y[candidate:toss_range_end])) if candidate < toss_range_end - 1 else toss_y[candidate]
-        if post_min < toss_y[candidate] - TOSS_REFINE_THRESH:
-            toss_peak = candidate + int(np.argmin(toss_y[candidate:toss_range_end]))
-        else:
-            toss_peak = candidate
+    if gap_idx is not None:
+        # 갭 감지: 갭 직전 마지막 감지 프레임 + 갭 내 연장
+        impact = gap_idx - 1
+        gap_ms = float(ts[gap_idx] - ts[gap_idx - 1])
+        backswing_end_ts = float(ts[impact]) + gap_ms * GAP_FRACTION + GAP_EXTRA_MS
     else:
-        toss_peak = int(np.argmin(toss_y[:toss_range_end]))
+        # 갭 없음: 탐색 창 내 raw 손목 y 최솟값 = 손목 최고점 = 임팩트
+        impact_e   = min(toss_peak + HIT_AFTER_TOSS_MAX_TIGHT, n_frames)
+        raw_sub    = swing_y[impact_s:impact_e]
+        raw_impact = impact_s + int(np.argmin(raw_sub))
+        impact = raw_impact
+        backswing_end_ts = float(ts[impact])
 
-    # ── 2. 임팩트 정밀 감지 (토스 이후 RAW 로컬 최솟값) ─
-    # 트로피 자세와 임팩트가 동시에 감지되는 문제 해결:
-    # 토스 피크 이후 최소 갭에서 RAW 로컬 최솟값 중 y가 가장 작은 것 = 임팩트
-    HIT_AFTER_TOSS_MIN = 5
-    HIT_AFTER_TOSS_MAX = 30
-    impact_s = min(toss_peak + HIT_AFTER_TOSS_MIN, n_frames - 1)
-    impact_e = min(toss_peak + HIT_AFTER_TOSS_MAX, n_frames)
-    swing_y_sub = swing_y[impact_s:impact_e]
-    local_mins, _ = find_peaks(-swing_y_sub, prominence=0.01)
-    if len(local_mins):
-        impact = impact_s + int(local_mins[np.argmin(swing_y_sub[local_mins])])
-    else:
-        impact = impact_s + int(np.argmin(swing_y_sub))
-    # 손목 최고점(impact) 직후 공 접촉까지 2프레임 연장
-    backswing_end = min(impact + 2, n_frames - 1)
+    backswing_end = impact
 
     # ── 3. 토스 시작 = 팔이 올라가기 시작하는 시점 ───
     # toss_peak에서 역방향으로 toss_vel > 0 (내려가는) 구간 마지막 프레임 이후
@@ -131,24 +138,30 @@ def detect_phases(
     finish_start   = backswing_end
 
     # ── 6. 피니쉬 종료 ───────────────────────────────
-    # 충분히 내려온 상태에서 손목 속도가 거의 0이 되는 시점 (팔로우스루 완료)
+    # 충분히 내려온 후 팔이 다시 위로 올라가기 시작하는 시점 = 팔로우스루 완료
+    # (멈추는 시점이 아닌 다음 동작 시작 시점으로 정의)
+    FINISH_UP_VEL      = -0.008  # 팔이 다시 올라가는 속도 임계값
+    FINISH_MAX_SLOW_MS = 90_000  # 슬로우 영상 90s 캡
+    finish_start_ms    = float(ts[finish_start])
+    in_window          = ts[finish_start:] <= finish_start_ms + FINISH_MAX_SLOW_MS
+    finish_search_e    = max(finish_start + int(np.sum(in_window)), finish_start + 1)
+    seg_vel = swing_vel[finish_start:finish_search_e]
+    seg_y   = swing_y_smooth[finish_start:finish_search_e]
+    fallen     = seg_y > impact_y_smooth + FINISH_DROP
     FINISH_STOP_VEL = 0.005
-    seg_vel     = swing_vel[finish_start:]
-    seg_y       = swing_y_smooth[finish_start:]
-    fallen      = seg_y > impact_y_smooth + FINISH_DROP
-    slow        = np.abs(seg_vel) < FINISH_STOP_VEL
-    done        = np.where(fallen & slow)[0]
-    finish_end  = (
+    slow       = np.abs(seg_vel) < FINISH_STOP_VEL
+    done       = np.where(fallen & slow)[0]
+    finish_end = (
         finish_start + int(done[0]) if len(done)
-        else n_frames - 1
+        else finish_search_e - 1
     )
 
     return {
         "toss_start":      (toss_start,     stamp(toss_start)),
         "toss_end":        (toss_end,        stamp(toss_end)),
         "backswing_start": (backswing_start, stamp(backswing_start)),
-        "backswing_end":   (backswing_end,   stamp(backswing_end)),
-        "finish_start":    (finish_start,    stamp(finish_start)),
+        "backswing_end":   (backswing_end,   ms_to_ts(backswing_end_ts, fps), backswing_end_ts),
+        "finish_start":    (finish_start,    ms_to_ts(backswing_end_ts, fps), backswing_end_ts),
         "finish_end":      (finish_end,      stamp(finish_end)),
     }, frames, ts, toss_y_smooth, swing_y_smooth
 
@@ -231,10 +244,13 @@ def plot_debug(
 # ── JSON 저장 ─────────────────────────────────────────
 def save_json(phases: dict, ts: np.ndarray, out_path: str) -> None:
     result = {}
-    for phase_key, (idx, timestamp) in phases.items():
+    for phase_key, phase_data in phases.items():
+        idx       = phase_data[0]
+        timestamp = phase_data[1]
+        ts_ms     = phase_data[2] if len(phase_data) > 2 else float(ts[idx])
         result[phase_key] = {
             "timestamp":    timestamp,
-            "timestamp_ms": float(ts[idx]),
+            "timestamp_ms": ts_ms,
         }
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(result, f, ensure_ascii=False, indent=2)
