@@ -46,6 +46,7 @@ export default function AnalysisDetailPage() {
         setErrorMessage(null);
 
         // 현재는 테스트용 static id 사용
+        // 이후 const analysisId = id 로 교체 필요
         const analysisId = '2a1f9e0d-35cd-4219-8444-d452a850c97a';
 
         // 영상 URL API와 분석 상세 API를 동시에 호출
