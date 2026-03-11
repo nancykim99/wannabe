@@ -40,8 +40,13 @@ export default function AnalysisDetailPage() {
         setIsLoading(true);
         setErrorMessage(null);
 
+        const id = '2a1f9e0d-35cd-4219-8444-d452a850c97a';
         // 백엔드에서 presigned URL 발급
         const result = await fetchVideoDownloadUrl(id);
+
+        console.log('analysis id:', id);
+        console.log('presigned url result:', result);
+        console.log('required headers:', result.requiredHeaders);
 
         if (!isMounted) return;
 
