@@ -1,42 +1,44 @@
-"""Serve-pose API router."""
-
 from __future__ import annotations
-
-import uuid
 
 from fastapi import APIRouter, BackgroundTasks, status
 
-from ai.apps.serve_pose.schemas import ServePoseAccepted, ServePoseRequest
+from ai.apps.serve_pose.schemas import AnalysisAccepted, AnalysisRequest
 from ai.apps.serve_pose.service import run_analysis
 from ai.core.logging import get_logger
 
 logger = get_logger(__name__)
 
-router = APIRouter(prefix="/serve-pose", tags=["serve_pose"])
+router = APIRouter(tags=["serve_pose"])
 
 
 @router.post(
-    "/analyze",
-    response_model=ServePoseAccepted,
+    "/api/v1/analyses",
+    response_model=AnalysisAccepted,
     status_code=status.HTTP_202_ACCEPTED,
 )
+@router.post(
+    "/serve-pose/analyze",
+    response_model=AnalysisAccepted,
+    status_code=status.HTTP_202_ACCEPTED,
+    include_in_schema=False,
+)
 async def analyze(
-    payload: ServePoseRequest,
+    payload: AnalysisRequest,
     background_tasks: BackgroundTasks,
-) -> ServePoseAccepted:
-    """Accept a pose analysis request and return immediately.
-
-    The actual analysis runs in the background; results are sent via callback.
-    """
-    task_id = uuid.uuid4().hex
-    logger.info("Accepted pose analysis: task_id=%s video=%s", task_id, payload.video_path)
+) -> AnalysisAccepted:
+    """Accept a pose analysis request and return immediately."""
+    logger.info(
+        "Accepted pose analysis: analysis_id=%s video_url=%s",
+        payload.analysis_id,
+        payload.video_url,
+    )
 
     background_tasks.add_task(
         run_analysis,
-        task_id=task_id,
-        video_path=payload.video_path,
+        analysis_id=payload.analysis_id,
+        video_url=payload.video_url,
         callback_url=payload.callback_url,
-        fps=payload.fps,
+        wannabe_id=payload.wannabe_id,
     )
 
-    return ServePoseAccepted(task_id=task_id)
+    return AnalysisAccepted(analysis_id=payload.analysis_id)
