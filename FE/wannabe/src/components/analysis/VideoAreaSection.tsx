@@ -4,12 +4,13 @@ import { useEventListener } from 'expo';
 import { useVideoPlayer, VideoView } from 'expo-video';
 
 import ServePhaseTimeline from '@/components/ServePhaseTimeline/ServePhaseTimeline';
+import { PhaseKey } from '@/constants/ServePhase';
+import type { AnalysisPhaseDto } from '@/types/analysis';
 import {
-  PhaseKey,
-  SERVE_PHASE_TIMESTAMPS,
-  getCurrentServePhase,
-  getServeTimelineProgress,
-} from '@/constants/ServePhase';
+  getCurrentServePhaseFromPhases,
+  getServeTimelineProgressFromPhases,
+  getSeekTimeByPhase,
+} from '@/utils/serveTimeline';
 
 import { styles } from './VideoAreaSection.styles';
 
@@ -26,6 +27,9 @@ type Props = {
   // 부모 페이지의 로딩/에러 상태를 그대로 받아서 표시
   isLoading?: boolean;
   errorMessage?: string | null;
+
+  // 백엔드에서 받아온 timeline phases
+  phases: AnalysisPhaseDto[];
 };
 
 export default function VideoAreaSection({
@@ -35,6 +39,7 @@ export default function VideoAreaSection({
   requiredHeaders = {},
   isLoading = false,
   errorMessage = null,
+  phases,
 }: Props) {
   const [showIndicator, setShowIndicator] = useState(true);
 
@@ -100,15 +105,21 @@ export default function VideoAreaSection({
   };
 
   // 현재 영상 시간을 기준으로 현재 단계 계산
-  const currentPhase = useMemo(() => getCurrentServePhase(currentTime), [currentTime]);
+  const currentPhase = useMemo(() => {
+    return getCurrentServePhaseFromPhases(currentTime, phases);
+  }, [currentTime, phases]);
 
   // 현재 영상 시간을 기준으로 타임라인 진행률 계산
-  const progress = useMemo(() => getServeTimelineProgress(currentTime), [currentTime]);
+  const progress = useMemo(() => {
+    return getServeTimelineProgressFromPhases(currentTime, phases);
+  }, [currentTime, phases]);
 
   // 단계 클릭 시 해당 타임스탬프로 영상 이동
   // → 단계 버튼을 영상 네비게이션처럼 사용
   const handlePressPhase = (phase: PhaseKey) => {
-    const targetTime = SERVE_PHASE_TIMESTAMPS[phase];
+    if (!player) return;
+
+    const targetTime = getSeekTimeByPhase(phase, phases);
 
     // expo-video는 currentTime 값을 직접 바꿔 seek 가능
     player.currentTime = targetTime;
