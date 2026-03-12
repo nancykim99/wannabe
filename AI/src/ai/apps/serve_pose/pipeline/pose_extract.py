@@ -37,6 +37,7 @@ YOLO_NMS_THRESHOLD = 0.45
 ROI_PADDING_RATIO = 0.30
 ROI_MIN_COVERAGE_RATIO = 0.40
 TORSO_LANDMARK_IDS = (11, 12, 23, 24)
+POSE_CENTER_Y_TIE_EPS = 1e-6
 POSE_CONNECTIONS = (
     (0, 1),
     (0, 4),
@@ -1254,10 +1255,15 @@ def _select_pose_candidate(
     if not metrics:
         return [], last_selected_center
 
+    max_center_y = max(item.center[1] for item in metrics)
+    comparable = [
+        item
+        for item in metrics
+        if abs(item.center[1] - max_center_y) <= POSE_CENTER_Y_TIE_EPS
+    ]
     selected = max(
-        metrics,
+        comparable,
         key=lambda item: (
-            item.center[1],
             item.visibility_mean,
             item.torso_area,
         ),
