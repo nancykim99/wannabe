@@ -28,7 +28,7 @@ def test_analyze_returns_202(monkeypatch: pytest.MonkeyPatch) -> None:
         analysis_id: UUID,
         video_url: str,
         callback_url: str,
-        wannabe_id: UUID | None = None,
+        wannabe_id: UUID,
     ) -> None:
         captured["analysis_id"] = analysis_id
         captured["video_url"] = video_url
@@ -43,7 +43,10 @@ def test_analyze_returns_202(monkeypatch: pytest.MonkeyPatch) -> None:
             "analysisId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
             "videoUrl": "https://example.com/videos/sample.mp4",
             "wannabeId": "6fa85f64-5717-4562-b3fc-2c963f66afa6",
-            "callbackUrl": "http://localhost:8080/api/v1/analyses/3fa85f64-5717-4562-b3fc-2c963f66afa6/complete",
+            "callbackUrl": (
+                "http://localhost:8080/api/v1/analyses/"
+                "3fa85f64-5717-4562-b3fc-2c963f66afa6/complete"
+            ),
         },
     )
 
@@ -79,6 +82,20 @@ def test_analyze_returns_422_when_video_url_is_missing() -> None:
         "/api/v1/analyses",
         json={
             "analysisId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "callbackUrl": "http://localhost:8080/api/v1/analyses/1/complete",
+        },
+    )
+
+    assert resp.status_code == 422
+
+
+def test_analyze_returns_422_when_wannabe_id_is_missing() -> None:
+    """Missing wannabeId should fail validation."""
+    resp = client.post(
+        "/api/v1/analyses",
+        json={
+            "analysisId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "videoUrl": "https://example.com/videos/sample.mp4",
             "callbackUrl": "http://localhost:8080/api/v1/analyses/1/complete",
         },
     )
