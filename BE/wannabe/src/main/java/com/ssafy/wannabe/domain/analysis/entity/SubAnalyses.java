@@ -95,4 +95,8 @@ public class SubAnalyses extends BaseEntity {
 	public void cancel() {
 		this.status = AnalysisStatus.CANCELLED;
 	}
+
+	public void updateS3Key(String s3Key) {
+		this.s3Key = s3Key;
+	}
 }

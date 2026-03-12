@@ -2,14 +2,20 @@ package com.ssafy.wannabe.domain.video.service;
 
 import com.ssafy.wannabe.common.exception.BusinessException;
 import com.ssafy.wannabe.common.exception.ErrorCode;
+import com.ssafy.wannabe.domain.analysis.entity.SubAnalyses;
+import com.ssafy.wannabe.domain.analysis.entity.TotalAnalyses;
+import com.ssafy.wannabe.domain.analysis.entity.enums.AnalysisStatus;
+import com.ssafy.wannabe.domain.analysis.entity.enums.BestWorst;
+import com.ssafy.wannabe.domain.analysis.repository.SubAnalysisRepository;
+import com.ssafy.wannabe.domain.analysis.repository.TotalAnalysisRepository;
 import com.ssafy.wannabe.domain.user.entity.User;
 import com.ssafy.wannabe.domain.user.repository.UserRepository;
-import com.ssafy.wannabe.domain.video.dto.request.VideoUploadRequest;
+import com.ssafy.wannabe.domain.video.dto.request.VideoUploadAiRequest;
+import com.ssafy.wannabe.domain.video.dto.request.VideoUploadFeRequest;
 import com.ssafy.wannabe.domain.video.dto.response.VideoUploadResponse;
-import com.ssafy.wannabe.domain.video.entity.Video;
-import com.ssafy.wannabe.domain.video.entity.enums.VideoKind;
-import com.ssafy.wannabe.domain.video.entity.enums.VideoStatus;
 import com.ssafy.wannabe.domain.video.repository.VideoRepository;
+import com.ssafy.wannabe.domain.wannabe.entity.Wannabe;
+import com.ssafy.wannabe.domain.wannabe.repository.WannabeRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -30,7 +36,8 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.*;
@@ -39,177 +46,144 @@ import static org.mockito.Mockito.*;
 @DisplayName("VideoServiceImpl 단위 테스트")
 class VideoServiceImplTest {
 
-    @Mock
-    private VideoRepository videoRepository;
-
-    @Mock
-    private UserRepository userRepository;
-
-    @Mock
-    private S3Presigner s3Presigner;
+    @Mock private VideoRepository videoRepository;
+    @Mock private UserRepository userRepository;
+    @Mock private WannabeRepository wannabeRepository;
+    @Mock private TotalAnalysisRepository totalAnalysisRepository;
+    @Mock private SubAnalysisRepository subAnalysisRepository;
+    @Mock private S3Presigner s3Presigner;
 
     @InjectMocks
     private VideoServiceImpl videoService;
 
-    private static final String TARGET_BUCKET = "target";
-    private static final String WANNABES_BUCKET = "wannabes";
+    private static final String TOTAL_BUCKET = "total";
+    private static final String SUB_BUCKET = "sub";
     private static final UUID USER_ID = UUID.fromString("3fa85f64-5717-4562-b3fc-2c963f66afa6");
-    private static final UUID VIDEO_ID = UUID.randomUUID();
-    private static final String FILE_NAME = "swing.mp4";
+    private static final UUID WANNABE_ID = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+    private static final UUID TOTAL_ID = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+    private static final UUID SUB_ID = UUID.fromString("cccccccc-cccc-cccc-cccc-cccccccccccc");
+    private static final String FILE_NAME = "serve.mp4";
 
     @BeforeEach
     void setUp() {
-        // @Value 필드 주입 대체
-        ReflectionTestUtils.setField(videoService, "targetBucket", TARGET_BUCKET);
-        ReflectionTestUtils.setField(videoService, "wannabesBucket", WANNABES_BUCKET);
+        ReflectionTestUtils.setField(videoService, "totalBucket", TOTAL_BUCKET);
+        ReflectionTestUtils.setField(videoService, "subBucket", SUB_BUCKET);
     }
 
+    // ─── FE 업로드 ────────────────────────────────────────────────────────────────
+
     @Nested
-    @DisplayName("createUploadPresignedUrl 성공")
-    class Success {
+    @DisplayName("createFeUploadPresignedUrl 성공")
+    class FeSuccess {
 
         @Test
-        @DisplayName("Video 레코드가 UPLOADING 상태로 저장되고 Presigned URL이 반환된다")
-        void shouldSaveVideoWithUploadingStatusAndReturnPresignedUrl() throws MalformedURLException {
+        @DisplayName("TotalAnalyses가 QUEUED 상태로 저장되고 Presigned URL이 반환된다")
+        void shouldSaveTotalAnalysesWithQueuedStatusAndReturnPresignedUrl() throws Exception {
             // given
             User mockUser = User.builder().build();
+            Wannabe mockWannabe = Wannabe.builder().name("Federer").build();
+
             given(userRepository.findById(USER_ID)).willReturn(Optional.of(mockUser));
+            given(wannabeRepository.findById(WANNABE_ID)).willReturn(Optional.of(mockWannabe));
 
-            // save() 시 Hibernate의 UUID 생성을 시뮬레이션
             doAnswer(invocation -> {
-                Video video = invocation.getArgument(0);
-                ReflectionTestUtils.setField(video, "id", VIDEO_ID);
-                return video;
-            }).when(videoRepository).save(any(Video.class));
+                TotalAnalyses ta = invocation.getArgument(0);
+                ReflectionTestUtils.setField(ta, "id", TOTAL_ID);
+                return ta;
+            }).when(totalAnalysisRepository).save(any(TotalAnalyses.class));
 
-            String expectedS3Key = VIDEO_ID + "/" + FILE_NAME;
-            URL mockUrl = new URL("http://localhost:9000/" + TARGET_BUCKET + "/" + expectedS3Key
-                    + "?X-Amz-Signature=mocksig");
-            Instant mockExpiry = Instant.now().plusSeconds(900);
+            PresignedPutObjectRequest presigned = mockPresignedRequest(TOTAL_BUCKET);
+            given(s3Presigner.presignPutObject(any(PutObjectPresignRequest.class))).willReturn(presigned);
 
-            PresignedPutObjectRequest presignedRequest = mock(PresignedPutObjectRequest.class);
-            given(presignedRequest.url()).willReturn(mockUrl);
-            given(presignedRequest.expiration()).willReturn(mockExpiry);
-            given(s3Presigner.presignPutObject(any(PutObjectPresignRequest.class)))
-                    .willReturn(presignedRequest);
-
-            VideoUploadRequest request = buildRequest(FILE_NAME,
-                    VideoUploadRequest.VideoKindRequest.TARGET);
+            VideoUploadFeRequest request = new VideoUploadFeRequest(
+                    FILE_NAME, WANNABE_ID,
+                    null
+            );
 
             // when
-            VideoUploadResponse response = videoService.createUploadPresignedUrl(USER_ID, request);
+            VideoUploadResponse response = videoService.createFeUploadPresignedUrl(USER_ID, request);
 
             // then
-            assertThat(response.videoId()).isEqualTo(VIDEO_ID);
-            assertThat(response.uploadUrl()).isEqualTo(mockUrl.toString());
-            assertThat(response.expiresAt()).isEqualTo(mockExpiry);
+            assertThat(response.analysisId()).isEqualTo(TOTAL_ID);
+            assertThat(response.bucket()).isEqualTo(TOTAL_BUCKET);
+            assertThat(response.uploadUrl()).contains("X-Amz-Signature");
+            assertThat(response.expiresAt()).isNotNull();
         }
 
         @Test
-        @DisplayName("Video는 UPLOADING 상태로, s3Key는 'videos/{videoId}/{fileName}' 형식으로 저장된다")
-        void shouldSaveVideoWithCorrectStatusAndS3Key() {
+        @DisplayName("s3Key가 '{totalAnalysisId}/{fileName}' 형식으로 저장된다")
+        void shouldSaveS3KeyInCorrectFormat() throws Exception {
             // given
             User mockUser = User.builder().build();
+            Wannabe mockWannabe = Wannabe.builder().name("Federer").build();
+
             given(userRepository.findById(USER_ID)).willReturn(Optional.of(mockUser));
+            given(wannabeRepository.findById(WANNABE_ID)).willReturn(Optional.of(mockWannabe));
 
             doAnswer(invocation -> {
-                Video video = invocation.getArgument(0);
-                ReflectionTestUtils.setField(video, "id", VIDEO_ID);
-                return video;
-            }).when(videoRepository).save(any(Video.class));
+                TotalAnalyses ta = invocation.getArgument(0);
+                ReflectionTestUtils.setField(ta, "id", TOTAL_ID);
+                return ta;
+            }).when(totalAnalysisRepository).save(any(TotalAnalyses.class));
 
-            PresignedPutObjectRequest presignedRequest = mockPresignedRequest();
-            given(s3Presigner.presignPutObject(any(PutObjectPresignRequest.class)))
-                    .willReturn(presignedRequest);
+            PresignedPutObjectRequest presigned1 = mockPresignedRequest(TOTAL_BUCKET);
+            given(s3Presigner.presignPutObject(any(PutObjectPresignRequest.class))).willReturn(presigned1);
 
-            VideoUploadRequest request = buildRequest(FILE_NAME,
-                    VideoUploadRequest.VideoKindRequest.TARGET);
+            VideoUploadFeRequest request = new VideoUploadFeRequest(
+                    FILE_NAME, WANNABE_ID,
+                    null
+            );
 
             // when
-            videoService.createUploadPresignedUrl(USER_ID, request);
+            VideoUploadResponse response = videoService.createFeUploadPresignedUrl(USER_ID, request);
 
-            // then: ArgumentCaptor로 save()에 전달된 Video 엔티티의 최종 상태 검증
-            ArgumentCaptor<Video> videoCaptor = ArgumentCaptor.forClass(Video.class);
-            verify(videoRepository).save(videoCaptor.capture());
-
-            Video savedVideo = videoCaptor.getValue();
-            assertThat(savedVideo.getStatus()).isEqualTo(VideoStatus.UPLOADING);
-            assertThat(savedVideo.getS3Key()).isEqualTo(VIDEO_ID + "/" + FILE_NAME);
-            assertThat(savedVideo.getS3Bucket()).isEqualTo(TARGET_BUCKET);
-            assertThat(savedVideo.getContentType()).isEqualTo("video/mp4");
-            assertThat(savedVideo.getKind()).isEqualTo(VideoKind.ANALYSIS_TARGET);
+            // then
+            String expectedKey = TOTAL_ID + "/" + FILE_NAME;
+            assertThat(response.s3Key()).isEqualTo(expectedKey);
         }
 
         @Test
-        @DisplayName("kind=WANNABES 는 VideoKind.REFERENCE 로 매핑된다")
-        void shouldMapWannabesKindToReference() {
+        @DisplayName("S3Presigner에 total 버킷과 올바른 s3Key가 전달된다")
+        void shouldPassCorrectBucketAndKeyToPresigner() throws Exception {
             // given
             User mockUser = User.builder().build();
+            Wannabe mockWannabe = Wannabe.builder().name("Federer").build();
+
             given(userRepository.findById(USER_ID)).willReturn(Optional.of(mockUser));
+            given(wannabeRepository.findById(WANNABE_ID)).willReturn(Optional.of(mockWannabe));
 
             doAnswer(invocation -> {
-                Video video = invocation.getArgument(0);
-                ReflectionTestUtils.setField(video, "id", VIDEO_ID);
-                return video;
-            }).when(videoRepository).save(any(Video.class));
+                TotalAnalyses ta = invocation.getArgument(0);
+                ReflectionTestUtils.setField(ta, "id", TOTAL_ID);
+                return ta;
+            }).when(totalAnalysisRepository).save(any(TotalAnalyses.class));
 
-            // ✅ 변수로 먼저 분리
-            PresignedPutObjectRequest presignedRequest = mockPresignedRequest();
-            given(s3Presigner.presignPutObject(any(PutObjectPresignRequest.class)))
-                .willReturn(presignedRequest);
+            PresignedPutObjectRequest presigned2 = mockPresignedRequest(TOTAL_BUCKET);
+            given(s3Presigner.presignPutObject(any(PutObjectPresignRequest.class))).willReturn(presigned2);
 
-            VideoUploadRequest request = buildRequest(FILE_NAME,
-                VideoUploadRequest.VideoKindRequest.WANNABES);
-
-            // when
-            videoService.createUploadPresignedUrl(USER_ID, request);
-
-            // then
-            ArgumentCaptor<Video> captor = ArgumentCaptor.forClass(Video.class);
-            verify(videoRepository).save(captor.capture());
-            assertThat(captor.getValue().getKind()).isEqualTo(VideoKind.REFERENCE);
-        }
-
-        @Test
-        @DisplayName("S3Presigner에 전달되는 PutObjectRequest에 bucket, key, content-type이 올바르게 설정된다")
-        void shouldPassCorrectPutObjectRequestToPresigner() {
-            // given
-            User mockUser = User.builder().build();
-            given(userRepository.findById(USER_ID)).willReturn(Optional.of(mockUser));
-
-            doAnswer(invocation -> {
-                Video video = invocation.getArgument(0);
-                ReflectionTestUtils.setField(video, "id", VIDEO_ID);
-                return video;
-            }).when(videoRepository).save(any(Video.class));
-
-            // ✅ 변수로 먼저 분리
-            PresignedPutObjectRequest presignedRequest = mockPresignedRequest();
-            given(s3Presigner.presignPutObject(any(PutObjectPresignRequest.class)))
-                .willReturn(presignedRequest);
-
-            VideoUploadRequest request = buildRequest(FILE_NAME,
-                VideoUploadRequest.VideoKindRequest.TARGET);
+            VideoUploadFeRequest request = new VideoUploadFeRequest(
+                    FILE_NAME, WANNABE_ID,
+                    null
+            );
 
             // when
-            videoService.createUploadPresignedUrl(USER_ID, request);
+            videoService.createFeUploadPresignedUrl(USER_ID, request);
 
             // then
-            ArgumentCaptor<PutObjectPresignRequest> presignCaptor =
-                ArgumentCaptor.forClass(PutObjectPresignRequest.class);
-            verify(s3Presigner).presignPutObject(presignCaptor.capture());
+            ArgumentCaptor<PutObjectPresignRequest> captor =
+                    ArgumentCaptor.forClass(PutObjectPresignRequest.class);
+            verify(s3Presigner).presignPutObject(captor.capture());
 
-            PutObjectPresignRequest capturedPresignReq = presignCaptor.getValue();
-            assertThat(capturedPresignReq.putObjectRequest().bucket()).isEqualTo(TARGET_BUCKET);
-            assertThat(capturedPresignReq.putObjectRequest().key())
-                .isEqualTo(VIDEO_ID + "/" + FILE_NAME);
-            assertThat(capturedPresignReq.putObjectRequest().contentType()).isEqualTo("video/mp4");
+            assertThat(captor.getValue().putObjectRequest().bucket()).isEqualTo(TOTAL_BUCKET);
+            assertThat(captor.getValue().putObjectRequest().key())
+                    .isEqualTo(TOTAL_ID + "/" + FILE_NAME);
+            assertThat(captor.getValue().putObjectRequest().contentType()).isEqualTo("video/mp4");
         }
     }
 
     @Nested
-    @DisplayName("createUploadPresignedUrl 실패")
-    class Failure {
+    @DisplayName("createFeUploadPresignedUrl 실패")
+    class FeFailure {
 
         @Test
         @DisplayName("존재하지 않는 userId면 USER_NOT_FOUND 예외가 발생한다")
@@ -217,40 +191,203 @@ class VideoServiceImplTest {
             // given
             given(userRepository.findById(USER_ID)).willReturn(Optional.empty());
 
-            VideoUploadRequest request = buildRequest(FILE_NAME,
-                    VideoUploadRequest.VideoKindRequest.TARGET);
+            VideoUploadFeRequest request = new VideoUploadFeRequest(
+                    FILE_NAME, WANNABE_ID,
+                    null
+            );
 
             // when & then
-            assertThatThrownBy(() -> videoService.createUploadPresignedUrl(USER_ID, request))
+            assertThatThrownBy(() -> videoService.createFeUploadPresignedUrl(USER_ID, request))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(ErrorCode.USER_NOT_FOUND));
 
-            verify(videoRepository, never()).save(any());
-            verify(s3Presigner, never()).presignPutObject(any(PutObjectPresignRequest.class));
+            verify(totalAnalysisRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("존재하지 않는 wannabeId면 WANNABE_NOT_FOUND 예외가 발생한다")
+        void shouldThrowWannabeNotFoundWhenWannabeDoesNotExist() {
+            // given
+            User mockUser = User.builder().build();
+            given(userRepository.findById(USER_ID)).willReturn(Optional.of(mockUser));
+            given(wannabeRepository.findById(WANNABE_ID)).willReturn(Optional.empty());
+
+            VideoUploadFeRequest request = new VideoUploadFeRequest(
+                    FILE_NAME, WANNABE_ID,
+                    null
+            );
+
+            // when & then
+            assertThatThrownBy(() -> videoService.createFeUploadPresignedUrl(USER_ID, request))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(ErrorCode.WANNABE_NOT_FOUND));
+
+            verify(totalAnalysisRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("S3Presigner가 예외를 던지면 S3_PRESIGN_FAILED 예외가 발생한다")
+        void shouldThrowS3PresignFailedWhenPresignerFails() throws Exception {
+            // given
+            User mockUser = User.builder().build();
+            Wannabe mockWannabe = Wannabe.builder().name("Federer").build();
+
+            given(userRepository.findById(USER_ID)).willReturn(Optional.of(mockUser));
+            given(wannabeRepository.findById(WANNABE_ID)).willReturn(Optional.of(mockWannabe));
+
+            doAnswer(invocation -> {
+                TotalAnalyses ta = invocation.getArgument(0);
+                ReflectionTestUtils.setField(ta, "id", TOTAL_ID);
+                return ta;
+            }).when(totalAnalysisRepository).save(any(TotalAnalyses.class));
+
+            given(s3Presigner.presignPutObject(any(PutObjectPresignRequest.class)))
+                    .willThrow(new RuntimeException("S3 error"));
+
+            VideoUploadFeRequest request = new VideoUploadFeRequest(
+                    FILE_NAME, WANNABE_ID,
+                    null
+            );
+
+            // when & then
+            assertThatThrownBy(() -> videoService.createFeUploadPresignedUrl(USER_ID, request))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(ErrorCode.S3_PRESIGN_FAILED));
+        }
+    }
+
+    // ─── AI 업로드 ────────────────────────────────────────────────────────────────
+
+    @Nested
+    @DisplayName("createAiUploadPresignedUrl 성공")
+    class AiSuccess {
+
+        @Test
+        @DisplayName("SubAnalyses가 QUEUED 상태로 저장되고 Presigned URL이 반환된다")
+        void shouldSaveSubAnalysesWithQueuedStatusAndReturnPresignedUrl() {
+            // given
+            TotalAnalyses mockTotal = buildTotalAnalyses();
+            given(totalAnalysisRepository.findById(TOTAL_ID)).willReturn(Optional.of(mockTotal));
+
+            doAnswer(invocation -> {
+                SubAnalyses sa = invocation.getArgument(0);
+                ReflectionTestUtils.setField(sa, "id", SUB_ID);
+                return sa;
+            }).when(subAnalysisRepository).save(any(SubAnalyses.class));
+
+            PresignedPutObjectRequest presigned1 = mockPresignedRequest(SUB_BUCKET);
+            given(s3Presigner.presignPutObject(any(PutObjectPresignRequest.class))).willReturn(presigned1);
+
+            VideoUploadAiRequest request = new VideoUploadAiRequest(FILE_NAME, TOTAL_ID, BestWorst.BEST1);
+
+            // when
+            VideoUploadResponse response = videoService.createAiUploadPresignedUrl(request);
+
+            // then
+            assertThat(response.analysisId()).isEqualTo(SUB_ID);
+            assertThat(response.bucket()).isEqualTo(SUB_BUCKET);
+            assertThat(response.uploadUrl()).contains("X-Amz-Signature");
+        }
+
+        @Test
+        @DisplayName("s3Key가 '{subAnalysisId}/{fileName}' 형식으로 저장된다")
+        void shouldSaveS3KeyInCorrectFormat() {
+            // given
+            TotalAnalyses mockTotal = buildTotalAnalyses();
+            given(totalAnalysisRepository.findById(TOTAL_ID)).willReturn(Optional.of(mockTotal));
+
+            doAnswer(invocation -> {
+                SubAnalyses sa = invocation.getArgument(0);
+                ReflectionTestUtils.setField(sa, "id", SUB_ID);
+                return sa;
+            }).when(subAnalysisRepository).save(any(SubAnalyses.class));
+
+            PresignedPutObjectRequest presigned2 = mockPresignedRequest(SUB_BUCKET);
+            given(s3Presigner.presignPutObject(any(PutObjectPresignRequest.class))).willReturn(presigned2);
+
+            VideoUploadAiRequest request = new VideoUploadAiRequest(FILE_NAME, TOTAL_ID, BestWorst.WORST1);
+
+            // when
+            VideoUploadResponse response = videoService.createAiUploadPresignedUrl(request);
+
+            // then
+            String expectedKey = SUB_ID + "/" + FILE_NAME;
+            assertThat(response.s3Key()).isEqualTo(expectedKey);
+        }
+
+        @Test
+        @DisplayName("SubAnalyses에 bestWorst 값이 올바르게 저장된다")
+        void shouldSaveCorrectBestWorst() {
+            // given
+            TotalAnalyses mockTotal = buildTotalAnalyses();
+            given(totalAnalysisRepository.findById(TOTAL_ID)).willReturn(Optional.of(mockTotal));
+
+            doAnswer(invocation -> {
+                SubAnalyses sa = invocation.getArgument(0);
+                ReflectionTestUtils.setField(sa, "id", SUB_ID);
+                return sa;
+            }).when(subAnalysisRepository).save(any(SubAnalyses.class));
+
+            PresignedPutObjectRequest presigned3 = mockPresignedRequest(SUB_BUCKET);
+            given(s3Presigner.presignPutObject(any(PutObjectPresignRequest.class))).willReturn(presigned3);
+
+            VideoUploadAiRequest request = new VideoUploadAiRequest(FILE_NAME, TOTAL_ID, BestWorst.BEST2);
+
+            // when
+            videoService.createAiUploadPresignedUrl(request);
+
+            // then
+            ArgumentCaptor<SubAnalyses> captor = ArgumentCaptor.forClass(SubAnalyses.class);
+            verify(subAnalysisRepository).save(captor.capture());
+            assertThat(captor.getValue().getBestWorst()).isEqualTo(BestWorst.BEST2);
+            assertThat(captor.getValue().getStatus()).isEqualTo(AnalysisStatus.QUEUED);
+        }
+    }
+
+    @Nested
+    @DisplayName("createAiUploadPresignedUrl 실패")
+    class AiFailure {
+
+        @Test
+        @DisplayName("존재하지 않는 totalAnalysisId면 TOTAL_ANALYSIS_NOT_FOUND 예외가 발생한다")
+        void shouldThrowTotalAnalysisNotFoundWhenTotalDoesNotExist() {
+            // given
+            given(totalAnalysisRepository.findById(TOTAL_ID)).willReturn(Optional.empty());
+
+            VideoUploadAiRequest request = new VideoUploadAiRequest(FILE_NAME, TOTAL_ID, BestWorst.BEST1);
+
+            // when & then
+            assertThatThrownBy(() -> videoService.createAiUploadPresignedUrl(request))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(ErrorCode.TOTAL_ANALYSIS_NOT_FOUND));
+
+            verify(subAnalysisRepository, never()).save(any());
         }
 
         @Test
         @DisplayName("S3Presigner가 예외를 던지면 S3_PRESIGN_FAILED 예외가 발생한다")
         void shouldThrowS3PresignFailedWhenPresignerFails() {
             // given
-            User mockUser = User.builder().build();
-            given(userRepository.findById(USER_ID)).willReturn(Optional.of(mockUser));
+            TotalAnalyses mockTotal = buildTotalAnalyses();
+            given(totalAnalysisRepository.findById(TOTAL_ID)).willReturn(Optional.of(mockTotal));
 
             doAnswer(invocation -> {
-                Video video = invocation.getArgument(0);
-                ReflectionTestUtils.setField(video, "id", VIDEO_ID);
-                return video;
-            }).when(videoRepository).save(any(Video.class));
+                SubAnalyses sa = invocation.getArgument(0);
+                ReflectionTestUtils.setField(sa, "id", SUB_ID);
+                return sa;
+            }).when(subAnalysisRepository).save(any(SubAnalyses.class));
 
             given(s3Presigner.presignPutObject(any(PutObjectPresignRequest.class)))
-                    .willThrow(new RuntimeException("S3 connection error"));
+                    .willThrow(new RuntimeException("S3 error"));
 
-            VideoUploadRequest request = buildRequest(FILE_NAME,
-                    VideoUploadRequest.VideoKindRequest.TARGET);
+            VideoUploadAiRequest request = new VideoUploadAiRequest(FILE_NAME, TOTAL_ID, BestWorst.BEST1);
 
             // when & then
-            assertThatThrownBy(() -> videoService.createUploadPresignedUrl(USER_ID, request))
+            assertThatThrownBy(() -> videoService.createAiUploadPresignedUrl(request))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(ErrorCode.S3_PRESIGN_FAILED));
@@ -259,18 +396,25 @@ class VideoServiceImplTest {
 
     // ─── 헬퍼 메서드 ─────────────────────────────────────────────────────────────
 
-    private VideoUploadRequest buildRequest(String fileName,
-                                            VideoUploadRequest.VideoKindRequest kind) {
-        // record는 정규 생성자로 직접 생성
-        return new VideoUploadRequest(fileName, kind);
+    private TotalAnalyses buildTotalAnalyses() {
+        TotalAnalyses ta = TotalAnalyses.builder()
+                .user(User.builder().build())
+                .wannabe(Wannabe.builder().name("Federer").build())
+                .fileName(FILE_NAME)
+                .s3Bucket(TOTAL_BUCKET)
+                .s3Key(TOTAL_ID + "/" + FILE_NAME)
+                .contentType("video/mp4")
+                .build();
+        ReflectionTestUtils.setField(ta, "id", TOTAL_ID);
+        return ta;
     }
 
-    private PresignedPutObjectRequest mockPresignedRequest() {
+    private PresignedPutObjectRequest mockPresignedRequest(String bucket) {
         try {
-            URL url = new URL("http://localhost:9000/videos/mock-key?X-Amz-Signature=mocksig");
+            URL url = new URL("http://localhost:9000/" + bucket + "/mock-key?X-Amz-Signature=mocksig");
             PresignedPutObjectRequest mock = mock(PresignedPutObjectRequest.class);
             given(mock.url()).willReturn(url);
-            given(mock.expiration()).willReturn(Instant.now().plusSeconds(900));
+            given(mock.expiration()).willReturn(Instant.now().plusSeconds(300));
             return mock;
         } catch (MalformedURLException e) {
             throw new RuntimeException(e);

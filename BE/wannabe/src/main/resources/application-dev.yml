@@ -32,6 +32,8 @@ cloud:
       bucket:
         target: ${MINIO_BUCKET_TARGET}
         wannabes: ${MINIO_BUCKET_WANNABES}
+        total: total
+        sub: sub
     credentials:
       access-key: ${MINIO_ACCESS_KEY}
       secret-key: ${MINIO_SECRET_KEY}

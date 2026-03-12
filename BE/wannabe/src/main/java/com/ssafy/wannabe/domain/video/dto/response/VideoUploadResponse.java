@@ -1,23 +1,36 @@
 package com.ssafy.wannabe.domain.video.dto.response;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
 
-@Schema(description = "영상 업로드 Presigned URL 발급 응답")
+@Schema(description = "영상 업로드 Presigned URL 발급 응답 (FE/AI 공통)")
 public record VideoUploadResponse(
 
-        @Schema(description = "생성된 Video 레코드의 UUID",
-                example = "550e8400-e29b-41d4-a716-446655440000")
-        UUID videoId,
+        @JsonProperty("analysis_id")
+        @Schema(description = "생성된 분석 레코드 UUID (FE: total_analyses.id / AI: sub_analyses.id)")
+        UUID analysisId,
 
-        @Schema(description = "MinIO에 직접 PUT 업로드할 수 있는 Presigned URL. " +
-                "PUT 요청 시 Content-Type: video/mp4 헤더를 반드시 포함해야 합니다.",
-                example = "http://localhost:9000/videos/550e8400.../my_swing.mp4?X-Amz-Signature=...")
+        @Schema(description = "MinIO 버킷명", example = "total")
+        String bucket,
+
+        @JsonProperty("s3_key")
+        @Schema(description = "MinIO 객체 키")
+        String s3Key,
+
+        @JsonProperty("upload_url")
+        @Schema(description = "MinIO Presigned PUT URL")
         String uploadUrl,
 
-        @Schema(description = "Presigned URL 만료 시각 (ISO-8601 UTC)", example = "2024-08-01T12:15:00Z")
+        @JsonProperty("required_headers")
+        @Schema(description = "업로드 시 필요한 헤더", example = "{\"Content-Type\": \"video/mp4\"}")
+        Map<String, String> requiredHeaders,
+
+        @JsonProperty("expires_at")
+        @Schema(description = "Presigned URL 만료 시각 (ISO-8601 UTC)", example = "2026-03-12T08:15:00Z")
         Instant expiresAt
 
 ) {}
