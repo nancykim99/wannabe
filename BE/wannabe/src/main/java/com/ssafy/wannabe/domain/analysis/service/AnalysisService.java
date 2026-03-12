@@ -1,5 +1,6 @@
 package com.ssafy.wannabe.domain.analysis.service;
 
+import com.ssafy.wannabe.domain.analysis.dto.request.TotalAnalysisCompleteRequest;
 import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisDetailResponse;
 
 import java.util.UUID;
@@ -17,4 +18,15 @@ public interface AnalysisService {
 	 * @return 클립 분석 상세 정보
 	 */
 	SubAnalysisDetailResponse getSubAnalysisDetail(UUID requestUserId, UUID subAnalysisId);
+
+	/**
+	 * 전체 분석 완료 처리 (AI 서버 콜백)
+	 *
+	 * <p>total_analyses.status 를 SUCCEEDED / FAILED 로 전이한다.
+	 * SUCCEEDED 시 MinIO total 버킷의 원본 영상을 삭제한다.</p>
+	 *
+	 * @param totalAnalysisId 전체 분석 ID (total_analyses.id)
+	 * @param request         완료 통보 요청 (status, progress_pct, error_message)
+	 */
+	void completeTotalAnalysis(UUID totalAnalysisId, TotalAnalysisCompleteRequest request);
 }

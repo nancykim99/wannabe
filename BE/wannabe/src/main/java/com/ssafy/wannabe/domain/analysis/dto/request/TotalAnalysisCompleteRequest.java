@@ -1,17 +1,16 @@
 package com.ssafy.wannabe.domain.analysis.dto.request;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.fasterxml.jackson.databind.JsonNode;
 import com.ssafy.wannabe.domain.analysis.entity.enums.AnalysisCallbackStatus;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 
 /**
- * AI 서버 → BE 콜백 Request DTO
- * POST /api/analyses/{analysisId}/complete
+ * AI 서버 → BE 전체 분석 완료 통보 Request DTO
+ * POST /api/v1/analyses/total/{total_analysis_id}/complete
  */
-public record AiCallbackRequest(
+public record TotalAnalysisCompleteRequest(
 
 	@NotNull(message = "status 는 필수입니다 (SUCCEEDED | FAILED)")
 	AnalysisCallbackStatus status,
@@ -21,10 +20,7 @@ public record AiCallbackRequest(
 	@JsonProperty("progress_pct")
 	Integer progressPct,
 
-	@JsonProperty("result_json")
-	JsonNode resultJson,          // status=SUCCEEDED 일 때 필수 (서비스에서 검증)
-
 	@JsonProperty("error_message")
-	String errorMessage           // status=FAILED 일 때 권장
-) {
-}
+	String errorMessage
+
+) {}

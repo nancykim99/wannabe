@@ -13,4 +13,6 @@ public interface TotalAnalysisRepository extends JpaRepository<TotalAnalyses, UU
 
 	// 앱 킬 후 재진입 시 중단된 업로드 복구용
 	List<TotalAnalyses> findAllByUserIdAndStatus(UUID userId, AnalysisStatus status);
+
+	// findById 는 JpaRepository 상속으로 제공 (completeTotalAnalysis 에서 사용)
 }
