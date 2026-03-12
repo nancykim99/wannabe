@@ -153,7 +153,6 @@ public class VideoServiceImpl implements VideoService {
     }
 
     @Override
-    @Transactional(readOnly = true)
     public VideoDownloadResponse getDownloadPresignedUrl(UUID videoId) {
         Video video = videoRepository.findById(videoId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.VIDEO_NOT_FOUND));
