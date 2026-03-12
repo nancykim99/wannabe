@@ -1,6 +1,5 @@
 package com.ssafy.wannabe.domain.video.service;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ssafy.wannabe.common.exception.BusinessException;
 import com.ssafy.wannabe.common.exception.ErrorCode;
@@ -12,13 +11,9 @@ import com.ssafy.wannabe.domain.user.entity.User;
 import com.ssafy.wannabe.domain.user.repository.UserRepository;
 import com.ssafy.wannabe.domain.video.dto.request.VideoUploadAiRequest;
 import com.ssafy.wannabe.domain.video.dto.request.VideoUploadFeRequest;
-import com.ssafy.wannabe.domain.video.dto.request.VideoUploadRequest;
 import com.ssafy.wannabe.domain.video.dto.response.VideoDownloadResponse;
-import com.ssafy.wannabe.domain.video.dto.response.VideoUploadAiResponse;
-import com.ssafy.wannabe.domain.video.dto.response.VideoUploadFeResponse;
 import com.ssafy.wannabe.domain.video.dto.response.VideoUploadResponse;
 import com.ssafy.wannabe.domain.video.entity.Video;
-import com.ssafy.wannabe.domain.video.entity.enums.VideoStatus;
 import com.ssafy.wannabe.domain.video.repository.VideoRepository;
 import com.ssafy.wannabe.domain.wannabe.entity.Wannabe;
 import com.ssafy.wannabe.domain.wannabe.repository.WannabeRepository;
@@ -35,7 +30,6 @@ import software.amazon.awssdk.services.s3.presigner.model.PresignedPutObjectRequ
 import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignRequest;
 
 import java.time.Duration;
-import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Map;
 import java.util.UUID;
@@ -47,8 +41,7 @@ import java.util.stream.Collectors;
 public class VideoServiceImpl implements VideoService {
 
     private static final String CONTENT_TYPE = "video/mp4";
-    private static final Duration PRESIGN_DURATION = Duration.ofMinutes(15);
-    private static final Duration FE_AI_PRESIGN_DURATION = Duration.ofSeconds(300);
+    private static final Duration PRESIGN_DURATION = Duration.ofSeconds(300);
 
     private final VideoRepository videoRepository;
     private final UserRepository userRepository;
@@ -58,76 +51,15 @@ public class VideoServiceImpl implements VideoService {
     private final S3Presigner s3Presigner;
     private final ObjectMapper objectMapper;
 
-    @Value("${cloud.aws.s3.bucket.target}")
-    private String targetBucket;
-
-    @Value("${cloud.aws.s3.bucket.wannabes}")
-    private String wannabesBucket;
-
     @Value("${cloud.aws.s3.bucket.total}")
     private String totalBucket;
 
     @Value("${cloud.aws.s3.bucket.sub}")
     private String subBucket;
 
-    private String resolveBucket(VideoUploadRequest.VideoKindRequest kind) {
-        return kind == VideoUploadRequest.VideoKindRequest.TARGET ? targetBucket : wannabesBucket;
-    }
-
     @Override
     @Transactional
-    public VideoUploadResponse createUploadPresignedUrl(UUID userId, VideoUploadRequest request) {
-        User user = userRepository.findById(userId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
-
-        String bucket = resolveBucket(request.kind());
-
-        // 1. Video 레코드 생성 (상태: UPLOADING) - s3Key는 ID 확정 후 업데이트
-        Video video = Video.builder()
-                .user(user)
-                .kind(request.kind().toVideoKind())
-                .fileName(request.fileName())
-                .s3Bucket(bucket)
-                .s3Key("pending")           // ID 생성 전 임시값; 아래서 즉시 교체
-                .contentType(CONTENT_TYPE)
-                .build();
-
-        video.updateStatus(VideoStatus.UPLOADING);
-        videoRepository.save(video);    // Hibernate가 UUID를 생성하여 video.getId() 확정
-
-        // 2. S3 Key 확정: {videoId}/{fileName}
-        String s3Key = video.getId() + "/" + request.fileName();
-        video.updateS3Key(s3Key);       // dirty-checking으로 트랜잭션 커밋 시 반영
-
-        // 3. Presigned PUT URL 생성
-        PutObjectRequest putObjectRequest = PutObjectRequest.builder()
-                .bucket(bucket)
-                .key(s3Key)
-                .contentType(CONTENT_TYPE)
-                .build();
-
-        PutObjectPresignRequest presignRequest = PutObjectPresignRequest.builder()
-                .signatureDuration(PRESIGN_DURATION)
-                .putObjectRequest(putObjectRequest)
-                .build();
-
-        PresignedPutObjectRequest presigned;
-        try {
-            presigned = s3Presigner.presignPutObject(presignRequest);
-        } catch (Exception e) {
-            throw new BusinessException(ErrorCode.S3_PRESIGN_FAILED);
-        }
-
-        return new VideoUploadResponse(
-                video.getId(),
-                presigned.url().toString(),
-                presigned.expiration()
-        );
-    }
-
-    @Override
-    @Transactional
-    public VideoUploadFeResponse createFeUploadPresignedUrl(UUID userId, VideoUploadFeRequest request) {
+    public VideoUploadResponse createFeUploadPresignedUrl(UUID userId, VideoUploadFeRequest request) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
 
@@ -150,33 +82,27 @@ public class VideoServiceImpl implements VideoService {
         String s3Key = "total/" + userId + "/" + totalAnalyses.getId() + "/" + request.fileName();
         totalAnalyses.updateS3Key(s3Key);
 
-        // 3. player_info JSON 직렬화 후 저장
+        // 3. player_info 저장
         if (request.playerInfo() != null) {
-            try {
-                totalAnalyses.updatePlayerInfo(objectMapper.writeValueAsString(request.playerInfo()));
-            } catch (JsonProcessingException e) {
-                throw new BusinessException(ErrorCode.INVALID_INPUT);
-            }
+            totalAnalyses.updatePlayerInfo(request.playerInfo().toString());
         }
 
         // 4. Presigned PUT URL 생성
-        PresignedPutObjectRequest presigned = generatePutPresignedUrl(totalBucket, s3Key, FE_AI_PRESIGN_DURATION);
+        PresignedPutObjectRequest presigned = generatePutPresignedUrl(totalBucket, s3Key);
 
-        Map<String, String> requiredHeaders = Map.of("Content-Type", CONTENT_TYPE);
-
-        return new VideoUploadFeResponse(
+        return new VideoUploadResponse(
                 totalAnalyses.getId(),
                 totalBucket,
                 s3Key,
                 presigned.url().toString(),
-                requiredHeaders,
+                Map.of("Content-Type", CONTENT_TYPE),
                 presigned.expiration()
         );
     }
 
     @Override
     @Transactional
-    public VideoUploadAiResponse createAiUploadPresignedUrl(VideoUploadAiRequest request) {
+    public VideoUploadResponse createAiUploadPresignedUrl(VideoUploadAiRequest request) {
         TotalAnalyses totalAnalyses = totalAnalysisRepository.findById(request.totalAnalysisId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.TOTAL_ANALYSIS_NOT_FOUND));
 
@@ -197,21 +123,19 @@ public class VideoServiceImpl implements VideoService {
         subAnalyses.updateS3Key(s3Key);
 
         // 3. Presigned PUT URL 생성
-        PresignedPutObjectRequest presigned = generatePutPresignedUrl(subBucket, s3Key, FE_AI_PRESIGN_DURATION);
+        PresignedPutObjectRequest presigned = generatePutPresignedUrl(subBucket, s3Key);
 
-        Map<String, String> requiredHeaders = Map.of("Content-Type", CONTENT_TYPE);
-
-        return new VideoUploadAiResponse(
+        return new VideoUploadResponse(
                 subAnalyses.getId(),
                 subBucket,
                 s3Key,
                 presigned.url().toString(),
-                requiredHeaders,
+                Map.of("Content-Type", CONTENT_TYPE),
                 presigned.expiration()
         );
     }
 
-    private PresignedPutObjectRequest generatePutPresignedUrl(String bucket, String s3Key, Duration duration) {
+    private PresignedPutObjectRequest generatePutPresignedUrl(String bucket, String s3Key) {
         PutObjectRequest putObjectRequest = PutObjectRequest.builder()
                 .bucket(bucket)
                 .key(s3Key)
@@ -219,7 +143,7 @@ public class VideoServiceImpl implements VideoService {
                 .build();
 
         PutObjectPresignRequest presignRequest = PutObjectPresignRequest.builder()
-                .signatureDuration(duration)
+                .signatureDuration(PRESIGN_DURATION)
                 .putObjectRequest(putObjectRequest)
                 .build();
 

@@ -7,7 +7,6 @@ import com.ssafy.wannabe.common.exception.ErrorCode;
 import com.ssafy.wannabe.common.response.ApiResponse;
 import com.ssafy.wannabe.domain.video.dto.request.VideoUploadAiRequest;
 import com.ssafy.wannabe.domain.video.dto.request.VideoUploadFeRequest;
-import com.ssafy.wannabe.domain.video.dto.request.VideoUploadRequest;
 import com.ssafy.wannabe.domain.video.dto.response.VideoDownloadResponse;
 import com.ssafy.wannabe.domain.video.dto.response.VideoUploadResponse;
 import com.ssafy.wannabe.domain.video.service.VideoService;
@@ -17,7 +16,6 @@ import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -94,26 +92,7 @@ public class VideoController {
         throw new BusinessException(ErrorCode.UNAUTHORIZED);
     }
 
-    @Operation(
-            summary = "MinIO Presigned URL 발급 (영상 업로드용, 구버전)",
-            description = "기존 Video 엔티티 기반 업로드 API. 신규 개발에는 POST /upload 사용 권장."
-    )
-    @PostMapping("/upload/legacy")
-    public ResponseEntity<ApiResponse<VideoUploadResponse>> getUploadPresignedUrlLegacy(
-            @Parameter(
-                    name = "X-User-Id",
-                    description = "사용자 UUID",
-                    required = true,
-                    in = io.swagger.v3.oas.annotations.enums.ParameterIn.HEADER
-            )
-            @RequestHeader("X-User-Id") UUID userId,
-            @RequestBody @Valid VideoUploadRequest request
-    ) {
-        VideoUploadResponse response = videoService.createUploadPresignedUrl(userId, request);
-        return ResponseEntity.ok(ApiResponse.ok("업로드 URL이 생성되었습니다", response));
-    }
-
-    @Operation(
+@Operation(
             summary = "MinIO Presigned URL 발급 (영상 다운로드용)",
             description = """
                     영상 다운로드를 위한 Presigned GET URL을 발급합니다.
