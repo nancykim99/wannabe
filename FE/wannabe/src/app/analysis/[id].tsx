@@ -1,11 +1,9 @@
 import { useState, useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
-
 import VideoAreaSection from '@/components/analysis/VideoAreaSection';
 import AvatarOverlay from '@/components/analysis/AvatarOverlay';
 import OverlayHeader from '@/components/common/header/OverlayHeader';
-import SkiaTest from '@/components/SkiaTest';
 import { fetchVideoDownloadUrl } from '@/services/api/video';
 import { fetchAnalysisDetail } from '@/services/api/analysis';
 import type { AnalysisPhaseDto } from '@/types/analysis';
@@ -27,6 +25,9 @@ export default function AnalysisDetailPage() {
   // 페이지 로딩/에러 상태
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  // 비디오 재생 시간 상태 -> skia 오버레이와 비디오 재생시간 동기화
+  const [currentTime, setCurrentTime] = useState(0);
 
   const handleTogglePlay = () => {
     setIsPlaying((prev) => !prev);
@@ -51,22 +52,28 @@ export default function AnalysisDetailPage() {
         const analysisId = '2a1f9e0d-35cd-4219-8444-d452a850c97a';
 
         // 영상 URL API와 분석 상세 API를 동시에 호출
-        const [videoResult, analysisResult] = await Promise.all([
-          fetchVideoDownloadUrl(analysisId),
-          fetchAnalysisDetail(analysisId),
-        ]);
+        //백엔드 연동 전 테스트를 위해 주석처리1
+        // const [videoResult, analysisResult] = await Promise.all([
+        //   fetchVideoDownloadUrl(analysisId),
+        //   fetchAnalysisDetail(analysisId),
+        // ]);
 
-        console.log('analysis id:', analysisId);
-        console.log('presigned url result:', videoResult);
-        console.log('analysis phases:', analysisResult.phases);
+        // console.log('analysis id:', analysisId);
+        // console.log('presigned url result:', videoResult);
+        // console.log('analysis phases:', analysisResult.phases);
 
         if (!isMounted) return;
 
-        setVideoUrl(videoResult.presignedUrl);
-        setRequiredHeaders(videoResult.requiredHeaders);
+        // setVideoUrl(videoResult.presignedUrl);
+        // setRequiredHeaders(videoResult.requiredHeaders);
 
-        // 단계 타임라인용 phases 저장
-        setPhases(analysisResult.phases);
+        // // 단계 타임라인용 phases 저장
+        // setPhases(analysisResult.phases);
+
+        // 백엔드 연동 전 더미 데이터 삽
+        setVideoUrl(require('../../../assets/video/yellow.mp4') as any); // 로컬 비디오로 강제 지정
+        setRequiredHeaders({});
+        setPhases([]); // 페이즈(단계)는 빈 배열로 임시 우회
       } catch (error) {
         if (!isMounted) return;
 
@@ -92,6 +99,9 @@ export default function AnalysisDetailPage() {
       <VideoAreaSection
         isPlaying={isPlaying}
         onTogglePlay={handleTogglePlay}
+        // 비디오 시간 상태를 비디오 영역 컴포넌트에서 실시간으로 받아와서
+        // skia 오버레이와 비디오 재생시간 동기화
+        onTimeUpdate={(time) => { setCurrentTime(time); }}
         videoUrl={videoUrl}
         requiredHeaders={requiredHeaders}
         isLoading={isLoading}
@@ -99,13 +109,8 @@ export default function AnalysisDetailPage() {
         phases={phases}
       />
 
-      {/* 오버레이 중단 레이어 */}
-      <AvatarOverlay />
-
-      {/* 2. Skia 테스트 컴포넌트 추가 */}
-      <View style={StyleSheet.absoluteFill} pointerEvents="none">
-        <SkiaTest />
-      </View>
+      {/* Skia 실루엣 오버레이(시간 동기화) */}
+      <AvatarOverlay isPlaying={isPlaying} currentTime={currentTime} />
 
       {/* 오버레이 최상단 레이어 */}
       <OverlayHeader title="경기 분석" />
