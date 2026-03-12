@@ -30,6 +30,9 @@ type Props = {
 
   // 백엔드에서 받아온 timeline phases
   phases: AnalysisPhaseDto[];
+
+  // 최상위 페이지([id].tsx)로 현재 비디오 시간을 실시간으로 전달하는 콜백
+  onTimeUpdate?: (time: number) => void;
 };
 
 export default function VideoAreaSection({
@@ -40,6 +43,7 @@ export default function VideoAreaSection({
   isLoading = false,
   errorMessage = null,
   phases,
+  onTimeUpdate,
 }: Props) {
   const [showIndicator, setShowIndicator] = useState(true);
 
@@ -51,22 +55,36 @@ export default function VideoAreaSection({
 
   // presigned URL이 준비됐을 때만 player 생성
   // expo-video는 source가 바뀌면 해당 source 기준으로 player를 다룸
+  // 백엔드 연동 이슈로 주석처리
+  // const player = useVideoPlayer(
+  //   videoUrl
+  //     ? {
+  //       uri: videoUrl,
+  //       headers: requiredHeaders,
+  //     }
+  //     : null,
+  //   (videoPlayer) => {
+  //     videoPlayer.loop = true;
+
+  //     // timeUpdate 이벤트가 발생하도록 interval 설정
+  //     // → 현재 시간을 주기적으로 받아 타임라인 UI를 갱신하기 위해 필요
+  //     videoPlayer.timeUpdateEventInterval = 0.1;
+  //   },
+  // );
+
+  // 로컬로 반영
+  // 변경할 코드 (로컬 require 호환 추가):
   const player = useVideoPlayer(
     videoUrl
-      ? {
-          uri: videoUrl,
-          headers: requiredHeaders,
-        }
+      ? (typeof videoUrl === 'string'
+        ? { uri: videoUrl, headers: requiredHeaders }
+        : videoUrl) // require(...) 로 넘긴 객체는 그대로 통과
       : null,
     (videoPlayer) => {
       videoPlayer.loop = true;
-
-      // timeUpdate 이벤트가 발생하도록 interval 설정
-      // → 현재 시간을 주기적으로 받아 타임라인 UI를 갱신하기 위해 필요
       videoPlayer.timeUpdateEventInterval = 0.1;
-    },
+    }
   );
-
   useEffect(() => {
     // player가 아직 없으면 제어 안함
     if (!player) return;
@@ -87,8 +105,12 @@ export default function VideoAreaSection({
 
   // 현재 재생 시간 이벤트 구독
   // → expo-video의 player 값은 자동으로 React state가 되지 않아서 별도 구독 필요
+  // 수정좀 할게요. 기존에 내부 타임라인 UI용 갱신을 id.tsx로 시간을 내보내기
   useEventListener(player, 'timeUpdate', ({ currentTime: nextCurrentTime }) => {
     setCurrentTime(nextCurrentTime);
+    if (onTimeUpdate) {
+      onTimeUpdate(nextCurrentTime); //부모요소로 시간 내보내기
+    }
   });
 
   const handlePress = () => {
@@ -126,6 +148,10 @@ export default function VideoAreaSection({
 
     // 이벤트 반영 전에 UI가 바로 바뀌도록 로컬 state도 함께 갱신
     setCurrentTime(targetTime);
+    //사용자가 타임라인 바꾸었을 때도 부모에게 시간 전달
+    if (onTimeUpdate) {
+      onTimeUpdate(targetTime);
+    }
   };
 
   // 로딩 상태
