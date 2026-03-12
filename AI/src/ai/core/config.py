@@ -18,6 +18,8 @@ class Settings(BaseSettings):
 
     data_dir: str = "data"
     weights_dir: str = "weights"
+    serve_pose_reference_dir: str = "serve_pose/references"
+    serve_pose_analysis_dir: str = "serve_pose/analyses"
 
     # TODO: 추후 변경 필요
     download_timeout: int = 120  # seconds
