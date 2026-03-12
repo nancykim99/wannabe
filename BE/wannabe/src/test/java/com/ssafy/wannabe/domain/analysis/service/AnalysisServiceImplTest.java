@@ -1,9 +1,11 @@
 package com.ssafy.wannabe.domain.analysis.service;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ssafy.wannabe.common.exception.BusinessException;
 import com.ssafy.wannabe.common.exception.ErrorCode;
 import com.ssafy.wannabe.common.service.S3PresignService;
+import com.ssafy.wannabe.domain.analysis.dto.request.SubAnalysisCompleteRequest;
 import com.ssafy.wannabe.domain.analysis.dto.request.TotalAnalysisCompleteRequest;
 import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisDetailResponse;
 import com.ssafy.wannabe.domain.analysis.entity.SubAnalyses;
@@ -32,7 +34,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.*;
-
 
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -331,6 +332,159 @@ class AnalysisServiceImplTest {
 						.isEqualTo(ErrorCode.ANALYSIS_ALREADY_COMPLETED));
 
 				verify(mockTotalAnalysis, never()).fail(any());
+			}
+		}
+	}
+
+	// ════════════════════════════════════════════════════════════════════════
+	// 3. 클립 분석 완료 처리 (completeSubAnalysis)
+	// ════════════════════════════════════════════════════════════════════════
+
+	@Nested
+	@DisplayName("클립 분석 완료 처리")
+	class CompleteSubAnalysis {
+
+		@Nested
+		@DisplayName("정상 케이스")
+		class Success {
+
+			@Test
+			@DisplayName("SUCCEEDED 요청 → succeed(resultJson) 호출")
+			void completeSubAnalysis_succeeded() throws Exception {
+				// given
+				JsonNode resultJson = objectMapper.readTree("{\"phase_scores\":{\"trophy\":82}}");
+				SubAnalysisCompleteRequest request = new SubAnalysisCompleteRequest(
+					AnalysisCallbackStatus.SUCCEEDED, resultJson, null
+				);
+				given(mockSubAnalysis.getStatus()).willReturn(AnalysisStatus.PROCESSING);
+				given(subAnalysisRepository.findById(SUB_ANALYSIS_ID))
+					.willReturn(Optional.of(mockSubAnalysis));
+
+				// when
+				analysisService.completeSubAnalysis(SUB_ANALYSIS_ID, request);
+
+				// then
+				verify(mockSubAnalysis).succeed(resultJson);
+				verify(mockSubAnalysis, never()).fail(any());
+			}
+
+			@Test
+			@DisplayName("FAILED 요청 → fail(errorMessage) 호출")
+			void completeSubAnalysis_failed() {
+				// given
+				SubAnalysisCompleteRequest request = new SubAnalysisCompleteRequest(
+					AnalysisCallbackStatus.FAILED, null, "AI 처리 중 오류"
+				);
+				given(mockSubAnalysis.getStatus()).willReturn(AnalysisStatus.PROCESSING);
+				given(subAnalysisRepository.findById(SUB_ANALYSIS_ID))
+					.willReturn(Optional.of(mockSubAnalysis));
+
+				// when
+				analysisService.completeSubAnalysis(SUB_ANALYSIS_ID, request);
+
+				// then
+				verify(mockSubAnalysis).fail("AI 처리 중 오류");
+				verify(mockSubAnalysis, never()).succeed(any());
+			}
+		}
+
+		@Nested
+		@DisplayName("예외 케이스")
+		class Failure {
+
+			@Test
+			@DisplayName("존재하지 않는 subAnalysisId → SUB_ANALYSIS_NOT_FOUND")
+			void completeSubAnalysis_notFound() {
+				// given
+				given(subAnalysisRepository.findById(SUB_ANALYSIS_ID))
+					.willReturn(Optional.empty());
+				SubAnalysisCompleteRequest request = new SubAnalysisCompleteRequest(
+					AnalysisCallbackStatus.SUCCEEDED, null, null
+				);
+
+				// when & then
+				assertThatThrownBy(() -> analysisService.completeSubAnalysis(SUB_ANALYSIS_ID, request))
+					.isInstanceOf(BusinessException.class)
+					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+						.isEqualTo(ErrorCode.SUB_ANALYSIS_NOT_FOUND));
+			}
+
+			@Test
+			@DisplayName("이미 SUCCEEDED 상태 → SUB_ANALYSIS_ALREADY_COMPLETED")
+			void completeSubAnalysis_alreadySucceeded() throws Exception {
+				// given
+				JsonNode resultJson = objectMapper.readTree("{\"phase_scores\":{\"trophy\":82}}");
+				given(mockSubAnalysis.getStatus()).willReturn(AnalysisStatus.SUCCEEDED);
+				given(subAnalysisRepository.findById(SUB_ANALYSIS_ID))
+					.willReturn(Optional.of(mockSubAnalysis));
+				SubAnalysisCompleteRequest request = new SubAnalysisCompleteRequest(
+					AnalysisCallbackStatus.SUCCEEDED, resultJson, null
+				);
+
+				// when & then
+				assertThatThrownBy(() -> analysisService.completeSubAnalysis(SUB_ANALYSIS_ID, request))
+					.isInstanceOf(BusinessException.class)
+					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+						.isEqualTo(ErrorCode.SUB_ANALYSIS_ALREADY_COMPLETED));
+				verify(mockSubAnalysis, never()).succeed(any());
+			}
+
+			@Test
+			@DisplayName("이미 FAILED 상태 → SUB_ANALYSIS_ALREADY_COMPLETED")
+			void completeSubAnalysis_alreadyFailed() {
+				// given
+				given(mockSubAnalysis.getStatus()).willReturn(AnalysisStatus.FAILED);
+				given(subAnalysisRepository.findById(SUB_ANALYSIS_ID))
+					.willReturn(Optional.of(mockSubAnalysis));
+				SubAnalysisCompleteRequest request = new SubAnalysisCompleteRequest(
+					AnalysisCallbackStatus.FAILED, null, "재시도"
+				);
+
+				// when & then
+				assertThatThrownBy(() -> analysisService.completeSubAnalysis(SUB_ANALYSIS_ID, request))
+					.isInstanceOf(BusinessException.class)
+					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+						.isEqualTo(ErrorCode.SUB_ANALYSIS_ALREADY_COMPLETED));
+				verify(mockSubAnalysis, never()).fail(any());
+			}
+
+			@Test
+			@DisplayName("PROCESSING 아닌 상태 (QUEUED) → SUB_ANALYSIS_INVALID_STATE")
+			void completeSubAnalysis_invalidState() throws Exception {
+				// given
+				JsonNode resultJson = objectMapper.readTree("{\"phase_scores\":{\"trophy\":82}}");
+				given(mockSubAnalysis.getStatus()).willReturn(AnalysisStatus.QUEUED);
+				given(subAnalysisRepository.findById(SUB_ANALYSIS_ID))
+					.willReturn(Optional.of(mockSubAnalysis));
+				SubAnalysisCompleteRequest request = new SubAnalysisCompleteRequest(
+					AnalysisCallbackStatus.SUCCEEDED, resultJson, null
+				);
+
+				// when & then
+				assertThatThrownBy(() -> analysisService.completeSubAnalysis(SUB_ANALYSIS_ID, request))
+					.isInstanceOf(BusinessException.class)
+					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+						.isEqualTo(ErrorCode.SUB_ANALYSIS_INVALID_STATE));
+				verify(mockSubAnalysis, never()).succeed(any());
+			}
+
+			@Test
+			@DisplayName("SUCCEEDED 요청인데 result_json 없음 → SUB_ANALYSIS_RESULT_REQUIRED")
+			void completeSubAnalysis_resultJsonRequired() {
+				// given
+				given(mockSubAnalysis.getStatus()).willReturn(AnalysisStatus.PROCESSING);
+				given(subAnalysisRepository.findById(SUB_ANALYSIS_ID))
+					.willReturn(Optional.of(mockSubAnalysis));
+				SubAnalysisCompleteRequest request = new SubAnalysisCompleteRequest(
+					AnalysisCallbackStatus.SUCCEEDED, null, null
+				);
+
+				// when & then
+				assertThatThrownBy(() -> analysisService.completeSubAnalysis(SUB_ANALYSIS_ID, request))
+					.isInstanceOf(BusinessException.class)
+					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+						.isEqualTo(ErrorCode.SUB_ANALYSIS_RESULT_REQUIRED));
+				verify(mockSubAnalysis, never()).succeed(any());
 			}
 		}
 	}
