@@ -5,7 +5,7 @@ import com.ssafy.wannabe.common.exception.BusinessException;
 import com.ssafy.wannabe.common.exception.ErrorCode;
 import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisDetailResponse;
 import com.ssafy.wannabe.domain.analysis.entity.enums.AnalysisStatus;
-import com.ssafy.wannabe.domain.analysis.service.AnalysisService;
+import com.ssafy.wannabe.domain.analysis.entity.enums.BestWorst;import com.ssafy.wannabe.domain.analysis.service.AnalysisService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -61,7 +61,7 @@ class AnalysisControllerTest {
 			SubAnalysisDetailResponse mockResponse = new SubAnalysisDetailResponse(
 				SUB_ANALYSIS_ID,
 				TOTAL_ANALYSIS_ID,
-				"BEST1",
+				BestWorst.BEST1,
 				AnalysisStatus.SUCCEEDED,
 				"http://minio/sub/clip_best1.mp4?X-Amz-Signature=test",
 				"{\"phase_scores\":{\"trophy\":82}}",
