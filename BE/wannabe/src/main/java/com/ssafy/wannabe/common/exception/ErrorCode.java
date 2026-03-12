@@ -27,6 +27,12 @@ public enum ErrorCode {
 	TOKEN_EXPIRED("TOKEN_EXPIRED", "토큰이 만료되었습니다", HttpStatus.UNAUTHORIZED),
 	INVALID_API_KEY("INVALID_API_KEY", "유효하지 않은 API Key 입니다", HttpStatus.UNAUTHORIZED),
 
+	// 워너비
+	WANNABE_NOT_FOUND("WANNABE_NOT_FOUND", "워너비를 찾을 수 없습니다", HttpStatus.NOT_FOUND),
+
+	// 전체 분석
+	TOTAL_ANALYSIS_NOT_FOUND("TOTAL_ANALYSIS_NOT_FOUND", "전체 분석을 찾을 수 없습니다", HttpStatus.NOT_FOUND),
+
 	// 비디오
 	VIDEO_NOT_FOUND("VIDEO_NOT_FOUND", "영상을 찾을 수 없습니다", HttpStatus.NOT_FOUND),
 	S3_PRESIGN_FAILED("S3_PRESIGN_FAILED", "업로드 URL 생성에 실패했습니다", HttpStatus.INTERNAL_SERVER_ERROR);

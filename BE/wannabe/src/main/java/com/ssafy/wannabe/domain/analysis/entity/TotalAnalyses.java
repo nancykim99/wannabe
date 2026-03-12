@@ -110,6 +110,10 @@ public class TotalAnalyses extends BaseEntity {
 		this.status = AnalysisStatus.CANCELLED;
 	}
 
+	public void updateS3Key(String s3Key) {
+		this.s3Key = s3Key;
+	}
+
 	public void updatePlayerInfo(String playerInfo) {
 		this.playerInfo = playerInfo;
 	}
