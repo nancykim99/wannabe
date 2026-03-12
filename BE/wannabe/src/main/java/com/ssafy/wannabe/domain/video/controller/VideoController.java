@@ -13,7 +13,9 @@ import com.ssafy.wannabe.domain.video.service.VideoService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -70,12 +72,42 @@ public class VideoController {
             )
     })
     @PostMapping("/upload")
+    @RequestBody(
+            description = "FE 요청 시 X-User-Id 헤더, AI 요청 시 X-AI-Key 헤더를 함께 전달",
+            required = true,
+            content = @Content(
+                    mediaType = "application/json",
+                    schema = @Schema(type = "object"),
+                    examples = {
+                            @ExampleObject(
+                                    name = "FE 요청 예시",
+                                    summary = "X-User-Id 헤더와 함께 사용",
+                                    value = """
+                                            {
+                                              "file_name": "my_swing.mp4",
+                                              "wannabe_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+                                              "player_info": { "serve_start_time": 1.23, "player_index": 0 }
+                                            }"""
+                            ),
+                            @ExampleObject(
+                                    name = "AI 요청 예시",
+                                    summary = "X-AI-Key 헤더와 함께 사용",
+                                    value = """
+                                            {
+                                              "file_name": "best1_shot.mp4",
+                                              "total_analysis_id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+                                              "best_worst": "BEST1"
+                                            }"""
+                            )
+                    }
+            )
+    )
     public ResponseEntity<ApiResponse<?>> getUploadPresignedUrl(
             @Parameter(description = "사용자 UUID (FE 요청 시)", in = io.swagger.v3.oas.annotations.enums.ParameterIn.HEADER)
             @RequestHeader(value = "X-User-Id", required = false) UUID userId,
             @Parameter(description = "AI 서버 API Key (AI 요청 시)", in = io.swagger.v3.oas.annotations.enums.ParameterIn.HEADER)
             @RequestHeader(value = "X-AI-Key", required = false) String aiKey,
-            @RequestBody JsonNode body
+            @org.springframework.web.bind.annotation.RequestBody JsonNode body
     ) {
         if (userId != null) {
             VideoUploadFeRequest request = objectMapper.convertValue(body, VideoUploadFeRequest.class);
