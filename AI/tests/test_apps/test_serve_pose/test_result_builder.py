@@ -1,4 +1,4 @@
-"""Tests for the serve-pose result builder."""
+"""serve-pose result builder 테스트."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from ai.apps.serve_pose.pipeline.video import VideoMetadata
 def test_build_analysis_result_maps_report_timeline_and_pose(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The result builder should emit the public callback JSON shape."""
+    """result builder는 공개 callback JSON 형식을 생성해야 한다."""
 
     monkeypatch.setattr(
         result_builder,
@@ -70,7 +70,7 @@ def test_build_analysis_result_maps_report_timeline_and_pose(
     ]
 
     result = result_builder.build_analysis_result(
-        video_url="https://example.com/videos/sample.mp4",
+        video_url="s3://sub/8f2a1b3c/3fa85f64/clip_best1.mp4",
         similarity_report=report,
         phase_info=phase_info,
         dense_pose_frames=dense_pose_frames,
@@ -79,7 +79,7 @@ def test_build_analysis_result_maps_report_timeline_and_pose(
 
     payload = result.model_dump()
     assert set(payload.keys()) == {"video", "similarity", "timeline", "pose_2d", "meta"}
-    assert payload["video"]["user_serve_video_s3_uri"] == "https://example.com/videos/sample.mp4"
+    assert payload["video"]["user_serve_video_s3_uri"] == "s3://sub/8f2a1b3c/3fa85f64/clip_best1.mp4"
     assert payload["similarity"]["total_score"] == 24.4
     assert payload["similarity"]["worst_phase"] == "finish"
     assert payload["similarity"]["worst_joint"] == "LeftKnee"

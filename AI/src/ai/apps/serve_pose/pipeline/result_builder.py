@@ -38,6 +38,8 @@ def build_analysis_result(
     """최종 callback JSON 모델을 조립한다."""
     timeline = build_timeline_section(aligned_user_video_path, phase_info)
     return ServePoseAnalysisResult(
+        # NOTE: 이 필드는 원본 S3 URI(s3://bucket/key)를 담아야 한다.
+        # URI 형식 강제 검증은 의도적으로 후속 작업으로 미뤄둔다.
         video=VideoSection(user_serve_video_s3_uri=video_url),
         similarity=build_similarity_section(similarity_report),
         timeline=timeline,
