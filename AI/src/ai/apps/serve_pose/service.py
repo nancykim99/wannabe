@@ -4,8 +4,6 @@ import json
 from pathlib import Path
 from uuid import UUID
 
-import httpx
-
 from ai.apps.serve_pose.pipeline.align import SLOW_DEBUG_NAME_SUFFIX, align_videos
 from ai.apps.serve_pose.pipeline.dtw import build_dtw_path
 from ai.apps.serve_pose.pipeline.phase import (
@@ -27,39 +25,17 @@ from ai.apps.serve_pose.pipeline.reference import (
 from ai.apps.serve_pose.pipeline.result_builder import build_analysis_result
 from ai.apps.serve_pose.pipeline.score import run_scoring_analysis
 from ai.apps.serve_pose.pipeline.video import read_video_metadata, slow_video
-from ai.apps.serve_pose.schemas import AnalysisCallbackPayload
+from ai.apps.serve_pose.schemas import AnalysisCallbackPayload, BestWorst, WannabeHandedness
 from ai.core.callback import send_callback_async
-from ai.core.config import get_settings
 from ai.core.logging import get_logger
 
 logger = get_logger(__name__)
 
-DEFAULT_HANDEDNESS = "right"
-
-
-async def _download_video(video_url: str, output_path: Path) -> Path:
-    """사용자 영상을 분석 작업 디렉터리로 다운로드한다."""
-    settings = get_settings()
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    logger.info("사용자 영상 다운로드 시작: url=%s output=%s", video_url, output_path)
-
-    async with httpx.AsyncClient(timeout=settings.download_timeout) as client:
-        response = await client.get(video_url, follow_redirects=True)
-        response.raise_for_status()
-
-    output_path.write_bytes(response.content)
-    logger.info(
-        "사용자 영상 다운로드 완료: output=%s size_kb=%d",
-        output_path,
-        output_path.stat().st_size // 1024,
-    )
-    return output_path
-
 
 def _save_json(path: Path, payload: object) -> None:
-    """분석 작업 디렉터리에 JSON 산출물을 저장한다."""
+    """분석 워크스페이스에 JSON 산출물을 저장한다."""
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    logger.info("JSON 산출물 저장 완료: path=%s", path)
+    logger.info("JSON artifact saved: path=%s", path)
 
 
 def _analyze_video(
@@ -68,9 +44,10 @@ def _analyze_video(
     analysis_id: UUID,
     video_url: str,
     reference_video_path: Path,
+    handedness: str = "right",
     emit_slow_debug_artifacts: bool = False,
 ) -> dict[str, object]:
-    """전체 serve-pose 파이프라인을 실행하고 callback JSON을 반환한다."""
+    """serve-pose 전체 파이프라인을 실행하고 callback 결과 JSON을 반환한다."""
     workspace = ensure_analysis_workspace(analysis_id)
     reference_metadata = read_video_metadata(reference_video_path)
     user_metadata = read_video_metadata(user_video_path)
@@ -107,12 +84,12 @@ def _analyze_video(
     reference_phase_markers, reference_timestamps = detect_phase_markers(
         reference_pose_frames,
         fps=reference_metadata.fps,
-        handed=DEFAULT_HANDEDNESS,
+        handed=handedness,
     )
     user_phase_markers, user_timestamps = detect_phase_markers(
         user_pose_frames,
         fps=user_metadata.fps,
-        handed=DEFAULT_HANDEDNESS,
+        handed=handedness,
     )
     reference_phases = serialize_phase_markers(reference_phase_markers, reference_timestamps)
     user_phases = serialize_phase_markers(user_phase_markers, user_timestamps)
@@ -172,7 +149,7 @@ def _convert_phase_timestamps_to_original_time(
     *,
     original_fps: float,
 ) -> dict[str, dict[str, float | str]]:
-    """Convert slow-video phase timestamps back into the original video time base."""
+    """slow-video phase 타임스탬프를 원본 영상 시간축으로 되돌린다."""
     converted: dict[str, dict[str, float | str]] = {}
     for phase_name, payload in phases.items():
         original_ms = float(payload["timestamp_ms"]) / original_fps
@@ -183,45 +160,65 @@ def _convert_phase_timestamps_to_original_time(
     return converted
 
 
+def _to_pipeline_handedness(wannabe_handedness: WannabeHandedness) -> str:
+    """API handedness enum을 pipeline handedness 토큰으로 매핑한다."""
+    if wannabe_handedness == WannabeHandedness.LEFT:
+        return "left"
+    return "right"
+
+
 async def run_analysis(
-    analysis_id: UUID,
-    video_url: str,
-    callback_url: str,
+    sub_analysis_id: UUID,
+    total_analysis_id: UUID,
+    s3_bucket: str,
+    s3_key: str,
+    best_worst: BestWorst,
     wannabe_id: UUID,
+    wannabe_name: str,
+    wannabe_handedness: WannabeHandedness,
+    callback_base_url: str,
 ) -> None:
-    """serve-pose 분석을 수행하고 callback 결과를 전송한다."""
+    """서브 분석 단위로 serve-pose를 실행하고 callback payload를 전송한다."""
     logger.info(
-        "serve-pose 분석 시작: analysis_id=%s video_url=%s wannabe_id=%s",
-        analysis_id,
-        video_url,
+        "serve-pose analysis started: sub_analysis_id=%s total_analysis_id=%s best_worst=%s "
+        "wannabe_id=%s wannabe_name=%s",
+        sub_analysis_id,
+        total_analysis_id,
+        best_worst.value,
         wannabe_id,
+        wannabe_name,
     )
 
-    workspace = ensure_analysis_workspace(analysis_id)
-    download_path = workspace / "input.mp4"
+    workspace = ensure_analysis_workspace(sub_analysis_id)
+    local_video_path = workspace / "input.mp4"
+    source_video_s3_uri = f"s3://{s3_bucket}/{s3_key.lstrip('/')}"
 
     try:
-        local_video_path = await _download_video(video_url, download_path)
+        if not local_video_path.exists():
+            raise FileNotFoundError(f"Input clip not found: {local_video_path}")
+
         reference_video_path = get_reference_video_path(wannabe_id)
         result_json = _analyze_video(
             local_video_path,
-            analysis_id=analysis_id,
-            video_url=video_url,
+            analysis_id=sub_analysis_id,
+            video_url=source_video_s3_uri,
             reference_video_path=reference_video_path,
+            handedness=_to_pipeline_handedness(wannabe_handedness),
         )
         logger.info(
-            "serve-pose 분석 완료: analysis_id=%s local_video=%s workspace=%s",
-            analysis_id,
+            "serve-pose analysis completed: sub_analysis_id=%s local_video=%s workspace=%s",
+            sub_analysis_id,
             local_video_path,
             workspace,
         )
         payload = AnalysisCallbackPayload.success(result_json)
     except Exception as exc:
         logger.exception(
-            "serve-pose 분석 실패: analysis_id=%s workspace=%s",
-            analysis_id,
+            "serve-pose analysis failed: sub_analysis_id=%s workspace=%s",
+            sub_analysis_id,
             workspace,
         )
         payload = AnalysisCallbackPayload.failure(str(exc))
 
-    await send_callback_async(callback_url, payload.model_dump(exclude_none=True))
+    # NOTE: callback_base_url 경로 조합은 후속 callback-spec 작업에서 처리한다.
+    await send_callback_async(callback_base_url, payload.model_dump(exclude_none=True))

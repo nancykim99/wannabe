@@ -18,6 +18,7 @@ COPY src ./src
 
 ENV PYTHONPATH=/app/src
 ENV PYTHONUNBUFFERED=1
+ENV DATA_DIR=/app/data
 
 # ── Default: FastAPI mode (override CMD for worker mode) ────────────────────
 # FastAPI mode:
