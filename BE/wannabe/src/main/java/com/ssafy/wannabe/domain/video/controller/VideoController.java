@@ -92,7 +92,7 @@ public class VideoController {
         throw new BusinessException(ErrorCode.UNAUTHORIZED);
     }
 
-@Operation(
+    @Operation(
             summary = "MinIO Presigned URL 발급 (영상 다운로드용)",
             description = """
                     영상 다운로드를 위한 Presigned GET URL을 발급합니다.

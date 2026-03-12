@@ -21,7 +21,6 @@ public record VideoUploadFeRequest(
         @Schema(description = "참고 선수(Wannabe) UUID")
         UUID wannabeId,
 
-        @NotNull(message = "player_info는 필수입니다")
         @JsonProperty("player_info")
         @Schema(description = "FE ONNX 추론 결과 (서브 시작 시점 + 선택 플레이어 좌표)")
         JsonNode playerInfo

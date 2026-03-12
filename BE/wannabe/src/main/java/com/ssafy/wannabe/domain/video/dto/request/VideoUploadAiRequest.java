@@ -21,7 +21,7 @@ public record VideoUploadAiRequest(
         @Schema(description = "연결할 TotalAnalyses UUID")
         UUID totalAnalysisId,
 
-        @NotNull(message = "best_worst는 필수입니다") // 이
+        @NotNull(message = "best_worst는 필수입니다")
         @JsonProperty("best_worst")
         @Schema(description = "베스트/워스트 구분", allowableValues = {"BEST1", "BEST2", "BEST3", "WORST1", "WORST2", "WORST3"})
         BestWorst bestWorst

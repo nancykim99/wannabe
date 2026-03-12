@@ -1,6 +1,5 @@
 package com.ssafy.wannabe.domain.video.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ssafy.wannabe.common.exception.BusinessException;
 import com.ssafy.wannabe.common.exception.ErrorCode;
 import com.ssafy.wannabe.domain.analysis.entity.SubAnalyses;
@@ -49,7 +48,6 @@ public class VideoServiceImpl implements VideoService {
     private final TotalAnalysisRepository totalAnalysisRepository;
     private final SubAnalysisRepository subAnalysisRepository;
     private final S3Presigner s3Presigner;
-    private final ObjectMapper objectMapper;
 
     @Value("${cloud.aws.s3.bucket.total}")
     private String totalBucket;
