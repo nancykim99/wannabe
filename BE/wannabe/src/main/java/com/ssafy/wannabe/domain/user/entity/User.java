@@ -16,7 +16,6 @@ import lombok.NoArgsConstructor;
 import org.hibernate.annotations.SQLRestriction;
 import org.springframework.data.domain.Persistable;
 
-import java.time.LocalDateTime;
 import java.util.UUID;
 
 @Entity
@@ -34,8 +33,6 @@ public class User extends BaseEntity implements Persistable<UUID> {
     @Column(nullable = false)
     private UserStatus status = UserStatus.ACTIVE;
 
-    private LocalDateTime lastLoginAt;
-
     @Transient
     private boolean isNew = false;
 
@@ -49,10 +46,6 @@ public class User extends BaseEntity implements Persistable<UUID> {
     @Override
     public boolean isNew() {
         return isNew;
-    }
-
-    public void updateLastLoginAt() {
-        this.lastLoginAt = LocalDateTime.now();
     }
 
     public void updateStatus(UserStatus status) {

@@ -1,0 +1,56 @@
+spring:
+  # PostgreSQL
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+    driver-class-name: org.postgresql.Driver
+
+  # JPA
+  jpa:
+    hibernate:
+      ddl-auto: none           # EC2 서버는 절대 자동 생성 X
+
+  # Redis
+  data:
+    redis:
+      host: ${REDIS_HOST}
+      port: 6379
+
+  # RabbitMQ
+  rabbitmq:
+    host: ${RABBITMQ_HOST}
+    port: 5672
+    username: ${RABBITMQ_USERNAME}
+    password: ${RABBITMQ_PASSWORD}
+
+# MinIO (EC2)
+cloud:
+  aws:
+    s3:
+      endpoint: ${MINIO_ENDPOINT}
+      bucket:
+        target: ${MINIO_BUCKET_TARGET}
+        wannabes: ${MINIO_BUCKET_WANNABES}
+    credentials:
+      access-key: ${MINIO_ACCESS_KEY}
+      secret-key: ${MINIO_SECRET_KEY}
+    region:
+      static: us-east-1
+
+# FastAPI 서버 주소 (EC2 내부 통신)
+fastapi:
+  base-url: ${FASTAPI_BASE_URL}
+
+# JWT
+jwt:
+  secret: ${JWT_SECRET}
+  access-expiration: 1800000     # 30분 (ms)
+  refresh-expiration: 604800000   # 7일 (ms)
+
+# 로깅 (개발 서버는 INFO로)
+logging:
+  level:
+    com.ssafy.wannabe: INFO
+    org.hibernate.SQL: INFO
+    org.hibernate.type.descriptor.sql: INFO
