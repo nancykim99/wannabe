@@ -5,7 +5,8 @@ import com.ssafy.wannabe.common.exception.BusinessException;
 import com.ssafy.wannabe.common.exception.ErrorCode;
 import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisDetailResponse;
 import com.ssafy.wannabe.domain.analysis.entity.enums.AnalysisStatus;
-import com.ssafy.wannabe.domain.analysis.entity.enums.BestWorst;import com.ssafy.wannabe.domain.analysis.service.AnalysisService;
+import com.ssafy.wannabe.domain.analysis.entity.enums.BestWorst;
+import com.ssafy.wannabe.domain.analysis.service.AnalysisService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -13,19 +14,29 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.data.jpa.mapping.JpaMetamodelMappingContext;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.LocalDateTime;
+import java.util.Map;
 import java.util.UUID;
 
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willDoNothing;
+import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.print;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(AnalysisController.class)
 @MockBean(JpaMetamodelMappingContext.class)
+@TestPropertySource(properties = "ai.api-key=test-ai-key")
 @DisplayName("AnalysisController 슬라이스 테스트")
 class AnalysisControllerTest {
 
@@ -38,6 +49,8 @@ class AnalysisControllerTest {
 	@MockBean
 	private AnalysisService analysisService;
 
+	private static final String VALID_AI_KEY      = "test-ai-key";
+	private static final String INVALID_AI_KEY    = "wrong-key";
 	// users.id
 	private static final UUID USER_ID          = UUID.fromString("aaaaaaaa-0000-0000-0000-000000000001");
 	// total_analyses.id
@@ -127,6 +140,172 @@ class AnalysisControllerTest {
 					.header("X-User-Id", USER_ID.toString()))
 				.andDo(print())
 				.andExpect(status().isUnprocessableEntity());
+		}
+	}
+
+	// ════════════════════════════════════════════════════════════════════════
+	// 2. 전체 분석 완료 통보 POST /analyses/total/{total_analysis_id}/complete
+	// ════════════════════════════════════════════════════════════════════════
+
+	@Nested
+	@DisplayName("전체 분석 완료 통보")
+	class CompleteTotalAnalysis {
+
+		private static final String URL = "/analyses/total/{total_analysis_id}/complete";
+
+		// ── 정상 케이스 ──────────────────────────────────────────────────────
+
+		@Test
+		@DisplayName("SUCCEEDED 요청 → 200 OK")
+		void completeTotalAnalysis_succeeded() throws Exception {
+			willDoNothing().given(analysisService)
+				.completeTotalAnalysis(any(UUID.class), any());
+
+			String body = objectMapper.writeValueAsString(Map.of(
+				"status", "SUCCEEDED",
+				"progress_pct", 100
+			));
+
+			mockMvc.perform(post(URL, TOTAL_ANALYSIS_ID)
+					.header("X-AI-Key", VALID_AI_KEY)
+					.contentType(MediaType.APPLICATION_JSON)
+					.content(body))
+				.andDo(print())
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.code").value(200))
+				.andExpect(jsonPath("$.message").value("분석 완료 처리 성공"))
+				.andExpect(jsonPath("$.data").isEmpty());
+		}
+
+		@Test
+		@DisplayName("FAILED 요청 → 200 OK")
+		void completeTotalAnalysis_failed() throws Exception {
+			willDoNothing().given(analysisService)
+				.completeTotalAnalysis(any(UUID.class), any());
+
+			String body = objectMapper.writeValueAsString(Map.of(
+				"status", "FAILED",
+				"error_message", "AI 서버 내부 오류"
+			));
+
+			mockMvc.perform(post(URL, TOTAL_ANALYSIS_ID)
+					.header("X-AI-Key", VALID_AI_KEY)
+					.contentType(MediaType.APPLICATION_JSON)
+					.content(body))
+				.andDo(print())
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.code").value(200));
+		}
+
+		// ── 인증 실패 ─────────────────────────────────────────────────────────
+
+		@Test
+		@DisplayName("X-AI-Key 헤더 누락 → 400 Bad Request")
+		void completeTotalAnalysis_missingAiKeyHeader() throws Exception {
+			String body = objectMapper.writeValueAsString(Map.of(
+				"status", "SUCCEEDED",
+				"progress_pct", 100
+			));
+
+			mockMvc.perform(post(URL, TOTAL_ANALYSIS_ID)
+					.contentType(MediaType.APPLICATION_JSON)
+					.content(body))
+				.andDo(print())
+				.andExpect(status().isBadRequest());
+
+			verify(analysisService, never()).completeTotalAnalysis(any(), any());
+		}
+
+		@Test
+		@DisplayName("X-AI-Key 값 불일치 → 401 Unauthorized")
+		void completeTotalAnalysis_invalidAiKey() throws Exception {
+			String body = objectMapper.writeValueAsString(Map.of(
+				"status", "SUCCEEDED",
+				"progress_pct", 100
+			));
+
+			mockMvc.perform(post(URL, TOTAL_ANALYSIS_ID)
+					.header("X-AI-Key", INVALID_AI_KEY)
+					.contentType(MediaType.APPLICATION_JSON)
+					.content(body))
+				.andDo(print())
+				.andExpect(status().isUnauthorized());
+
+			verify(analysisService, never()).completeTotalAnalysis(any(), any());
+		}
+
+		// ── 요청 유효성 실패 ──────────────────────────────────────────────────
+
+		@Test
+		@DisplayName("status 필드 누락 → 400 Bad Request")
+		void completeTotalAnalysis_missingStatus() throws Exception {
+			String body = objectMapper.writeValueAsString(Map.of(
+				"progress_pct", 100
+			));
+
+			mockMvc.perform(post(URL, TOTAL_ANALYSIS_ID)
+					.header("X-AI-Key", VALID_AI_KEY)
+					.contentType(MediaType.APPLICATION_JSON)
+					.content(body))
+				.andDo(print())
+				.andExpect(status().isBadRequest());
+
+			verify(analysisService, never()).completeTotalAnalysis(any(), any());
+		}
+
+		@Test
+		@DisplayName("status 에 유효하지 않은 값 → 400 Bad Request")
+		void completeTotalAnalysis_invalidStatusValue() throws Exception {
+			String body = "{\"status\": \"INVALID_STATUS\", \"progress_pct\": 100}";
+
+			mockMvc.perform(post(URL, TOTAL_ANALYSIS_ID)
+					.header("X-AI-Key", VALID_AI_KEY)
+					.contentType(MediaType.APPLICATION_JSON)
+					.content(body))
+				.andDo(print())
+				.andExpect(status().isBadRequest());
+
+			verify(analysisService, never()).completeTotalAnalysis(any(), any());
+		}
+
+		// ── 서비스 예외 ───────────────────────────────────────────────────────
+
+		@Test
+		@DisplayName("존재하지 않는 totalAnalysisId → 404 Not Found")
+		void completeTotalAnalysis_notFound() throws Exception {
+			willThrow(new BusinessException(ErrorCode.TOTAL_ANALYSIS_NOT_FOUND))
+				.given(analysisService).completeTotalAnalysis(any(UUID.class), any());
+
+			String body = objectMapper.writeValueAsString(Map.of(
+				"status", "SUCCEEDED",
+				"progress_pct", 100
+			));
+
+			mockMvc.perform(post(URL, TOTAL_ANALYSIS_ID)
+					.header("X-AI-Key", VALID_AI_KEY)
+					.contentType(MediaType.APPLICATION_JSON)
+					.content(body))
+				.andDo(print())
+				.andExpect(status().isNotFound());
+		}
+
+		@Test
+		@DisplayName("이미 완료된 분석 (SUCCEEDED/FAILED) → 409 Conflict")
+		void completeTotalAnalysis_alreadyCompleted() throws Exception {
+			willThrow(new BusinessException(ErrorCode.ANALYSIS_ALREADY_COMPLETED))
+				.given(analysisService).completeTotalAnalysis(any(UUID.class), any());
+
+			String body = objectMapper.writeValueAsString(Map.of(
+				"status", "SUCCEEDED",
+				"progress_pct", 100
+			));
+
+			mockMvc.perform(post(URL, TOTAL_ANALYSIS_ID)
+					.header("X-AI-Key", VALID_AI_KEY)
+					.contentType(MediaType.APPLICATION_JSON)
+					.content(body))
+				.andDo(print())
+				.andExpect(status().isConflict());
 		}
 	}
 }

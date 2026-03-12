@@ -3,12 +3,15 @@ package com.ssafy.wannabe.domain.analysis.service;
 import com.ssafy.wannabe.common.exception.BusinessException;
 import com.ssafy.wannabe.common.exception.ErrorCode;
 import com.ssafy.wannabe.common.service.S3PresignService;
+import com.ssafy.wannabe.domain.analysis.dto.request.TotalAnalysisCompleteRequest;
 import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisDetailResponse;
 import com.ssafy.wannabe.domain.analysis.entity.SubAnalyses;
 import com.ssafy.wannabe.domain.analysis.entity.TotalAnalyses;
+import com.ssafy.wannabe.domain.analysis.entity.enums.AnalysisCallbackStatus;
 import com.ssafy.wannabe.domain.analysis.entity.enums.AnalysisStatus;
 import com.ssafy.wannabe.domain.analysis.entity.enums.BestWorst;
 import com.ssafy.wannabe.domain.analysis.repository.SubAnalysisRepository;
+import com.ssafy.wannabe.domain.analysis.repository.TotalAnalysisRepository;
 import com.ssafy.wannabe.domain.user.entity.User;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -27,7 +30,8 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
-import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.*;
+
 
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -39,6 +43,9 @@ class AnalysisServiceImplTest {
 
 	@Mock
 	private SubAnalysisRepository subAnalysisRepository;
+
+	@Mock
+	private TotalAnalysisRepository totalAnalysisRepository;
 
 	@Mock
 	private S3PresignService s3PresignService;
@@ -172,6 +179,153 @@ class AnalysisServiceImplTest {
 					.isInstanceOf(BusinessException.class)
 					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
 						.isEqualTo(ErrorCode.SUB_ANALYSIS_NOT_SUCCEEDED));
+			}
+		}
+	}
+
+	// ════════════════════════════════════════════════════════════════════════
+	// 2. 전체 분석 완료 처리 (completeTotalAnalysis)
+	// ════════════════════════════════════════════════════════════════════════
+
+	@Nested
+	@DisplayName("전체 분석 완료 처리")
+	class CompleteTotalAnalysis {
+
+		@Nested
+		@DisplayName("정상 케이스")
+		class Success {
+
+			@Test
+			@DisplayName("SUCCEEDED 요청 → succeed() 호출, MinIO 원본 영상 삭제 시도")
+			void completeTotalAnalysis_succeeded() {
+				// given
+				given(mockTotalAnalysis.getStatus()).willReturn(AnalysisStatus.PROCESSING);
+				given(mockTotalAnalysis.getS3Bucket()).willReturn("total");                          // ← 추가
+				given(mockTotalAnalysis.getS3Key()).willReturn(TOTAL_ANALYSIS_ID + "/my_swing.mp4"); // ← 추가
+				given(totalAnalysisRepository.findById(TOTAL_ANALYSIS_ID))
+					.willReturn(Optional.of(mockTotalAnalysis));
+
+				TotalAnalysisCompleteRequest request = new TotalAnalysisCompleteRequest(
+					AnalysisCallbackStatus.SUCCEEDED, 100, null
+				);
+
+				// when
+				analysisService.completeTotalAnalysis(TOTAL_ANALYSIS_ID, request);
+
+				// then
+				verify(mockTotalAnalysis).succeed();
+				verify(mockTotalAnalysis, never()).fail(any());
+				verify(s3PresignService).deleteObjectSilently("total", TOTAL_ANALYSIS_ID + "/my_swing.mp4");
+			}
+
+			@Test
+			@DisplayName("FAILED 요청 → fail(errorMessage) 호출, MinIO 삭제 미수행")
+			void completeTotalAnalysis_failed() {
+				// given
+				given(mockTotalAnalysis.getStatus()).willReturn(AnalysisStatus.PROCESSING);
+				given(totalAnalysisRepository.findById(TOTAL_ANALYSIS_ID))
+					.willReturn(Optional.of(mockTotalAnalysis));
+
+				TotalAnalysisCompleteRequest request = new TotalAnalysisCompleteRequest(
+					AnalysisCallbackStatus.FAILED, null, "AI 서버 내부 오류"
+				);
+
+				// when
+				analysisService.completeTotalAnalysis(TOTAL_ANALYSIS_ID, request);
+
+				// then
+				verify(mockTotalAnalysis).fail("AI 서버 내부 오류");
+				verify(mockTotalAnalysis, never()).succeed();
+				verify(s3PresignService, never()).deleteObjectSilently(any(), any());
+			}
+
+			@Test
+			@DisplayName("MinIO 삭제 실패해도 정상 완료 처리 — deleteObjectSilently 는 예외를 던지지 않음")
+			void completeTotalAnalysis_minioDeleteFails_doesNotThrow() {
+				// given
+				given(mockTotalAnalysis.getStatus()).willReturn(AnalysisStatus.PROCESSING);
+				given(totalAnalysisRepository.findById(TOTAL_ANALYSIS_ID))
+					.willReturn(Optional.of(mockTotalAnalysis));
+				doNothing().when(s3PresignService)
+					.deleteObjectSilently(any(), any()); // 실패해도 void, 예외 없음
+
+				TotalAnalysisCompleteRequest request = new TotalAnalysisCompleteRequest(
+					AnalysisCallbackStatus.SUCCEEDED, 100, null
+				);
+
+				// when & then — 예외 없이 정상 완료
+				analysisService.completeTotalAnalysis(TOTAL_ANALYSIS_ID, request);
+
+				verify(mockTotalAnalysis).succeed();
+			}
+		}
+
+		@Nested
+		@DisplayName("예외 케이스")
+		class Failure {
+
+			@Test
+			@DisplayName("존재하지 않는 totalAnalysisId → TOTAL_ANALYSIS_NOT_FOUND")
+			void completeTotalAnalysis_notFound() {
+				// given
+				given(totalAnalysisRepository.findById(TOTAL_ANALYSIS_ID))
+					.willReturn(Optional.empty());
+
+				TotalAnalysisCompleteRequest request = new TotalAnalysisCompleteRequest(
+					AnalysisCallbackStatus.SUCCEEDED, 100, null
+				);
+
+				// when & then
+				assertThatThrownBy(() -> analysisService.completeTotalAnalysis(TOTAL_ANALYSIS_ID, request))
+					.isInstanceOf(BusinessException.class)
+					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+						.isEqualTo(ErrorCode.TOTAL_ANALYSIS_NOT_FOUND));
+
+				verify(mockTotalAnalysis, never()).succeed();
+				verify(mockTotalAnalysis, never()).fail(any());
+			}
+
+			@Test
+			@DisplayName("이미 SUCCEEDED 상태 → ANALYSIS_ALREADY_COMPLETED")
+			void completeTotalAnalysis_alreadySucceeded() {
+				// given
+				given(mockTotalAnalysis.getStatus()).willReturn(AnalysisStatus.SUCCEEDED);
+				given(totalAnalysisRepository.findById(TOTAL_ANALYSIS_ID))
+					.willReturn(Optional.of(mockTotalAnalysis));
+
+				TotalAnalysisCompleteRequest request = new TotalAnalysisCompleteRequest(
+					AnalysisCallbackStatus.SUCCEEDED, 100, null
+				);
+
+				// when & then
+				assertThatThrownBy(() -> analysisService.completeTotalAnalysis(TOTAL_ANALYSIS_ID, request))
+					.isInstanceOf(BusinessException.class)
+					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+						.isEqualTo(ErrorCode.ANALYSIS_ALREADY_COMPLETED));
+
+				verify(mockTotalAnalysis, never()).succeed();
+				verify(s3PresignService, never()).deleteObjectSilently(any(), any());
+			}
+
+			@Test
+			@DisplayName("이미 FAILED 상태 → ANALYSIS_ALREADY_COMPLETED")
+			void completeTotalAnalysis_alreadyFailed() {
+				// given
+				given(mockTotalAnalysis.getStatus()).willReturn(AnalysisStatus.FAILED);
+				given(totalAnalysisRepository.findById(TOTAL_ANALYSIS_ID))
+					.willReturn(Optional.of(mockTotalAnalysis));
+
+				TotalAnalysisCompleteRequest request = new TotalAnalysisCompleteRequest(
+					AnalysisCallbackStatus.FAILED, null, "재시도"
+				);
+
+				// when & then
+				assertThatThrownBy(() -> analysisService.completeTotalAnalysis(TOTAL_ANALYSIS_ID, request))
+					.isInstanceOf(BusinessException.class)
+					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+						.isEqualTo(ErrorCode.ANALYSIS_ALREADY_COMPLETED));
+
+				verify(mockTotalAnalysis, never()).fail(any());
 			}
 		}
 	}
