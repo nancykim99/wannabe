@@ -1,5 +1,6 @@
 package com.ssafy.wannabe.domain.analysis.entity;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.ssafy.wannabe.common.BaseEntity;
 import com.ssafy.wannabe.domain.analysis.entity.enums.AnalysisStatus;
 import com.ssafy.wannabe.domain.user.entity.User;
@@ -63,7 +64,7 @@ public class TotalAnalyses extends BaseEntity {
 	// AI 서버에 분석 요청 시 그대로 전달
 	@JdbcTypeCode(SqlTypes.JSON)
 	@Column(columnDefinition = "jsonb")
-	private String playerInfo;
+	private JsonNode playerInfo;
 
 	@Builder
 	public TotalAnalyses(User user, Wannabe wannabe,
@@ -114,7 +115,7 @@ public class TotalAnalyses extends BaseEntity {
 		this.s3Key = s3Key;
 	}
 
-	public void updatePlayerInfo(String playerInfo) {
+	public void updatePlayerInfo(JsonNode playerInfo) {
 		this.playerInfo = playerInfo;
 	}
 }

@@ -77,7 +77,7 @@ class AnalysisControllerTest {
 				BestWorst.BEST1,
 				AnalysisStatus.SUCCEEDED,
 				"http://minio/sub/clip_best1.mp4?X-Amz-Signature=test",
-				"{\"phase_scores\":{\"trophy\":82}}",
+				objectMapper.readTree("{\"phase_scores\":{\"trophy\":82}}"),
 				null,
 				LocalDateTime.now(),
 				LocalDateTime.now()

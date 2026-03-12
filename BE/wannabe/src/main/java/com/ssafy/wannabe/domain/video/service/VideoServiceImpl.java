@@ -82,7 +82,7 @@ public class VideoServiceImpl implements VideoService {
 
         // 3. player_info 저장
         if (request.playerInfo() != null) {
-            totalAnalyses.updatePlayerInfo(request.playerInfo().toString());
+            totalAnalyses.updatePlayerInfo(request.playerInfo());
         }
 
         // 4. Presigned PUT URL 생성

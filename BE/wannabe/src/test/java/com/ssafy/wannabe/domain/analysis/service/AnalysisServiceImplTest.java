@@ -1,5 +1,6 @@
 package com.ssafy.wannabe.domain.analysis.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ssafy.wannabe.common.exception.BusinessException;
 import com.ssafy.wannabe.common.exception.ErrorCode;
 import com.ssafy.wannabe.common.service.S3PresignService;
@@ -57,12 +58,14 @@ class AnalysisServiceImplTest {
 	// sub_analyses.id
 	private static final UUID SUB_ANALYSIS_ID   = UUID.fromString("dddddddd-0000-0000-0000-000000000001");
 
+	private static final ObjectMapper objectMapper = new ObjectMapper();
+
 	private User mockUser;
 	private TotalAnalyses mockTotalAnalysis;
 	private SubAnalyses mockSubAnalysis;
 
 	@BeforeEach
-	void setUp() {
+	void setUp() throws Exception {
 		mockUser = mock(User.class);
 		given(mockUser.getId()).willReturn(USER_ID);
 
@@ -76,7 +79,9 @@ class AnalysisServiceImplTest {
 		given(mockSubAnalysis.getS3Bucket()).willReturn("sub");
 		given(mockSubAnalysis.getS3Key()).willReturn("sub/cccc.../dddd.../clip.mp4");
 		given(mockSubAnalysis.getBestWorst()).willReturn(BestWorst.BEST1);
-		given(mockSubAnalysis.getResultJson()).willReturn("{\"phase_scores\":{\"trophy\":82}}");
+		given(mockSubAnalysis.getResultJson()).willReturn(
+			objectMapper.readTree("{\"phase_scores\":{\"trophy\":82}}")
+		);
 		given(mockSubAnalysis.getErrorMsg()).willReturn(null);
 	}
 
@@ -107,7 +112,7 @@ class AnalysisServiceImplTest {
 				assertThat(response.totalAnalysisId()).isEqualTo(TOTAL_ANALYSIS_ID);
 				assertThat(response.status()).isEqualTo(AnalysisStatus.SUCCEEDED);
 				assertThat(response.presignedUrl()).isEqualTo("http://minio/sub/clip.mp4?X-Amz-Signature=test");
-				assertThat(response.resultJson()).isEqualTo("{\"phase_scores\":{\"trophy\":82}}");
+				assertThat(response.resultJson().get("phase_scores").get("trophy").asInt()).isEqualTo(82);
 				assertThat(response.errorMsg()).isNull();
 			}
 		}
