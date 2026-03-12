@@ -78,8 +78,8 @@ public class VideoServiceImpl implements VideoService {
 
         totalAnalysisRepository.save(totalAnalyses);
 
-        // 2. S3 Key 확정: total/{userId}/{totalAnalysisId}/{fileName}
-        String s3Key = "total/" + userId + "/" + totalAnalyses.getId() + "/" + request.fileName();
+        // 2. S3 Key 확정: {totalAnalysisId}/{fileName}
+        String s3Key = totalAnalyses.getId() + "/" + request.fileName();
         totalAnalyses.updateS3Key(s3Key);
 
         // 3. player_info 저장
@@ -118,8 +118,8 @@ public class VideoServiceImpl implements VideoService {
 
         subAnalysisRepository.save(subAnalyses);
 
-        // 2. S3 Key 확정: sub/{totalAnalysisId}/{subAnalysisId}/{fileName}
-        String s3Key = "sub/" + request.totalAnalysisId() + "/" + subAnalyses.getId() + "/" + request.fileName();
+        // 2. S3 Key 확정: {subAnalysisId}/{fileName}
+        String s3Key = subAnalyses.getId() + "/" + request.fileName();
         subAnalyses.updateS3Key(s3Key);
 
         // 3. Presigned PUT URL 생성
