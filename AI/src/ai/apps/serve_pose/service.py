@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 from uuid import UUID
 
+import httpx
+
 from ai.apps.serve_pose.pipeline.align import SLOW_DEBUG_NAME_SUFFIX, align_videos
 from ai.apps.serve_pose.pipeline.dtw import build_dtw_path
 from ai.apps.serve_pose.pipeline.phase import (
@@ -25,11 +27,17 @@ from ai.apps.serve_pose.pipeline.reference import (
 from ai.apps.serve_pose.pipeline.result_builder import build_analysis_result
 from ai.apps.serve_pose.pipeline.score import run_scoring_analysis
 from ai.apps.serve_pose.pipeline.video import read_video_metadata, slow_video
-from ai.apps.serve_pose.schemas import AnalysisCallbackPayload, BestWorst, WannabeHandedness
+from ai.apps.serve_pose.schemas import (
+    BestWorst,
+    SubAnalysisCompletePayload,
+    WannabeHandedness,
+)
 from ai.core.callback import send_callback_async
 from ai.core.logging import get_logger
 
 logger = get_logger(__name__)
+
+_COMPLETE_CALLBACK_PATH_TEMPLATE = "/api/v1/analyses/sub/{sub_analysis_id}/complete"
 
 
 def _save_json(path: Path, payload: object) -> None:
@@ -161,10 +169,31 @@ def _convert_phase_timestamps_to_original_time(
 
 
 def _to_pipeline_handedness(wannabe_handedness: WannabeHandedness) -> str:
-    """API handedness enum을 pipeline handedness 토큰으로 매핑한다."""
     if wannabe_handedness == WannabeHandedness.LEFT:
         return "left"
     return "right"
+
+
+def _build_complete_callback_url(callback_base_url: str, sub_analysis_id: UUID) -> str:
+    """완료 콜백 URL을 고정 경로 규칙으로 조합한다."""
+    callback_path = _COMPLETE_CALLBACK_PATH_TEMPLATE.format(sub_analysis_id=sub_analysis_id)
+    return f"{callback_base_url.rstrip('/')}{callback_path}"
+
+
+def _is_complete_callback_response_valid(response: httpx.Response) -> bool:
+    """완료 콜백 응답이 명세와 일치하는지 검증한다."""
+    try:
+        payload = response.json()
+    except ValueError:
+        return False
+
+    data = payload.get("data")
+    return (
+        payload.get("status") == "OK"
+        and payload.get("code") == 200
+        and isinstance(data, str)
+        and bool(data.strip())
+    )
 
 
 async def run_analysis(
@@ -192,6 +221,7 @@ async def run_analysis(
     workspace = ensure_analysis_workspace(sub_analysis_id)
     local_video_path = workspace / "input.mp4"
     source_video_s3_uri = f"s3://{s3_bucket}/{s3_key.lstrip('/')}"
+    complete_callback_url = _build_complete_callback_url(callback_base_url, sub_analysis_id)
 
     try:
         if not local_video_path.exists():
@@ -211,14 +241,25 @@ async def run_analysis(
             local_video_path,
             workspace,
         )
-        payload = AnalysisCallbackPayload.success(result_json)
+        payload = SubAnalysisCompletePayload.success(result_json)
     except Exception as exc:
         logger.exception(
             "serve-pose analysis failed: sub_analysis_id=%s workspace=%s",
             sub_analysis_id,
             workspace,
         )
-        payload = AnalysisCallbackPayload.failure(str(exc))
+        payload = SubAnalysisCompletePayload.failure(str(exc))
 
-    # NOTE: callback_base_url 경로 조합은 후속 callback-spec 작업에서 처리한다.
-    await send_callback_async(callback_base_url, payload.model_dump(exclude_none=True))
+    callback_succeeded = await send_callback_async(
+        complete_callback_url,
+        payload.model_dump(),
+        api_key_header_name="X-AI-Key",
+        retry_on_client_errors=False,
+        response_validator=_is_complete_callback_response_valid,
+    )
+    if not callback_succeeded:
+        logger.error(
+            "serve-pose complete callback failed: sub_analysis_id=%s url=%s",
+            sub_analysis_id,
+            complete_callback_url,
+        )

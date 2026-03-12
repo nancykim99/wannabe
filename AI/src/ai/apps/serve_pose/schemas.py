@@ -173,6 +173,32 @@ class AnalysisCallbackPayload(BaseModel):
         return cls(status="FAILED", error_message=error_message)
 
 
+class SubAnalysisCompletePayload(BaseModel):
+    """서브 분석 완료 콜백 payload."""
+
+    status: Literal["SUCCEEDED", "FAILED"]
+    result_json: dict[str, Any] | None = None
+    error_message: str | None = None
+
+    @classmethod
+    def success(cls, result_json: dict[str, Any]) -> SubAnalysisCompletePayload:
+        """성공 결과 payload를 생성한다."""
+        return cls(
+            status="SUCCEEDED",
+            result_json=result_json,
+            error_message=None,
+        )
+
+    @classmethod
+    def failure(cls, error_message: str) -> SubAnalysisCompletePayload:
+        """실패 결과 payload를 생성한다."""
+        return cls(
+            status="FAILED",
+            result_json=None,
+            error_message=error_message,
+        )
+
+
 AnalysisRequest = SubAnalysisStartRequest
 AnalysisAccepted = SubAnalysisStartAccepted
 ServePoseRequest = SubAnalysisStartRequest
