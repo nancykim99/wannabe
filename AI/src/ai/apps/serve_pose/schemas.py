@@ -1,34 +1,55 @@
 from __future__ import annotations
 
+from enum import StrEnum
 from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
 
-class AnalysisRequest(BaseModel):
-    """Spring Boot에서 들어오는 분석 요청."""
+class BestWorst(StrEnum):
+    BEST1 = "BEST1"
+    BEST2 = "BEST2"
+    BEST3 = "BEST3"
+    WORST1 = "WORST1"
+    WORST2 = "WORST2"
+    WORST3 = "WORST3"
+
+
+class WannabeHandedness(StrEnum):
+    RIGHT = "RIGHT"
+    LEFT = "LEFT"
+
+
+class SubAnalysisStartRequest(BaseModel):
+    """클립 분석 시작 요청."""
 
     model_config = ConfigDict(populate_by_name=True)
 
-    analysis_id: UUID = Field(..., alias="analysisId")
-    video_url: str = Field(..., alias="videoUrl", description="Presigned video download URL")
-    wannabe_id: UUID = Field(..., alias="wannabeId")
-    callback_url: str = Field(..., alias="callbackUrl", description="Spring callback URL")
+    sub_analysis_id: UUID
+    total_analysis_id: UUID
+    s3_bucket: str
+    s3_key: str
+    best_worst: BestWorst
+    wannabe_id: UUID
+    wannabe_name: str
+    wannabe_handedness: WannabeHandedness
+    callback_base_url: str
 
 
-class AnalysisAccepted(BaseModel):
+class SubAnalysisStartAccepted(BaseModel):
     """즉시 반환하는 202 응답."""
 
     model_config = ConfigDict(populate_by_name=True)
 
-    analysis_id: UUID = Field(..., alias="analysisId")
+    sub_analysis_id: UUID
     status: str = "accepted"
 
 
 class VideoSection(BaseModel):
     """callback payload에 포함되는 원본 영상 메타데이터."""
 
+    # TODO: callback spec 구현이 확정되면 s3://bucket/key 형식을 강제한다.
     user_serve_video_s3_uri: str
 
 
@@ -41,7 +62,7 @@ class JointErrorsByPhase(BaseModel):
 
 
 class SimilaritySection(BaseModel):
-    """PDH 리포트에서 파생한 유사도 요약 정보."""
+    """callback을 위한 유사도 요약 정보."""
 
     total_score: float
     worst_phase: str
@@ -51,7 +72,7 @@ class SimilaritySection(BaseModel):
 
 
 class TimelinePhase(BaseModel):
-    """단일 서브 phase의 타임라인 구간."""
+    """단일 서브 phase의 Frame/ms 구간."""
 
     name: str
     start_frame: int
@@ -152,6 +173,8 @@ class AnalysisCallbackPayload(BaseModel):
         return cls(status="FAILED", error_message=error_message)
 
 
-ServePoseRequest = AnalysisRequest
-ServePoseAccepted = AnalysisAccepted
+AnalysisRequest = SubAnalysisStartRequest
+AnalysisAccepted = SubAnalysisStartAccepted
+ServePoseRequest = SubAnalysisStartRequest
+ServePoseAccepted = SubAnalysisStartAccepted
 ServePoseResult = AnalysisCallbackPayload
