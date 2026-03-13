@@ -308,4 +308,166 @@ class AnalysisControllerTest {
 				.andExpect(status().isConflict());
 		}
 	}
+
+	// ════════════════════════════════════════════════════════════════════════
+	// 3. 클립 분석 완료 통보 POST /analyses/sub/{sub_analysis_id}/complete
+	// ════════════════════════════════════════════════════════════════════════
+
+	@Nested
+	@DisplayName("클립 분석 완료 통보")
+	class CompleteSubAnalysis {
+
+		private static final String URL = "/analyses/sub/{sub_analysis_id}/complete";
+
+		@Test
+		@DisplayName("SUCCEEDED 요청 → 200 OK")
+		void completeSubAnalysis_succeeded() throws Exception {
+			willDoNothing().given(analysisService)
+				.completeSubAnalysis(any(UUID.class), any());
+
+			String body = objectMapper.writeValueAsString(Map.of(
+				"status", "SUCCEEDED",
+				"result_json", Map.of("phase_scores", Map.of("trophy", 82))
+			));
+
+			mockMvc.perform(post(URL, SUB_ANALYSIS_ID)
+					.header("X-AI-Key", VALID_AI_KEY)
+					.contentType(MediaType.APPLICATION_JSON)
+					.content(body))
+				.andDo(print())
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.code").value(200))
+				.andExpect(jsonPath("$.message").value("클립 분석 결과가 저장되었습니다."))
+				.andExpect(jsonPath("$.data").isEmpty());
+		}
+
+		@Test
+		@DisplayName("FAILED 요청 → 200 OK")
+		void completeSubAnalysis_failed() throws Exception {
+			willDoNothing().given(analysisService)
+				.completeSubAnalysis(any(UUID.class), any());
+
+			String body = objectMapper.writeValueAsString(Map.of(
+				"status", "FAILED",
+				"error_message", "AI 처리 중 오류"
+			));
+
+			mockMvc.perform(post(URL, SUB_ANALYSIS_ID)
+					.header("X-AI-Key", VALID_AI_KEY)
+					.contentType(MediaType.APPLICATION_JSON)
+					.content(body))
+				.andDo(print())
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.code").value(200));
+		}
+
+		@Test
+		@DisplayName("X-AI-Key 헤더 누락 → 400 Bad Request")
+		void completeSubAnalysis_missingAiKeyHeader() throws Exception {
+			String body = objectMapper.writeValueAsString(Map.of(
+				"status", "SUCCEEDED",
+				"result_json", Map.of("phase_scores", Map.of("trophy", 82))
+			));
+
+			mockMvc.perform(post(URL, SUB_ANALYSIS_ID)
+					.contentType(MediaType.APPLICATION_JSON)
+					.content(body))
+				.andDo(print())
+				.andExpect(status().isBadRequest());
+
+			verify(analysisService, never()).completeSubAnalysis(any(), any());
+		}
+
+		@Test
+		@DisplayName("X-AI-Key 값 불일치 → 401 Unauthorized")
+		void completeSubAnalysis_invalidAiKey() throws Exception {
+			String body = objectMapper.writeValueAsString(Map.of(
+				"status", "SUCCEEDED",
+				"result_json", Map.of("phase_scores", Map.of("trophy", 82))
+			));
+
+			mockMvc.perform(post(URL, SUB_ANALYSIS_ID)
+					.header("X-AI-Key", INVALID_AI_KEY)
+					.contentType(MediaType.APPLICATION_JSON)
+					.content(body))
+				.andDo(print())
+				.andExpect(status().isUnauthorized());
+
+			verify(analysisService, never()).completeSubAnalysis(any(), any());
+		}
+
+		@Test
+		@DisplayName("status 필드 누락 → 400 Bad Request")
+		void completeSubAnalysis_missingStatus() throws Exception {
+			String body = objectMapper.writeValueAsString(Map.of(
+				"result_json", Map.of("phase_scores", Map.of("trophy", 82))
+			));
+
+			mockMvc.perform(post(URL, SUB_ANALYSIS_ID)
+					.header("X-AI-Key", VALID_AI_KEY)
+					.contentType(MediaType.APPLICATION_JSON)
+					.content(body))
+				.andDo(print())
+				.andExpect(status().isBadRequest());
+
+			verify(analysisService, never()).completeSubAnalysis(any(), any());
+		}
+
+		@Test
+		@DisplayName("존재하지 않는 subAnalysisId → 404 Not Found")
+		void completeSubAnalysis_notFound() throws Exception {
+			willThrow(new BusinessException(ErrorCode.SUB_ANALYSIS_NOT_FOUND))
+				.given(analysisService).completeSubAnalysis(any(UUID.class), any());
+
+			String body = objectMapper.writeValueAsString(Map.of(
+				"status", "SUCCEEDED",
+				"result_json", Map.of("phase_scores", Map.of("trophy", 82))
+			));
+
+			mockMvc.perform(post(URL, SUB_ANALYSIS_ID)
+					.header("X-AI-Key", VALID_AI_KEY)
+					.contentType(MediaType.APPLICATION_JSON)
+					.content(body))
+				.andDo(print())
+				.andExpect(status().isNotFound());
+		}
+
+		@Test
+		@DisplayName("이미 완료된 클립 분석 → 409 Conflict")
+		void completeSubAnalysis_alreadyCompleted() throws Exception {
+			willThrow(new BusinessException(ErrorCode.SUB_ANALYSIS_ALREADY_COMPLETED))
+				.given(analysisService).completeSubAnalysis(any(UUID.class), any());
+
+			String body = objectMapper.writeValueAsString(Map.of(
+				"status", "SUCCEEDED",
+				"result_json", Map.of("phase_scores", Map.of("trophy", 82))
+			));
+
+			mockMvc.perform(post(URL, SUB_ANALYSIS_ID)
+					.header("X-AI-Key", VALID_AI_KEY)
+					.contentType(MediaType.APPLICATION_JSON)
+					.content(body))
+				.andDo(print())
+				.andExpect(status().isConflict());
+		}
+
+		@Test
+		@DisplayName("PROCESSING 아닌 상태 → 409 Conflict")
+		void completeSubAnalysis_invalidState() throws Exception {
+			willThrow(new BusinessException(ErrorCode.SUB_ANALYSIS_INVALID_STATE))
+				.given(analysisService).completeSubAnalysis(any(UUID.class), any());
+
+			String body = objectMapper.writeValueAsString(Map.of(
+				"status", "SUCCEEDED",
+				"result_json", Map.of("phase_scores", Map.of("trophy", 82))
+			));
+
+			mockMvc.perform(post(URL, SUB_ANALYSIS_ID)
+					.header("X-AI-Key", VALID_AI_KEY)
+					.contentType(MediaType.APPLICATION_JSON)
+					.content(body))
+				.andDo(print())
+				.andExpect(status().isConflict());
+		}
+	}
 }

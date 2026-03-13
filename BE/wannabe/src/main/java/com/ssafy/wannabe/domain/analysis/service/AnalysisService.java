@@ -1,5 +1,6 @@
 package com.ssafy.wannabe.domain.analysis.service;
 
+import com.ssafy.wannabe.domain.analysis.dto.request.SubAnalysisCompleteRequest;
 import com.ssafy.wannabe.domain.analysis.dto.request.TotalAnalysisCompleteRequest;
 import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisDetailResponse;
 
@@ -18,6 +19,17 @@ public interface AnalysisService {
 	 * @return 클립 분석 상세 정보
 	 */
 	SubAnalysisDetailResponse getSubAnalysisDetail(UUID requestUserId, UUID subAnalysisId);
+
+	/**
+	 * 클립 분석 완료 처리 (AI 서버 콜백)
+	 *
+	 * <p>sub_analyses.status 를 SUCCEEDED / FAILED 로 전이한다.
+	 * SUCCEEDED 시 result_json 을 저장한다.</p>
+	 *
+	 * @param subAnalysisId 클립 분석 ID (sub_analyses.id)
+	 * @param request       완료 통보 요청 (status, result_json, error_message)
+	 */
+	void completeSubAnalysis(UUID subAnalysisId, SubAnalysisCompleteRequest request);
 
 	/**
 	 * 전체 분석 완료 처리 (AI 서버 콜백)

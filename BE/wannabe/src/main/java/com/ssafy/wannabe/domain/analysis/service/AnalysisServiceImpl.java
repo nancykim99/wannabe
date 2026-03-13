@@ -3,6 +3,7 @@ package com.ssafy.wannabe.domain.analysis.service;
 import com.ssafy.wannabe.common.exception.BusinessException;
 import com.ssafy.wannabe.common.exception.ErrorCode;
 import com.ssafy.wannabe.common.service.S3PresignService;
+import com.ssafy.wannabe.domain.analysis.dto.request.SubAnalysisCompleteRequest;
 import com.ssafy.wannabe.domain.analysis.dto.request.TotalAnalysisCompleteRequest;
 import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisDetailResponse;
 import com.ssafy.wannabe.domain.analysis.entity.SubAnalyses;
@@ -57,6 +58,43 @@ public class AnalysisServiceImpl implements AnalysisService {
 		);
 
 		return SubAnalysisDetailResponse.of(subAnalysis, presignedUrl);
+	}
+
+	// ── 클립 분석 완료 처리 (AI 서버 콜백) ────────────────────────────────────
+
+	@Override
+	@Transactional
+	public void completeSubAnalysis(UUID subAnalysisId, SubAnalysisCompleteRequest request) {
+
+		// 1. 클립 분석 조회
+		SubAnalyses subAnalysis = subAnalysisRepository.findById(subAnalysisId)
+			.orElseThrow(() -> new BusinessException(ErrorCode.SUB_ANALYSIS_NOT_FOUND));
+
+		// 2. 이미 완료된 분석이면 중복 처리 방지
+		AnalysisStatus currentStatus = subAnalysis.getStatus();
+		if (currentStatus == AnalysisStatus.SUCCEEDED || currentStatus == AnalysisStatus.FAILED) {
+			throw new BusinessException(ErrorCode.SUB_ANALYSIS_ALREADY_COMPLETED);
+		}
+
+		// 3. PROCESSING 상태가 아니면 잘못된 호출
+		if (currentStatus != AnalysisStatus.PROCESSING) {
+			throw new BusinessException(ErrorCode.SUB_ANALYSIS_INVALID_STATE);
+		}
+
+		// 4. status 분기
+		if (request.status() == AnalysisCallbackStatus.SUCCEEDED) {
+			// SUCCEEDED 시 result_json 필수
+			if (request.resultJson() == null) {
+				throw new BusinessException(ErrorCode.SUB_ANALYSIS_RESULT_REQUIRED);
+			}
+			subAnalysis.succeed(request.resultJson());
+		} else {
+			// AnalysisCallbackStatus.FAILED
+			subAnalysis.fail(request.errorMessage());
+		}
+
+		log.info("[AnalysisService] 클립 분석 완료 처리 subAnalysisId={}, status={}",
+			subAnalysisId, request.status());
 	}
 
 	// ── 전체 분석 완료 처리 (AI 서버 콜백) ────────────────────────────────────

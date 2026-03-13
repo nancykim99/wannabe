@@ -3,6 +3,7 @@ package com.ssafy.wannabe.domain.analysis.controller;
 import com.ssafy.wannabe.common.exception.BusinessException;
 import com.ssafy.wannabe.common.exception.ErrorCode;
 import com.ssafy.wannabe.common.response.ApiResponse;
+import com.ssafy.wannabe.domain.analysis.dto.request.SubAnalysisCompleteRequest;
 import com.ssafy.wannabe.domain.analysis.dto.request.TotalAnalysisCompleteRequest;
 import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisDetailResponse;
 import com.ssafy.wannabe.domain.analysis.service.AnalysisService;
@@ -77,6 +78,44 @@ public class AnalysisController {
 	) {
 		SubAnalysisDetailResponse response = analysisService.getSubAnalysisDetail(xUserId, subAnalysisId);
 		return ResponseEntity.ok(ApiResponse.ok("클립 분석 상세 조회 성공", response));
+	}
+
+	// ── 클립 분석 완료 통보 (AI 서버 콜백) ────────────────────────────────────
+
+	@Operation(
+		summary = "클립 분석 완료 통보 (AI 서버 전용)",
+		description = """
+			AI 서버가 클립 분석을 마친 뒤 결과를 BE 에 저장 요청합니다.
+ 
+			**처리 순서**
+			1. X-AI-Key 헤더로 AI 서버 인증
+			2. `sub_analyses.status` → `SUCCEEDED` / `FAILED` 로 전이
+			3. SUCCEEDED 시: result_json 저장 (필수)
+			"""
+	)
+	@ApiResponses({
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "클립 분석 결과가 저장되었습니다."),
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "잘못된 요청 (status 누락 또는 result_json 누락)", content = @Content(schema = @Schema())),
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "X-AI-Key 누락 또는 인증 실패", content = @Content(schema = @Schema())),
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "클립 분석을 찾을 수 없음", content = @Content(schema = @Schema())),
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "이미 완료된 클립 분석 또는 잘못된 상태", content = @Content(schema = @Schema()))
+	})
+	@PostMapping("/sub/{sub_analysis_id}/complete")
+	public ResponseEntity<ApiResponse<Void>> completeSubAnalysis(
+		@Parameter(name = "X-AI-Key", description = "AI 서버 인증 키", required = true, in = ParameterIn.HEADER, schema = @Schema(type = "string"))
+		@RequestHeader("X-AI-Key") String xAiKey,
+
+		@Parameter(name = "sub_analysis_id", description = "클립 분석 고유 ID (sub_analyses.id)", required = true, in = ParameterIn.PATH, schema = @Schema(type = "string", format = "uuid"))
+		@PathVariable("sub_analysis_id") UUID subAnalysisId,
+
+		@Valid @RequestBody SubAnalysisCompleteRequest request
+	) {
+		if (!aiApiKey.equals(xAiKey)) {
+			throw new BusinessException(ErrorCode.INVALID_API_KEY);
+		}
+
+		analysisService.completeSubAnalysis(subAnalysisId, request);
+		return ResponseEntity.ok(ApiResponse.ok("클립 분석 결과가 저장되었습니다.", null));
 	}
 
 	// ── 전체 분석 완료 통보 (AI 서버 콜백) ────────────────────────────────────
