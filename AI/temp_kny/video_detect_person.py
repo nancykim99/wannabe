@@ -14,6 +14,7 @@ def _intersects(a: dict, b: dict) -> bool:
 def detect_person_from_slow(
     video_path: str,
     fe_bbox: dict,                     # FE에서 전달된 사용자 바운딩박스 {"x1":..,"y1":..,"x2":..,"y2":..}
+    fe_timestamp_ms: int,              # FE 썸네일 타임스탬프 (ms)
     output_json: str = "person_detection.json",
     model_name: str = "yolo11n.pt",   # yolo11n / yolo11s / yolo11m / yolo11l / yolo11x
     conf_threshold: float = 0.3,
@@ -23,14 +24,16 @@ def detect_person_from_slow(
     슬로우 영상의 매 프레임에서 YOLO 트래킹으로 사용자를 인식하고 추적한다.
 
     흐름:
-        1. 매 프레임 전체에 model.track()으로 트랙 ID를 부여하며 사람을 탐지한다.
-        2. user_track_id가 아직 없으면 FE bbox와 겹치는 박스를 사용자로 확정하고 ID를 저장한다.
-        3. user_track_id가 확정된 이후엔 해당 ID를 가진 박스를 사용자로 추적한다.
+        1. FE 타임스탬프 프레임으로 이동 → FE bbox와 겹치는 사람의 bbox를 저장한다.
+        2. 프레임 0으로 돌아와 model.track(persist=True)으로 트래킹을 시작한다.
+        3. 타임스탬프 프레임 도달 시 저장해둔 bbox와 겹치는 트랙을 찾아 user_track_id를 확정한다.
+        4. 이후 모든 프레임에서 user_track_id로 사용자를 추적한다.
 
     Args:
         video_path      : 슬로우 영상 경로 (video_slow.py 출력물)
         fe_bbox         : FE AI가 인식한 사용자 바운딩박스 좌표
                           {"x1": int, "y1": int, "x2": int, "y2": int}
+        fe_timestamp_ms : FE 썸네일 타임스탬프 (ms)
         output_json     : 인식 결과를 저장할 JSON 파일 경로
         model_name      : 사용할 YOLO 모델 (없으면 자동 다운로드)
         conf_threshold  : 바운딩박스 최소 신뢰도
@@ -57,11 +60,43 @@ def detect_person_from_slow(
     w            = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
     h            = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
 
-    print(f"[INFO] 영상: {video_path} | 총 프레임: {total_frames} | 해상도: {w}x{h}")
+    fps = cap.get(cv2.CAP_PROP_FPS)
+    print(f"[INFO] 영상: {video_path} | 총 프레임: {total_frames} | 해상도: {w}x{h} | FPS: {fps:.1f}")
 
     # ── YOLO 모델 로드 ───────────────────────────────────────────────────────
     print(f"[INFO] YOLO 모델 로드: {model_name}")
     model = YOLO(model_name)
+
+    # ── Step 1. FE 타임스탬프 프레임에서 사용자 bbox 추출 ────────────────────
+    print(f"[INFO] FE 타임스탬프({fe_timestamp_ms}ms) 프레임으로 이동해 사용자 bbox 탐색...")
+    cap.set(cv2.CAP_PROP_POS_MSEC, fe_timestamp_ms)
+    ret, ts_frame = cap.read()
+    if not ret:
+        print("[ERROR] 타임스탬프 프레임을 읽을 수 없습니다.")
+        sys.exit(1)
+
+    ts_result  = model(ts_frame, classes=[PERSON_CLASS_ID], conf=conf_threshold, verbose=False)[0]
+    fe_user_bbox = None  # 타임스탬프 프레임에서 찾은 사용자 bbox
+    for box in ts_result.boxes:
+        x1, y1, x2, y2 = box.xyxy[0].tolist()
+        candidate = {"x1": x1, "y1": y1, "x2": x2, "y2": y2}
+        if _intersects(candidate, fe):
+            fe_user_bbox = candidate
+            break
+
+    if fe_user_bbox is None:
+        print("[ERROR] FE 타임스탬프 프레임에서 FE bbox와 겹치는 사람을 찾지 못했습니다.")
+        sys.exit(1)
+
+    print(f"[INFO] 사용자 bbox 확인: x1={fe_user_bbox['x1']:.0f}, y1={fe_user_bbox['y1']:.0f}, "
+          f"x2={fe_user_bbox['x2']:.0f}, y2={fe_user_bbox['y2']:.0f}")
+
+    # ── Step 2. 프레임 0으로 돌아와 트래킹 시작 ──────────────────────────────
+    print("[INFO] 프레임 0으로 돌아와 트래킹 시작...")
+    cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+
+    # 타임스탬프에 해당하는 프레임 번호 계산
+    ts_frame_idx = int(fe_timestamp_ms / 1000 * fps)
 
     # ── 어노테이션 이미지 저장 폴더 ──────────────────────────────────────────
     if save_annotated:
@@ -70,9 +105,9 @@ def detect_person_from_slow(
         os.makedirs(save_dir, exist_ok=True)
         print(f"[INFO] 어노테이션 이미지 저장 폴더: {save_dir}")
 
-    results_all  = []
-    frame_idx    = 0
-    user_track_id = None  # 사용자로 확정된 트랙 ID (None이면 아직 미확정)
+    results_all   = []
+    frame_idx     = 0
+    user_track_id = None  # 사용자로 확정된 트랙 ID
 
     while True:
         ret, frame = cap.read()
@@ -104,36 +139,31 @@ def detect_person_from_slow(
                     "conf":     round(float(box.conf[0]), 4),
                 })
 
-        # ── 사용자 트래킹 ────────────────────────────────────────────────────
+        # ── Step 3. 타임스탬프 프레임 도달 시 사용자 track_id 확정 ─────────
+        if user_track_id is None and frame_idx == ts_frame_idx:
+            matched = [p for p in all_persons if _intersects(p, fe_user_bbox)]
+            if matched:
+                user_track_id = matched[0]["track_id"]
+                print(f"[INFO] 사용자 track_id 확정 → {user_track_id} (frame={frame_idx})")
+            else:
+                print(f"[WARN] 타임스탬프 프레임({frame_idx})에서 사용자 트랙을 찾지 못했습니다.")
+
+        # ── 이후 모든 프레임: track_id로만 사용자 추적 ───────────────────────
         user = None
-
-        if user_track_id is None:
-            # Step 1. 아직 사용자 미확정 → FE bbox와 겹치는 박스를 사용자로 확정
-            crop        = frame[by1:by2, bx1:bx2]
-            crop_result = model(crop, classes=[PERSON_CLASS_ID], conf=conf_threshold, verbose=False)[0]
-            person_in_fe_bbox = len(crop_result.boxes) > 0
-
-            if person_in_fe_bbox:
-                matched = [p for p in all_persons if _intersects(p, fe)]
-                if matched:
-                    user          = matched[0]
-                    user_track_id = user["track_id"]
-                    print(f"[INFO] 사용자 확정 → track_id={user_track_id} (frame={frame_idx})")
-        else:
-            # Step 2. 사용자 확정 이후 → track_id로 추적
+        if user_track_id is not None:
             for p in all_persons:
                 if p["track_id"] == user_track_id:
                     user = p
                     break
 
         results_all.append({
-            "frame":          frame_idx,
-            "timestamp_ms":   timestamp_ms,
-            "user_detected":  user is not None,
-            "user_track_id":  user_track_id,
-            "user":           user,
+            "frame":            frame_idx,
+            "timestamp_ms":     timestamp_ms,
+            "user_detected":    user is not None,
+            "user_track_id":    user_track_id,
+            "user":             user,
             "all_person_count": len(all_persons),
-            "all_persons":    all_persons,
+            "all_persons":      all_persons,
         })
 
         # ── 어노테이션 이미지 저장 ────────────────────────────────────────
