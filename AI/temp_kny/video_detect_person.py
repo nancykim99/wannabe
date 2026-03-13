@@ -56,16 +56,22 @@ def detect_person_from_slow(
         print(f"[ERROR] 영상을 열 수 없습니다: {video_path}")
         sys.exit(1)
 
+    fps          = cap.get(cv2.CAP_PROP_FPS)
     total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     w            = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
     h            = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-
-    fps = cap.get(cv2.CAP_PROP_FPS)
     print(f"[INFO] 영상: {video_path} | 총 프레임: {total_frames} | 해상도: {w}x{h} | FPS: {fps:.1f}")
 
     # ── YOLO 모델 로드 ───────────────────────────────────────────────────────
     print(f"[INFO] YOLO 모델 로드: {model_name}")
     model = YOLO(model_name)
+
+    # ── 어노테이션 이미지 저장 폴더 ──────────────────────────────────────────
+    if save_annotated:
+        import os
+        save_dir = output_json.replace(".json", "_images")
+        os.makedirs(save_dir, exist_ok=True)
+        print(f"[INFO] 어노테이션 이미지 저장 폴더: {save_dir}")
 
     # ── Step 1. FE 타임스탬프 프레임에서 사용자 bbox 추출 ────────────────────
     print(f"[INFO] FE 타임스탬프({fe_timestamp_ms}ms) 프레임으로 이동해 사용자 bbox 탐색...")
@@ -75,8 +81,8 @@ def detect_person_from_slow(
         print("[ERROR] 타임스탬프 프레임을 읽을 수 없습니다.")
         sys.exit(1)
 
-    ts_result  = model(ts_frame, classes=[PERSON_CLASS_ID], conf=conf_threshold, verbose=False)[0]
-    fe_user_bbox = None  # 타임스탬프 프레임에서 찾은 사용자 bbox
+    ts_result    = model(ts_frame, classes=[PERSON_CLASS_ID], conf=conf_threshold, verbose=False)[0]
+    fe_user_bbox = None
     for box in ts_result.boxes:
         x1, y1, x2, y2 = box.xyxy[0].tolist()
         candidate = {"x1": x1, "y1": y1, "x2": x2, "y2": y2}
@@ -97,13 +103,6 @@ def detect_person_from_slow(
 
     # 타임스탬프에 해당하는 프레임 번호 계산
     ts_frame_idx = int(fe_timestamp_ms / 1000 * fps)
-
-    # ── 어노테이션 이미지 저장 폴더 ──────────────────────────────────────────
-    if save_annotated:
-        import os
-        save_dir = output_json.replace(".json", "_images")
-        os.makedirs(save_dir, exist_ok=True)
-        print(f"[INFO] 어노테이션 이미지 저장 폴더: {save_dir}")
 
     results_all   = []
     frame_idx     = 0
@@ -139,7 +138,7 @@ def detect_person_from_slow(
                     "conf":     round(float(box.conf[0]), 4),
                 })
 
-        # ── Step 3. 타임스탬프 프레임 도달 시 사용자 track_id 확정 ─────────
+        # ── Step 3. 타임스탬프 프레임 도달 시 user_track_id 확정 ─────────────
         if user_track_id is None and frame_idx == ts_frame_idx:
             matched = [p for p in all_persons if _intersects(p, fe_user_bbox)]
             if matched:
@@ -148,7 +147,7 @@ def detect_person_from_slow(
             else:
                 print(f"[WARN] 타임스탬프 프레임({frame_idx})에서 사용자 트랙을 찾지 못했습니다.")
 
-        # ── 이후 모든 프레임: track_id로만 사용자 추적 ───────────────────────
+        # ── Step 4. 이후 모든 프레임: track_id로만 사용자 추적 ───────────────
         user = None
         if user_track_id is not None:
             for p in all_persons:
@@ -193,6 +192,7 @@ if __name__ == "__main__":
     detect_person_from_slow(
         video_path="output_slow.mp4",
         fe_bbox={"x1": 100, "y1": 50, "x2": 300, "y2": 500},
+        fe_timestamp_ms=3000,
         output_json="person_detection.json",
         save_annotated=True,
     )
