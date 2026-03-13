@@ -97,14 +97,20 @@ def detect_person_from_slow(
         fe = {"x1": bx1, "y1": by1, "x2": bx2, "y2": by2}
         matched_persons = [p for p in all_persons if _intersects(p, fe)]
 
+        # ── Step 4. FE bbox 안에 사람이 있고 겹치면 → 사용자로 인식 ──────────
+        # person_in_fe_bbox : FE bbox 크롭 내 YOLO 감지 여부 (사람 존재 확인)
+        # matched_persons   : 전체 프레임 YOLO 결과 중 FE bbox와 겹치는 박스
+        # 둘 다 충족해야 해당 프레임의 사용자로 확정
+        user_detected = person_in_fe_bbox and len(matched_persons) > 0
+        user = matched_persons[0] if user_detected else None  # 가장 confidence 높은 박스
+
         results_all.append({
             "frame":             frame_idx,
             "timestamp_ms":      timestamp_ms,
-            "person_in_fe_bbox": person_in_fe_bbox,
+            "user_detected":     user_detected,
+            "user":              user,
             "all_person_count":  len(all_persons),
             "all_persons":       all_persons,
-            "matched_count":     len(matched_persons),
-            "matched_persons":   matched_persons,
         })
 
         # ── 어노테이션 이미지 저장 ────────────────────────────────────────
@@ -113,7 +119,7 @@ def detect_person_from_slow(
             img_path = f"{save_dir}/frame_{frame_idx:06d}.jpg"
             cv2.imwrite(img_path, annotated)
 
-        print(f"  [{len(results_all):3d}] frame={frame_idx}  {timestamp_ms}ms  person_in_fe_bbox={person_in_fe_bbox}  all={len(all_persons)}  matched={len(matched_persons)}")
+        print(f"  [{len(results_all):3d}] frame={frame_idx}  {timestamp_ms}ms  user_detected={user_detected}")
 
         frame_idx += 1
 
@@ -123,7 +129,7 @@ def detect_person_from_slow(
     with open(output_json, "w", encoding="utf-8") as f:
         json.dump(results_all, f, ensure_ascii=False, indent=2)
 
-    detected = sum(1 for r in results_all if r["person_in_fe_bbox"])
+    detected = sum(1 for r in results_all if r["user_detected"])
     total    = len(results_all)
     pct      = detected / total * 100 if total else 0
     print(f"\n[DONE] 총 {total}장 처리 | 사람 감지 성공: {detected} ({pct:.1f}%)")
