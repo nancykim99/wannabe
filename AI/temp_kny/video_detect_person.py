@@ -20,7 +20,12 @@ def detect_person_from_slow(
     save_annotated: bool = False,      # True면 바운딩박스 그린 프레임을 images/ 에 저장
 ) -> None:
     """
-    슬로우 영상의 매 프레임에서 FE bbox 영역을 잘라내 YOLO로 사람을 인식한다.
+    슬로우 영상의 매 프레임에서 YOLO 트래킹으로 사용자를 인식하고 추적한다.
+
+    흐름:
+        1. 매 프레임 전체에 model.track()으로 트랙 ID를 부여하며 사람을 탐지한다.
+        2. user_track_id가 아직 없으면 FE bbox와 겹치는 박스를 사용자로 확정하고 ID를 저장한다.
+        3. user_track_id가 확정된 이후엔 해당 ID를 가진 박스를 사용자로 추적한다.
 
     Args:
         video_path      : 슬로우 영상 경로 (video_slow.py 출력물)
@@ -39,6 +44,7 @@ def detect_person_from_slow(
     by1 = int(fe_bbox["y1"])
     bx2 = int(fe_bbox["x2"])
     by2 = int(fe_bbox["y2"])
+    fe  = {"x1": bx1, "y1": by1, "x2": bx2, "y2": by2}
     print(f"[INFO] FE 바운딩박스: x1={bx1}, y1={by1}, x2={bx2}, y2={by2}")
 
     # ── 영상 파일 열기 ────────────────────────────────────────────────────────
@@ -64,8 +70,9 @@ def detect_person_from_slow(
         os.makedirs(save_dir, exist_ok=True)
         print(f"[INFO] 어노테이션 이미지 저장 폴더: {save_dir}")
 
-    results_all = []
-    frame_idx = 0
+    results_all  = []
+    frame_idx    = 0
+    user_track_id = None  # 사용자로 확정된 트랙 ID (None이면 아직 미확정)
 
     while True:
         ret, frame = cap.read()
@@ -74,52 +81,68 @@ def detect_person_from_slow(
 
         timestamp_ms = int(cap.get(cv2.CAP_PROP_POS_MSEC))
 
-        # ── Step 1. FE bbox 크롭 영역 YOLO → 사람 존재 여부 확인 ──────────────
-        crop = frame[by1:by2, bx1:bx2]
-        crop_result = model(crop, classes=[PERSON_CLASS_ID], conf=conf_threshold, verbose=False)[0]
-        person_in_fe_bbox = len(crop_result.boxes) > 0
+        # ── YOLO 트래킹 (전체 프레임, persist=True로 트랙 ID 유지) ──────────
+        track_result = model.track(
+            frame,
+            classes=[PERSON_CLASS_ID],
+            conf=conf_threshold,
+            persist=True,   # 프레임 간 트랙 상태 유지
+            verbose=False,
+        )[0]
 
-        # ── Step 2. 전체 프레임 YOLO → 모든 사람 탐지 ───────────────────────
-        full_result = model(frame, classes=[PERSON_CLASS_ID], conf=conf_threshold, verbose=False)[0]
-
+        # 탐지된 모든 사람 파싱 (트랙 ID 포함)
         all_persons = []
-        for box in full_result.boxes:
-            x1, y1, x2, y2 = box.xyxy[0].tolist()
-            all_persons.append({
-                "x1":   round(x1, 1),
-                "y1":   round(y1, 1),
-                "x2":   round(x2, 1),
-                "y2":   round(y2, 1),
-                "conf": round(float(box.conf[0]), 4),
-            })
+        if track_result.boxes.id is not None:
+            for box, track_id in zip(track_result.boxes, track_result.boxes.id):
+                x1, y1, x2, y2 = box.xyxy[0].tolist()
+                all_persons.append({
+                    "track_id": int(track_id),
+                    "x1":       round(x1, 1),
+                    "y1":       round(y1, 1),
+                    "x2":       round(x2, 1),
+                    "y2":       round(y2, 1),
+                    "conf":     round(float(box.conf[0]), 4),
+                })
 
-        # ── Step 3. FE bbox와 겹치는 사람만 추출 ────────────────────────────
-        fe = {"x1": bx1, "y1": by1, "x2": bx2, "y2": by2}
-        matched_persons = [p for p in all_persons if _intersects(p, fe)]
+        # ── 사용자 트래킹 ────────────────────────────────────────────────────
+        user = None
 
-        # ── Step 4. FE bbox 안에 사람이 있고 겹치면 → 사용자로 인식 ──────────
-        # person_in_fe_bbox : FE bbox 크롭 내 YOLO 감지 여부 (사람 존재 확인)
-        # matched_persons   : 전체 프레임 YOLO 결과 중 FE bbox와 겹치는 박스
-        # 둘 다 충족해야 해당 프레임의 사용자로 확정
-        user_detected = person_in_fe_bbox and len(matched_persons) > 0
-        user = matched_persons[0] if user_detected else None  # 가장 confidence 높은 박스
+        if user_track_id is None:
+            # Step 1. 아직 사용자 미확정 → FE bbox와 겹치는 박스를 사용자로 확정
+            crop        = frame[by1:by2, bx1:bx2]
+            crop_result = model(crop, classes=[PERSON_CLASS_ID], conf=conf_threshold, verbose=False)[0]
+            person_in_fe_bbox = len(crop_result.boxes) > 0
+
+            if person_in_fe_bbox:
+                matched = [p for p in all_persons if _intersects(p, fe)]
+                if matched:
+                    user          = matched[0]
+                    user_track_id = user["track_id"]
+                    print(f"[INFO] 사용자 확정 → track_id={user_track_id} (frame={frame_idx})")
+        else:
+            # Step 2. 사용자 확정 이후 → track_id로 추적
+            for p in all_persons:
+                if p["track_id"] == user_track_id:
+                    user = p
+                    break
 
         results_all.append({
-            "frame":             frame_idx,
-            "timestamp_ms":      timestamp_ms,
-            "user_detected":     user_detected,
-            "user":              user,
-            "all_person_count":  len(all_persons),
-            "all_persons":       all_persons,
+            "frame":          frame_idx,
+            "timestamp_ms":   timestamp_ms,
+            "user_detected":  user is not None,
+            "user_track_id":  user_track_id,
+            "user":           user,
+            "all_person_count": len(all_persons),
+            "all_persons":    all_persons,
         })
 
         # ── 어노테이션 이미지 저장 ────────────────────────────────────────
         if save_annotated:
-            annotated = full_result.plot()
-            img_path = f"{save_dir}/frame_{frame_idx:06d}.jpg"
+            annotated = track_result.plot()
+            img_path  = f"{save_dir}/frame_{frame_idx:06d}.jpg"
             cv2.imwrite(img_path, annotated)
 
-        print(f"  [{len(results_all):3d}] frame={frame_idx}  {timestamp_ms}ms  user_detected={user_detected}")
+        print(f"  [{len(results_all):3d}] frame={frame_idx}  {timestamp_ms}ms  user_detected={user is not None}  track_id={user_track_id}")
 
         frame_idx += 1
 
@@ -132,7 +155,7 @@ def detect_person_from_slow(
     detected = sum(1 for r in results_all if r["user_detected"])
     total    = len(results_all)
     pct      = detected / total * 100 if total else 0
-    print(f"\n[DONE] 총 {total}장 처리 | 사람 감지 성공: {detected} ({pct:.1f}%)")
+    print(f"\n[DONE] 총 {total}장 처리 | 사용자 추적 성공: {detected} ({pct:.1f}%)")
     print(f"[DONE] 결과 저장: {output_json}")
 
 
