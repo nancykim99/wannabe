@@ -7,16 +7,19 @@ from ultralytics import YOLO
 
 def detect_person_from_slow(
     video_path: str,
+    fe_bbox: dict,                     # FE에서 전달된 사용자 바운딩박스 {"x1":..,"y1":..,"x2":..,"y2":..}
     output_json: str = "person_detection.json",
     model_name: str = "yolo11n.pt",   # yolo11n / yolo11s / yolo11m / yolo11l / yolo11x
     conf_threshold: float = 0.3,
     save_annotated: bool = False,      # True면 바운딩박스 그린 프레임을 images/ 에 저장
 ) -> None:
     """
-    슬로우 영상을 1fps로 샘플링하며 YOLO로 사람을 인식한다.
+    슬로우 영상의 매 프레임을 YOLO로 사람을 인식한다.
 
     Args:
         video_path      : 슬로우 영상 경로 (video_slow.py 출력물)
+        fe_bbox         : FE AI가 인식한 사용자 바운딩박스 좌표
+                          {"x1": int, "y1": int, "x2": int, "y2": int}
         output_json     : 인식 결과를 저장할 JSON 파일 경로
         model_name      : 사용할 YOLO 모델 (없으면 자동 다운로드)
         conf_threshold  : 바운딩박스 최소 신뢰도
@@ -24,6 +27,13 @@ def detect_person_from_slow(
     """
 
     PERSON_CLASS_ID = 0  # COCO 기준 person 클래스
+
+    # ── FE 바운딩박스 파싱 ────────────────────────────────────────────────────
+    bx1 = int(fe_bbox["x1"])
+    by1 = int(fe_bbox["y1"])
+    bx2 = int(fe_bbox["x2"])
+    by2 = int(fe_bbox["y2"])
+    print(f"[INFO] FE 바운딩박스: x1={bx1}, y1={by1}, x2={bx2}, y2={by2}")
 
     # ── 영상 파일 열기 ────────────────────────────────────────────────────────
     cap = cv2.VideoCapture(video_path)
@@ -106,6 +116,7 @@ def detect_person_from_slow(
 if __name__ == "__main__":
     detect_person_from_slow(
         video_path="output_slow.mp4",
+        fe_bbox={"x1": 100, "y1": 50, "x2": 300, "y2": 500},
         output_json="person_detection.json",
         save_annotated=True,
     )
