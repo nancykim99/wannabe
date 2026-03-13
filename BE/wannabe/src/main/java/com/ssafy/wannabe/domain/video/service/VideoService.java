@@ -13,5 +13,5 @@ public interface VideoService {
 
     VideoUploadResponse createAiUploadPresignedUrl(VideoUploadAiRequest request);
 
-    VideoDownloadResponse getDownloadPresignedUrl(UUID videoId);
+    VideoDownloadResponse getDownloadPresignedUrl(UUID videoId, UUID userId, String aiKey);
 }
