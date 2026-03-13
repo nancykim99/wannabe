@@ -93,12 +93,18 @@ def detect_person_from_slow(
                 "conf": round(float(box.conf[0]), 4),
             })
 
+        # ── Step 3. FE bbox와 겹치는 사람만 추출 ────────────────────────────
+        fe = {"x1": bx1, "y1": by1, "x2": bx2, "y2": by2}
+        matched_persons = [p for p in all_persons if _intersects(p, fe)]
+
         results_all.append({
             "frame":             frame_idx,
             "timestamp_ms":      timestamp_ms,
             "person_in_fe_bbox": person_in_fe_bbox,
             "all_person_count":  len(all_persons),
             "all_persons":       all_persons,
+            "matched_count":     len(matched_persons),
+            "matched_persons":   matched_persons,
         })
 
         # ── 어노테이션 이미지 저장 ────────────────────────────────────────
@@ -107,7 +113,7 @@ def detect_person_from_slow(
             img_path = f"{save_dir}/frame_{frame_idx:06d}.jpg"
             cv2.imwrite(img_path, annotated)
 
-        print(f"  [{len(results_all):3d}] frame={frame_idx}  {timestamp_ms}ms  person_in_fe_bbox={person_in_fe_bbox}  all_persons={len(all_persons)}")
+        print(f"  [{len(results_all):3d}] frame={frame_idx}  {timestamp_ms}ms  person_in_fe_bbox={person_in_fe_bbox}  all={len(all_persons)}  matched={len(matched_persons)}")
 
         frame_idx += 1
 
