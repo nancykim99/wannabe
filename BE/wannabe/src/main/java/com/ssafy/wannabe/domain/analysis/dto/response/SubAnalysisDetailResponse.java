@@ -1,6 +1,6 @@
 package com.ssafy.wannabe.domain.analysis.dto.response;
 
-import com.fasterxml.jackson.annotation.JsonRawValue;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.ssafy.wannabe.domain.analysis.entity.SubAnalyses;
 import com.ssafy.wannabe.domain.analysis.entity.enums.AnalysisStatus;
 import com.ssafy.wannabe.domain.analysis.entity.enums.BestWorst;
@@ -14,7 +14,7 @@ public record SubAnalysisDetailResponse(
 	BestWorst bestWorst,
 	AnalysisStatus status,
 	String presignedUrl,
-	@JsonRawValue String resultJson,  // null 또는 raw JSON — SUCCEEDED 시에만 존재
+	JsonNode resultJson,  // null 또는 raw JSON — SUCCEEDED 시에만 존재
 	String errorMsg,                  // null 또는 에러 메시지 — FAILED 시에만 존재
 	LocalDateTime createdAt,
 	LocalDateTime updatedAt

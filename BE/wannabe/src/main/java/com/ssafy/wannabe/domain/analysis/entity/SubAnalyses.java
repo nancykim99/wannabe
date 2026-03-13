@@ -1,5 +1,6 @@
 package com.ssafy.wannabe.domain.analysis.entity;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.ssafy.wannabe.common.BaseEntity;
 import com.ssafy.wannabe.domain.analysis.entity.enums.AnalysisStatus;
 import com.ssafy.wannabe.domain.analysis.entity.enums.BestWorst;
@@ -51,7 +52,7 @@ public class SubAnalyses extends BaseEntity {
 	// AI 분석 결과 JSON
 	@JdbcTypeCode(SqlTypes.JSON)
 	@Column(columnDefinition = "jsonb")
-	private String resultJson;
+	private JsonNode resultJson;
 
 	@Enumerated(EnumType.STRING)
 	@Column(nullable = false)
@@ -82,7 +83,7 @@ public class SubAnalyses extends BaseEntity {
 		this.status = AnalysisStatus.PROCESSING;
 	}
 
-	public void succeed(String resultJson) {
+	public void succeed(JsonNode resultJson) {
 		this.status = AnalysisStatus.SUCCEEDED;
 		this.resultJson = resultJson;
 	}
