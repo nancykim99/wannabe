@@ -3,10 +3,14 @@ package com.ssafy.wannabe.domain.analysis.service;
 import com.ssafy.wannabe.common.exception.BusinessException;
 import com.ssafy.wannabe.common.exception.ErrorCode;
 import com.ssafy.wannabe.common.service.S3PresignService;
+import com.ssafy.wannabe.domain.analysis.dto.request.TotalAnalysisCompleteRequest;
 import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisDetailResponse;
 import com.ssafy.wannabe.domain.analysis.entity.SubAnalyses;
+import com.ssafy.wannabe.domain.analysis.entity.TotalAnalyses;
+import com.ssafy.wannabe.domain.analysis.entity.enums.AnalysisCallbackStatus;
 import com.ssafy.wannabe.domain.analysis.entity.enums.AnalysisStatus;
 import com.ssafy.wannabe.domain.analysis.repository.SubAnalysisRepository;
+import com.ssafy.wannabe.domain.analysis.repository.TotalAnalysisRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -20,9 +24,13 @@ import java.util.UUID;
 @Transactional(readOnly = true)
 public class AnalysisServiceImpl implements AnalysisService {
 
+	// ── 같은 도메인(analysis) 의 Repository 만 직접 주입 ─────────────────────
 	private final SubAnalysisRepository subAnalysisRepository;
-	private final S3PresignService s3PresignService;
+	private final TotalAnalysisRepository totalAnalysisRepository;
 
+	// ── 다른 도메인 데이터가 필요하면 해당 도메인 Service 를 주입 ─────────────
+	// (현재는 S3 공통 유틸만 사용)
+	private final S3PresignService s3PresignService;
 	// ── 클립 분석 상세 조회 ───────────────────────────────────────────────────
 
 	@Override
@@ -49,5 +57,41 @@ public class AnalysisServiceImpl implements AnalysisService {
 		);
 
 		return SubAnalysisDetailResponse.of(subAnalysis, presignedUrl);
+	}
+
+	// ── 전체 분석 완료 처리 (AI 서버 콜백) ────────────────────────────────────
+
+	@Override
+	@Transactional
+	public void completeTotalAnalysis(UUID totalAnalysisId, TotalAnalysisCompleteRequest request) {
+
+		// 1. 전체 분석 조회
+		TotalAnalyses totalAnalysis = totalAnalysisRepository.findById(totalAnalysisId)
+			.orElseThrow(() -> new BusinessException(ErrorCode.TOTAL_ANALYSIS_NOT_FOUND));
+
+		// 2. 이미 완료된 분석이면 중복 처리 방지
+		AnalysisStatus currentStatus = totalAnalysis.getStatus();
+		if (currentStatus == AnalysisStatus.SUCCEEDED || currentStatus == AnalysisStatus.FAILED) {
+			throw new BusinessException(ErrorCode.ANALYSIS_ALREADY_COMPLETED);
+		}
+
+		// 3. status 분기
+		if (request.status() == AnalysisCallbackStatus.SUCCEEDED) {
+			totalAnalysis.succeed();
+
+			// 4. SUCCEEDED 시 MinIO total 버킷 원본 영상 삭제
+			//    실패해도 예외를 던지지 않음 → 분석 완료 상태는 항상 보장
+			//    미삭제 오브젝트는 별도 배치로 정리
+			s3PresignService.deleteObjectSilently(
+				totalAnalysis.getS3Bucket(),
+				totalAnalysis.getS3Key()
+			);
+		} else {
+			// AnalysisCallbackStatus.FAILED
+			totalAnalysis.fail(request.errorMessage());
+		}
+
+		log.info("[AnalysisService] 전체 분석 완료 처리 totalAnalysisId={}, status={}",
+			totalAnalysisId, request.status());
 	}
 }
