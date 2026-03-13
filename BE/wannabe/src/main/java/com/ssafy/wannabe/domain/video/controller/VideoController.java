@@ -129,9 +129,15 @@ public class VideoController {
             description = """
                     영상 다운로드를 위한 Presigned GET URL을 발급합니다.
 
-                    **처리 순서**
-                    1. videoId로 Video 레코드를 조회합니다.
-                    2. 1시간 유효한 Presigned GET URL을 반환합니다.
+                    요청 주체에 따라 조회 테이블과 버킷이 달라집니다.
+
+                    | 요청 주체 | 조회 테이블 | 다운로드 버킷 |
+                    |---|---|---|
+                    | USER (`X-User-Id`) | `sub_analyses` (BEST1) | `sub` |
+                    | AI (`X-AI-Key`) | `total_analyses` | `total` |
+
+                    - 두 헤더 모두 없거나 모두 존재하면 400을 반환합니다.
+                    - 유효 기간: 3600초
                     """
     )
     @ApiResponses({
@@ -139,6 +145,11 @@ public class VideoController {
                     responseCode = "200",
                     description = "Presigned URL 발급 성공",
                     content = @Content(schema = @Schema(implementation = VideoDownloadResponse.class))
+            ),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                    responseCode = "400",
+                    description = "헤더 누락 또는 중복",
+                    content = @Content(schema = @Schema(hidden = true))
             ),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(
                     responseCode = "404",
@@ -153,17 +164,18 @@ public class VideoController {
     })
     @GetMapping("/{videoId}/download")
     public ResponseEntity<ApiResponse<VideoDownloadResponse>> getDownloadPresignedUrl(
-            @Parameter(
-                    name = "X-User-Id",
-                    description = "사용자 UUID",
-                    required = true,
-                    in = io.swagger.v3.oas.annotations.enums.ParameterIn.HEADER
-            )
-            @RequestHeader("X-User-Id") UUID userId,
+            @Parameter(description = "사용자 UUID (USER 요청 시)", in = io.swagger.v3.oas.annotations.enums.ParameterIn.HEADER)
+            @RequestHeader(value = "X-User-Id", required = false) UUID userId,
+            @Parameter(description = "AI 서버 API Key (AI 요청 시)", in = io.swagger.v3.oas.annotations.enums.ParameterIn.HEADER)
+            @RequestHeader(value = "X-AI-Key", required = false) String aiKey,
             @Parameter(description = "다운로드할 영상의 UUID", example = "550e8400-e29b-41d4-a716-446655440000")
             @PathVariable UUID videoId
     ) {
-        VideoDownloadResponse response = videoService.getDownloadPresignedUrl(videoId);
-        return ResponseEntity.ok(ApiResponse.ok("다운로드 URL이 생성되었습니다", response));
+        if ((userId == null) == (aiKey == null)) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT);
+        }
+
+        VideoDownloadResponse response = videoService.getDownloadPresignedUrl(videoId, userId, aiKey);
+        return ResponseEntity.ok(ApiResponse.ok("다운로드 URL이 발급되었습니다.", response));
     }
 }
