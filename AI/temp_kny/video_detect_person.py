@@ -5,6 +5,12 @@ import cv2
 from ultralytics import YOLO
 
 
+def _intersects(a: dict, b: dict) -> bool:
+    """두 바운딩박스가 한 픽셀이라도 겹치면 True를 반환한다."""
+    return a["x1"] < b["x2"] and a["x2"] > b["x1"] and \
+           a["y1"] < b["y2"] and a["y2"] > b["y1"]
+
+
 def detect_person_from_slow(
     video_path: str,
     fe_bbox: dict,                     # FE에서 전달된 사용자 바운딩박스 {"x1":..,"y1":..,"x2":..,"y2":..}
@@ -68,20 +74,22 @@ def detect_person_from_slow(
 
         timestamp_ms = int(cap.get(cv2.CAP_PROP_POS_MSEC))
 
-        # ── FE bbox 영역만 크롭 후 YOLO 추론 ────────────────────────────────
+        # ── Step 1. FE bbox 크롭 영역 YOLO → 사람 존재 여부 확인 ──────────────
         crop = frame[by1:by2, bx1:bx2]
-        yolo_result = model(crop, classes=[PERSON_CLASS_ID], conf=conf_threshold, verbose=False)[0]
+        crop_result = model(crop, classes=[PERSON_CLASS_ID], conf=conf_threshold, verbose=False)[0]
+        person_in_fe_bbox = len(crop_result.boxes) > 0
 
-        person_in_fe_bbox = len(yolo_result.boxes) > 0
+        # ── Step 2. 전체 프레임 YOLO → 모든 사람 탐지 ───────────────────────
+        full_result = model(frame, classes=[PERSON_CLASS_ID], conf=conf_threshold, verbose=False)[0]
 
-        persons = []
-        for box in yolo_result.boxes:
+        all_persons = []
+        for box in full_result.boxes:
             x1, y1, x2, y2 = box.xyxy[0].tolist()
-            persons.append({
-                "x1":   round(x1 + bx1, 1),  # 원본 프레임 좌표로 복원
-                "y1":   round(y1 + by1, 1),
-                "x2":   round(x2 + bx1, 1),
-                "y2":   round(y2 + by1, 1),
+            all_persons.append({
+                "x1":   round(x1, 1),
+                "y1":   round(y1, 1),
+                "x2":   round(x2, 1),
+                "y2":   round(y2, 1),
                 "conf": round(float(box.conf[0]), 4),
             })
 
@@ -89,17 +97,17 @@ def detect_person_from_slow(
             "frame":             frame_idx,
             "timestamp_ms":      timestamp_ms,
             "person_in_fe_bbox": person_in_fe_bbox,
-            "person_count":      len(persons),
-            "persons":           persons,
+            "all_person_count":  len(all_persons),
+            "all_persons":       all_persons,
         })
 
         # ── 어노테이션 이미지 저장 ────────────────────────────────────────
         if save_annotated:
-            annotated = yolo_result.plot()
+            annotated = full_result.plot()
             img_path = f"{save_dir}/frame_{frame_idx:06d}.jpg"
             cv2.imwrite(img_path, annotated)
 
-        print(f"  [{len(results_all):3d}] frame={frame_idx}  {timestamp_ms}ms  person_in_fe_bbox={person_in_fe_bbox}")
+        print(f"  [{len(results_all):3d}] frame={frame_idx}  {timestamp_ms}ms  person_in_fe_bbox={person_in_fe_bbox}  all_persons={len(all_persons)}")
 
         frame_idx += 1
 
