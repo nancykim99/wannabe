@@ -14,7 +14,7 @@ def detect_person_from_slow(
     save_annotated: bool = False,      # True면 바운딩박스 그린 프레임을 images/ 에 저장
 ) -> None:
     """
-    슬로우 영상의 매 프레임을 YOLO로 사람을 인식한다.
+    슬로우 영상의 매 프레임에서 FE bbox 영역을 잘라내 YOLO로 사람을 인식한다.
 
     Args:
         video_path      : 슬로우 영상 경로 (video_slow.py 출력물)
@@ -68,26 +68,29 @@ def detect_person_from_slow(
 
         timestamp_ms = int(cap.get(cv2.CAP_PROP_POS_MSEC))
 
-        # ── YOLO 추론 (person 클래스만) ───────────────────────────────────
-        yolo_result = model(frame, classes=[PERSON_CLASS_ID], conf=conf_threshold, verbose=False)[0]
+        # ── FE bbox 영역만 크롭 후 YOLO 추론 ────────────────────────────────
+        crop = frame[by1:by2, bx1:bx2]
+        yolo_result = model(crop, classes=[PERSON_CLASS_ID], conf=conf_threshold, verbose=False)[0]
+
+        person_in_fe_bbox = len(yolo_result.boxes) > 0
 
         persons = []
         for box in yolo_result.boxes:
             x1, y1, x2, y2 = box.xyxy[0].tolist()
             persons.append({
-                "x1":   round(x1, 1),
-                "y1":   round(y1, 1),
-                "x2":   round(x2, 1),
-                "y2":   round(y2, 1),
+                "x1":   round(x1 + bx1, 1),  # 원본 프레임 좌표로 복원
+                "y1":   round(y1 + by1, 1),
+                "x2":   round(x2 + bx1, 1),
+                "y2":   round(y2 + by1, 1),
                 "conf": round(float(box.conf[0]), 4),
             })
 
         results_all.append({
-            "frame":        frame_idx,
-            "timestamp_ms": timestamp_ms,
-            "detected":     len(persons) > 0,
-            "person_count": len(persons),
-            "persons":      persons,
+            "frame":             frame_idx,
+            "timestamp_ms":      timestamp_ms,
+            "person_in_fe_bbox": person_in_fe_bbox,
+            "person_count":      len(persons),
+            "persons":           persons,
         })
 
         # ── 어노테이션 이미지 저장 ────────────────────────────────────────
@@ -96,7 +99,7 @@ def detect_person_from_slow(
             img_path = f"{save_dir}/frame_{frame_idx:06d}.jpg"
             cv2.imwrite(img_path, annotated)
 
-        print(f"  [{len(results_all):3d}] frame={frame_idx}  {timestamp_ms}ms  persons={len(persons)}")
+        print(f"  [{len(results_all):3d}] frame={frame_idx}  {timestamp_ms}ms  person_in_fe_bbox={person_in_fe_bbox}")
 
         frame_idx += 1
 
@@ -106,7 +109,7 @@ def detect_person_from_slow(
     with open(output_json, "w", encoding="utf-8") as f:
         json.dump(results_all, f, ensure_ascii=False, indent=2)
 
-    detected = sum(1 for r in results_all if r["detected"])
+    detected = sum(1 for r in results_all if r["person_in_fe_bbox"])
     total    = len(results_all)
     pct      = detected / total * 100 if total else 0
     print(f"\n[DONE] 총 {total}장 처리 | 사람 감지 성공: {detected} ({pct:.1f}%)")
