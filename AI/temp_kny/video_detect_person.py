@@ -31,17 +31,11 @@ def detect_person_from_slow(
         print(f"[ERROR] 영상을 열 수 없습니다: {video_path}")
         sys.exit(1)
 
-    fps          = cap.get(cv2.CAP_PROP_FPS)
     total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     w            = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
     h            = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
 
-    # 1fps 추출을 위한 프레임 간격
-    step     = max(1, round(fps))
-    expected = total_frames // step + 1
-
-    print(f"[INFO] 영상: {video_path} | FPS: {fps:.1f} | 총 프레임: {total_frames} | 해상도: {w}x{h}")
-    print(f"[INFO] 추출 간격: 매 {step}프레임마다 1장 | 예상 추출 프레임: {expected}장")
+    print(f"[INFO] 영상: {video_path} | 총 프레임: {total_frames} | 해상도: {w}x{h}")
 
     # ── YOLO 모델 로드 ───────────────────────────────────────────────────────
     print(f"[INFO] YOLO 모델 로드: {model_name}")
@@ -55,11 +49,9 @@ def detect_person_from_slow(
         print(f"[INFO] 어노테이션 이미지 저장 폴더: {save_dir}")
 
     results_all = []
-    target_frame = 0
+    frame_idx = 0
 
-    while target_frame < total_frames:
-        # 목표 프레임으로 직접 이동 (중간 프레임 디코딩 생략)
-        cap.set(cv2.CAP_PROP_POS_FRAMES, target_frame)
+    while True:
         ret, frame = cap.read()
         if not ret:
             break
@@ -81,7 +73,7 @@ def detect_person_from_slow(
             })
 
         results_all.append({
-            "frame":        target_frame,
+            "frame":        frame_idx,
             "timestamp_ms": timestamp_ms,
             "detected":     len(persons) > 0,
             "person_count": len(persons),
@@ -91,12 +83,12 @@ def detect_person_from_slow(
         # ── 어노테이션 이미지 저장 ────────────────────────────────────────
         if save_annotated:
             annotated = yolo_result.plot()
-            img_path = f"{save_dir}/frame_{target_frame:06d}.jpg"
+            img_path = f"{save_dir}/frame_{frame_idx:06d}.jpg"
             cv2.imwrite(img_path, annotated)
 
-        print(f"  [{len(results_all):3d}] frame={target_frame}  {timestamp_ms}ms  persons={len(persons)}")
+        print(f"  [{len(results_all):3d}] frame={frame_idx}  {timestamp_ms}ms  persons={len(persons)}")
 
-        target_frame += step
+        frame_idx += 1
 
     cap.release()
 
