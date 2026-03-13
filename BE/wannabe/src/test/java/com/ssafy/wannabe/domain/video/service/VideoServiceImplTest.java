@@ -27,12 +27,16 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
+import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
+import software.amazon.awssdk.services.s3.presigner.model.PresignedGetObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.model.PresignedPutObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignRequest;
 
 import java.net.MalformedURLException;
 import java.net.URL;
 import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -394,6 +398,174 @@ class VideoServiceImplTest {
         }
     }
 
+    // ─── USER 다운로드 ───────────────────────────────────────────────────────────
+
+    @Nested
+    @DisplayName("getDownloadPresignedUrl - USER 요청 성공")
+    class UserDownloadSuccess {
+
+        @Test
+        @DisplayName("BEST1 SubAnalyses 조회 후 sub 버킷 Presigned URL이 반환된다")
+        void shouldReturnSubBucketPresignedUrlForUser() throws Exception {
+            // given
+            SubAnalyses mockSub = buildSubAnalyses();
+            given(subAnalysisRepository.findFirstByTotalAnalysisIdAndBestWorst(TOTAL_ID, BestWorst.BEST1))
+                    .willReturn(Optional.of(mockSub));
+
+            PresignedGetObjectRequest presigned = mockGetPresignedRequest(SUB_BUCKET);
+            given(s3Presigner.presignGetObject(any(GetObjectPresignRequest.class))).willReturn(presigned);
+
+            // when
+            var response = videoService.getDownloadPresignedUrl(TOTAL_ID, USER_ID, null);
+
+            // then
+            assertThat(response.videoId()).isEqualTo(SUB_ID);
+            assertThat(response.presignedUrl()).contains("X-Amz-Signature");
+            assertThat(response.expiresAt()).isNotNull();
+        }
+
+        @Test
+        @DisplayName("S3Presigner에 sub 버킷과 올바른 s3Key가 전달된다")
+        void shouldPassSubBucketAndKeyToPresigner() throws Exception {
+            // given
+            SubAnalyses mockSub = buildSubAnalyses();
+            given(subAnalysisRepository.findFirstByTotalAnalysisIdAndBestWorst(TOTAL_ID, BestWorst.BEST1))
+                    .willReturn(Optional.of(mockSub));
+
+            PresignedGetObjectRequest presigned = mockGetPresignedRequest(SUB_BUCKET);
+            given(s3Presigner.presignGetObject(any(GetObjectPresignRequest.class))).willReturn(presigned);
+
+            // when
+            videoService.getDownloadPresignedUrl(TOTAL_ID, USER_ID, null);
+
+            // then
+            ArgumentCaptor<GetObjectPresignRequest> captor =
+                    ArgumentCaptor.forClass(GetObjectPresignRequest.class);
+            verify(s3Presigner).presignGetObject(captor.capture());
+
+            assertThat(captor.getValue().getObjectRequest().bucket()).isEqualTo(SUB_BUCKET);
+            assertThat(captor.getValue().getObjectRequest().key()).isEqualTo(SUB_ID + "/" + FILE_NAME);
+        }
+    }
+
+    @Nested
+    @DisplayName("getDownloadPresignedUrl - USER 요청 실패")
+    class UserDownloadFailure {
+
+        @Test
+        @DisplayName("BEST1 SubAnalyses가 없으면 SUB_ANALYSIS_NOT_FOUND 예외가 발생한다")
+        void shouldThrowSubAnalysisNotFoundWhenBest1DoesNotExist() {
+            // given
+            given(subAnalysisRepository.findFirstByTotalAnalysisIdAndBestWorst(TOTAL_ID, BestWorst.BEST1))
+                    .willReturn(Optional.empty());
+
+            // when & then
+            assertThatThrownBy(() -> videoService.getDownloadPresignedUrl(TOTAL_ID, USER_ID, null))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(ErrorCode.SUB_ANALYSIS_NOT_FOUND));
+        }
+
+        @Test
+        @DisplayName("S3Presigner가 예외를 던지면 S3_PRESIGN_FAILED 예외가 발생한다")
+        void shouldThrowS3PresignFailedWhenPresignerFails() {
+            // given
+            SubAnalyses mockSub = buildSubAnalyses();
+            given(subAnalysisRepository.findFirstByTotalAnalysisIdAndBestWorst(TOTAL_ID, BestWorst.BEST1))
+                    .willReturn(Optional.of(mockSub));
+            given(s3Presigner.presignGetObject(any(GetObjectPresignRequest.class)))
+                    .willThrow(new RuntimeException("S3 error"));
+
+            // when & then
+            assertThatThrownBy(() -> videoService.getDownloadPresignedUrl(TOTAL_ID, USER_ID, null))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(ErrorCode.S3_PRESIGN_FAILED));
+        }
+    }
+
+    // ─── AI 다운로드 ─────────────────────────────────────────────────────────────
+
+    @Nested
+    @DisplayName("getDownloadPresignedUrl - AI 요청 성공")
+    class AiDownloadSuccess {
+
+        @Test
+        @DisplayName("TotalAnalyses 조회 후 total 버킷 Presigned URL이 반환된다")
+        void shouldReturnTotalBucketPresignedUrlForAi() throws Exception {
+            // given
+            TotalAnalyses mockTotal = buildTotalAnalyses();
+            given(totalAnalysisRepository.findById(TOTAL_ID)).willReturn(Optional.of(mockTotal));
+
+            PresignedGetObjectRequest presigned = mockGetPresignedRequest(TOTAL_BUCKET);
+            given(s3Presigner.presignGetObject(any(GetObjectPresignRequest.class))).willReturn(presigned);
+
+            // when
+            var response = videoService.getDownloadPresignedUrl(TOTAL_ID, null, "test-ai-key");
+
+            // then
+            assertThat(response.videoId()).isEqualTo(TOTAL_ID);
+            assertThat(response.presignedUrl()).contains("X-Amz-Signature");
+            assertThat(response.expiresAt()).isNotNull();
+        }
+
+        @Test
+        @DisplayName("S3Presigner에 total 버킷과 올바른 s3Key가 전달된다")
+        void shouldPassTotalBucketAndKeyToPresigner() throws Exception {
+            // given
+            TotalAnalyses mockTotal = buildTotalAnalyses();
+            given(totalAnalysisRepository.findById(TOTAL_ID)).willReturn(Optional.of(mockTotal));
+
+            PresignedGetObjectRequest presigned = mockGetPresignedRequest(TOTAL_BUCKET);
+            given(s3Presigner.presignGetObject(any(GetObjectPresignRequest.class))).willReturn(presigned);
+
+            // when
+            videoService.getDownloadPresignedUrl(TOTAL_ID, null, "test-ai-key");
+
+            // then
+            ArgumentCaptor<GetObjectPresignRequest> captor =
+                    ArgumentCaptor.forClass(GetObjectPresignRequest.class);
+            verify(s3Presigner).presignGetObject(captor.capture());
+
+            assertThat(captor.getValue().getObjectRequest().bucket()).isEqualTo(TOTAL_BUCKET);
+            assertThat(captor.getValue().getObjectRequest().key()).isEqualTo(TOTAL_ID + "/" + FILE_NAME);
+        }
+    }
+
+    @Nested
+    @DisplayName("getDownloadPresignedUrl - AI 요청 실패")
+    class AiDownloadFailure {
+
+        @Test
+        @DisplayName("TotalAnalyses가 없으면 TOTAL_ANALYSIS_NOT_FOUND 예외가 발생한다")
+        void shouldThrowTotalAnalysisNotFoundWhenTotalDoesNotExist() {
+            // given
+            given(totalAnalysisRepository.findById(TOTAL_ID)).willReturn(Optional.empty());
+
+            // when & then
+            assertThatThrownBy(() -> videoService.getDownloadPresignedUrl(TOTAL_ID, null, "test-ai-key"))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(ErrorCode.TOTAL_ANALYSIS_NOT_FOUND));
+        }
+
+        @Test
+        @DisplayName("S3Presigner가 예외를 던지면 S3_PRESIGN_FAILED 예외가 발생한다")
+        void shouldThrowS3PresignFailedWhenPresignerFails() {
+            // given
+            TotalAnalyses mockTotal = buildTotalAnalyses();
+            given(totalAnalysisRepository.findById(TOTAL_ID)).willReturn(Optional.of(mockTotal));
+            given(s3Presigner.presignGetObject(any(GetObjectPresignRequest.class)))
+                    .willThrow(new RuntimeException("S3 error"));
+
+            // when & then
+            assertThatThrownBy(() -> videoService.getDownloadPresignedUrl(TOTAL_ID, null, "test-ai-key"))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(ErrorCode.S3_PRESIGN_FAILED));
+        }
+    }
+
     // ─── 헬퍼 메서드 ─────────────────────────────────────────────────────────────
 
     private TotalAnalyses buildTotalAnalyses() {
@@ -409,12 +581,39 @@ class VideoServiceImplTest {
         return ta;
     }
 
+    private SubAnalyses buildSubAnalyses() {
+        TotalAnalyses mockTotal = buildTotalAnalyses();
+        SubAnalyses sa = SubAnalyses.builder()
+                .totalAnalysis(mockTotal)
+                .fileName(FILE_NAME)
+                .s3Bucket(SUB_BUCKET)
+                .s3Key(SUB_ID + "/" + FILE_NAME)
+                .contentType("video/mp4")
+                .bestWorst(BestWorst.BEST1)
+                .build();
+        ReflectionTestUtils.setField(sa, "id", SUB_ID);
+        return sa;
+    }
+
     private PresignedPutObjectRequest mockPresignedRequest(String bucket) {
         try {
             URL url = new URL("http://localhost:9000/" + bucket + "/mock-key?X-Amz-Signature=mocksig");
             PresignedPutObjectRequest mock = mock(PresignedPutObjectRequest.class);
             given(mock.url()).willReturn(url);
             given(mock.expiration()).willReturn(Instant.now().plusSeconds(300));
+            return mock;
+        } catch (MalformedURLException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    private PresignedGetObjectRequest mockGetPresignedRequest(String bucket) {
+        try {
+            URL url = new URL("http://localhost:9000/" + bucket + "/mock-key?X-Amz-Signature=mocksig");
+            PresignedGetObjectRequest mock = mock(PresignedGetObjectRequest.class);
+            given(mock.url()).willReturn(url);
+            given(mock.expiration()).willReturn(Instant.now().plusSeconds(3600));
+            given(mock.signedHeaders()).willReturn(Map.of());
             return mock;
         } catch (MalformedURLException e) {
             throw new RuntimeException(e);
