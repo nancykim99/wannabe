@@ -40,19 +40,24 @@ def detect_phase_markers(
     hit_wrist = R_WRIST if handed == "right" else L_WRIST
 
     def extract_series(joint_id: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        rows = [
-            (frame["frame"], frame["timestamp_ms"], frame["landmarks"][joint_id])
-            for frame in pose_frames
-            if frame["detected"] and len(frame["landmarks"]) > joint_id
-        ]
-        if len(rows) < 2:
+        frames = np.array([int(frame["frame"]) for frame in pose_frames], dtype=int)
+        timestamps = np.array([float(frame["timestamp_ms"]) for frame in pose_frames], dtype=float)
+
+        detected_joint_frames: list[int] = []
+        detected_joint_y_values: list[float] = []
+        for frame in pose_frames:
+            landmarks = frame["landmarks"]
+            if frame["detected"] and len(landmarks) > joint_id:
+                detected_joint_frames.append(int(frame["frame"]))
+                detected_joint_y_values.append(float(landmarks[joint_id]["y"]))
+
+        if len(detected_joint_frames) < 2:
             raise RuntimeError(
                 "Insufficient detected pose frames for phase detection: "
-                f"joint={joint_id} detected_frames={len(rows)} required>=2"
+                f"joint={joint_id} detected_frames={len(detected_joint_frames)} required>=2"
             )
-        frames = np.array([row[0] for row in rows])
-        timestamps = np.array([row[1] for row in rows], dtype=float)
-        y_values = np.array([row[2]["y"] for row in rows], dtype=float)
+
+        y_values = np.interp(frames, detected_joint_frames, detected_joint_y_values)
         return frames, timestamps, y_values
 
     frames, timestamps, toss_y = extract_series(toss_wrist)
