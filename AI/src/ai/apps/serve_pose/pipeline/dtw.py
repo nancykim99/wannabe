@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from bisect import bisect_left
 from typing import Any
 
 import numpy as np
@@ -101,12 +102,34 @@ def _fill_missing_features(
         )
 
     filled: list[np.ndarray] = []
+    first_valid_index = valid_indices[0]
+    last_valid_index = valid_indices[-1]
     for index, feature in enumerate(features):
         if feature is not None:
-            filled.append(feature)
+            filled.append(feature.copy())
             continue
-        nearest_index = min(valid_indices, key=lambda valid_index: abs(valid_index - index))
-        replacement = features[nearest_index]
-        assert replacement is not None
-        filled.append(replacement.copy())
+
+        if index < first_valid_index:
+            leading_value = features[first_valid_index]
+            assert leading_value is not None
+            filled.append(leading_value.copy())
+            continue
+
+        if index > last_valid_index:
+            trailing_value = features[last_valid_index]
+            assert trailing_value is not None
+            filled.append(trailing_value.copy())
+            continue
+
+        right_pointer = bisect_left(valid_indices, index)
+        left_index = valid_indices[right_pointer - 1]
+        right_index = valid_indices[right_pointer]
+        left_value = features[left_index]
+        right_value = features[right_index]
+        assert left_value is not None
+        assert right_value is not None
+
+        alpha = (index - left_index) / (right_index - left_index)
+        interpolated = left_value + alpha * (right_value - left_value)
+        filled.append(interpolated)
     return filled
