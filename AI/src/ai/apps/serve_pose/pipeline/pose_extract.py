@@ -312,6 +312,7 @@ def _extract_pose_frames(
                         "timestamp_ms": timestamp_ms,
                         "detected": bool(landmarks),
                         "landmarks": landmarks,
+                        "miss_streak": miss_streak,
                     }
                 )
                 target_frame += step
@@ -695,6 +696,11 @@ def _draw_pose_debug_overlay(
         [
             label,
             f"frame={frame_index}",
+            (
+                f"miss_streak={int(active_pose_frame['miss_streak'])}"
+                if active_pose_frame is not None and "miss_streak" in active_pose_frame
+                else "miss_streak=n/a"
+            ),
             (
                 f"sample_frame={int(active_pose_frame['frame'])} "
                 f"t={float(active_pose_frame['timestamp_ms']):.0f}ms "
