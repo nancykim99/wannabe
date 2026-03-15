@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+import sys
 from contextlib import contextmanager
 from enum import IntEnum
 from pathlib import Path
-import sys
 from types import ModuleType, SimpleNamespace
 
 import numpy as np
@@ -70,7 +70,7 @@ def _install_fake_tasks_backend(
             self.kwargs = kwargs
 
     class FakePoseLandmarkerContext:
-        def __enter__(self) -> "FakePoseLandmarkerContext":
+        def __enter__(self) -> FakePoseLandmarkerContext:
             calls["entered"] = True
             return self
 
@@ -425,9 +425,92 @@ def test_extract_pose_frames_routes_every_frame_to_common_fallback(
             "timestamp_ms": 0.0,
             "detected": False,
             "landmarks": [],
+            "miss_streak": 1,
         }
     ]
     assert calls["common"] == 1
+
+
+def test_extract_pose_frames_records_incrementing_miss_streaks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    frame = np.zeros((64, 64, 3), dtype=np.uint8)
+
+    class FakeCapture:
+        def __init__(self) -> None:
+            self._read_count = 0
+
+        def isOpened(self) -> bool:  # noqa: N802
+            return True
+
+        def get(self, prop: int) -> float:
+            fake_cv2 = sys.modules["cv2"]
+            if prop == fake_cv2.CAP_PROP_FPS:
+                return 30.0
+            if prop == fake_cv2.CAP_PROP_FRAME_COUNT:
+                return 2.0
+            if prop == fake_cv2.CAP_PROP_POS_MSEC:
+                return 0.0
+            return 0.0
+
+        def set(self, prop: int, value: float) -> bool:
+            return True
+
+        def read(self) -> tuple[bool, np.ndarray | None]:
+            if self._read_count < 2:
+                self._read_count += 1
+                return True, frame.copy()
+            return False, None
+
+        def release(self) -> None:
+            return None
+
+    fake_cv2 = ModuleType("cv2")
+    fake_cv2.CAP_PROP_FPS = 1
+    fake_cv2.CAP_PROP_FRAME_COUNT = 2
+    fake_cv2.CAP_PROP_POS_FRAMES = 3
+    fake_cv2.CAP_PROP_POS_MSEC = 4
+    fake_cv2.VideoCapture = lambda _path: FakeCapture()
+    monkeypatch.setitem(sys.modules, "cv2", fake_cv2)
+
+    @contextmanager
+    def fake_pose_detector() -> object:
+        yield lambda rgb: []
+
+    @contextmanager
+    def fake_person_detector() -> object:
+        yield lambda bgr: []
+
+    def fake_common(
+        frame: object,
+        *,
+        detect_person: object,
+        detect_pose: object,
+        last_box: tuple[int, int, int, int] | None,
+        last_selected_center: tuple[float, float] | None,
+        miss_streak: int,
+        upscale: int,
+    ) -> tuple[
+        list[dict[str, object]],
+        tuple[int, int, int, int] | None,
+        tuple[float, float] | None,
+        int,
+        pose_extract.FrameFallbackDebug,
+    ]:
+        return [], None, last_selected_center, miss_streak + 1, pose_extract.FrameFallbackDebug()
+
+    monkeypatch.setattr(pose_extract, "_open_pose_detector", fake_pose_detector)
+    monkeypatch.setattr(pose_extract, "_open_person_detector", fake_person_detector)
+    monkeypatch.setattr(pose_extract, "_extract_single_frame_with_fallback", fake_common)
+
+    result = pose_extract._extract_pose_frames(
+        Path("dense.mp4"),
+        sample_every_frame=True,
+        upscale=pose_extract.DEFAULT_DENSE_UPSCALE,
+    )
+
+    assert [int(frame_record["frame"]) for frame_record in result] == [0, 1]
+    assert [int(frame_record["miss_streak"]) for frame_record in result] == [1, 2]
 
 
 def test_extract_single_frame_with_fallback_uses_tracked_then_full_then_mediapipe() -> None:
@@ -623,9 +706,8 @@ def test_open_pose_detector_fails_without_tasks_model_and_legacy_fallback(
         lambda: SimpleNamespace(weights_dir=str(weights_dir)),
     )
 
-    with pytest.raises(RuntimeError) as exc_info:
-        with pose_extract._open_pose_detector():
-            pass
+    with pytest.raises(RuntimeError) as exc_info, pose_extract._open_pose_detector():
+        pass
 
     assert "Legacy fallback is disabled" in str(exc_info.value)
     assert str(weights_dir.resolve()) in str(exc_info.value)
@@ -645,9 +727,8 @@ def test_open_pose_detector_fails_without_legacy_fallback_when_tasks_init_breaks
         lambda *, search_dirs=None: Path("weights/pose_landmarker_full.task"),
     )
 
-    with pytest.raises(RuntimeError) as exc_info:
-        with pose_extract._open_pose_detector():
-            pass
+    with pytest.raises(RuntimeError) as exc_info, pose_extract._open_pose_detector():
+        pass
 
     assert "Legacy fallback is disabled" in str(exc_info.value)
     assert "pose_landmarker_full.task" in str(exc_info.value)
@@ -934,3 +1015,61 @@ def test_draw_pose_debug_overlay_draws_visible_skeleton() -> None:
 
     assert rendered.shape == frame.shape
     assert int(rendered.sum()) > 0
+
+
+def test_draw_pose_debug_overlay_includes_miss_streak_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    frame = np.zeros((120, 120, 3), dtype=np.uint8)
+    captured: dict[str, object] = {}
+
+    def fake_draw_debug_text(frame_image: object, lines: list[str]) -> None:
+        captured["lines"] = lines
+
+    monkeypatch.setattr(pose_extract, "_draw_debug_text", fake_draw_debug_text)
+
+    rendered = pose_extract._draw_pose_debug_overlay(
+        frame,
+        active_pose_frame={
+            "frame": 12,
+            "timestamp_ms": 400.0,
+            "detected": False,
+            "landmarks": [],
+            "miss_streak": 3,
+        },
+        label="user_slow_pose",
+        frame_index=12,
+    )
+
+    assert rendered.shape == frame.shape
+    lines = captured["lines"]
+    assert isinstance(lines, list)
+    assert "miss_streak=3" in lines
+
+
+def test_draw_pose_debug_overlay_uses_safe_miss_streak_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    frame = np.zeros((120, 120, 3), dtype=np.uint8)
+    captured: dict[str, object] = {}
+
+    def fake_draw_debug_text(frame_image: object, lines: list[str]) -> None:
+        captured["lines"] = lines
+
+    monkeypatch.setattr(pose_extract, "_draw_debug_text", fake_draw_debug_text)
+
+    pose_extract._draw_pose_debug_overlay(
+        frame,
+        active_pose_frame={
+            "frame": 5,
+            "timestamp_ms": 200.0,
+            "detected": True,
+            "landmarks": [],
+        },
+        label="user_slow_pose",
+        frame_index=5,
+    )
+
+    lines = captured["lines"]
+    assert isinstance(lines, list)
+    assert "miss_streak=n/a" in lines
