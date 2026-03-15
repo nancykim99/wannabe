@@ -906,11 +906,6 @@ def _weights_search_dirs() -> list[Path]:
     return candidate_dirs
 
 
-def _tasks_model_search_dirs() -> list[Path]:
-    """Tasks 모델 탐색에 사용할 디렉터리 후보를 반환한다."""
-    return _weights_search_dirs()
-
-
 def _format_search_dirs(search_dirs: list[Path]) -> str:
     """탐색 디렉터리 목록을 로그/예외용 문자열로 포맷팅한다."""
     return ", ".join(str(path.resolve()) for path in search_dirs)
@@ -921,7 +916,7 @@ def _resolve_tasks_model_path(
     search_dirs: list[Path] | None = None,
 ) -> Path:
     """MediaPipe Tasks 모델 경로를 결정하고 없으면 즉시 예외를 발생시킨다."""
-    candidate_dirs = search_dirs or _tasks_model_search_dirs()
+    candidate_dirs = search_dirs or _weights_search_dirs()
     for weights_dir in candidate_dirs:
         for model_name in TASKS_MODEL_CANDIDATES:
             model_path = weights_dir / model_name
@@ -1186,7 +1181,7 @@ def _open_person_detector() -> Iterator[PersonDetector]:
 @contextmanager
 def _open_pose_detector() -> Iterator[PoseDetector]:
     """MediaPipe Tasks 포즈 검출 백엔드를 연다."""
-    search_dirs = _tasks_model_search_dirs()
+    search_dirs = _weights_search_dirs()
     searched_dirs = _format_search_dirs(search_dirs)
     try:
         import mediapipe as mp
