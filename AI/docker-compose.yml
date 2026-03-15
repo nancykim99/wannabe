@@ -14,6 +14,8 @@ services:
       - ./weights:/app/weights
     env_file:
       - .env
+    environment:
+      - DATA_DIR=/app/data
     command: >
       uvicorn ai.apps.serve_pose.main:app
       --host 0.0.0.0 --port 8000 --reload
@@ -31,6 +33,8 @@ services:
       - ./weights:/app/weights
     env_file:
       - .env
+    environment:
+      - DATA_DIR=/app/data
     command: >
       uvicorn ai.apps.score_tracking.main:app
       --host 0.0.0.0 --port 8000 --reload

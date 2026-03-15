@@ -13,17 +13,19 @@ class Settings(BaseSettings):
     Values are loaded from environment variables (or an ``.env`` file).
     """
 
-    # ── General ──────────────────────────────────────────────────────────────
     app_env: str = "dev"
     log_level: str = "INFO"
 
-    # ── Paths ────────────────────────────────────────────────────────────────
     data_dir: str = "data"
     weights_dir: str = "weights"
+    serve_pose_reference_dir: str = "serve_pose/references"
+    serve_pose_analysis_dir: str = "serve_pose/analyses"
 
-    # ── Callback ─────────────────────────────────────────────────────────────
+    # TODO: 추후 변경 필요
+    download_timeout: int = 120  # seconds
     callback_timeout: int = 30  # seconds
     callback_max_retries: int = 3
+    ai_api_key: str | None = None
 
     model_config = {"env_file": ".env", "env_file_encoding": "utf-8"}
 

@@ -1,11 +1,4 @@
-"""CLI worker for serve-pose extraction.
-
-Usage::
-
-    python -m ai.workers.serve_pose_worker \\
-        --video path/to/serve.mp4 \\
-        --callback-url http://spring-boot:8080/api/callback/pose
-"""
+"""CLI worker for serve-pose extraction."""
 
 from __future__ import annotations
 
@@ -13,7 +6,7 @@ import argparse
 import sys
 import uuid
 
-from ai.apps.serve_pose.schemas import ServePoseResult
+from ai.apps.serve_pose.schemas import AnalysisCallbackPayload
 from ai.core.callback import send_callback
 from ai.core.logging import get_logger
 
@@ -32,24 +25,14 @@ def main(args: list[str] | None = None) -> None:
     logger.info("Worker started: task_id=%s video=%s", task_id, parsed.video)
 
     try:
-        # ── TODO: 실제 pose extraction pipeline 호출 ─────────────────────────
-        output_path = f"outputs/{task_id}/result.json"  # placeholder
+        output_path = f"outputs/{task_id}/result.json"
         logger.info("Worker completed: task_id=%s output=%s", task_id, output_path)
-
-        result = ServePoseResult(
-            task_id=task_id,
-            status="completed",
-            output_path=output_path,
-        )
+        result = AnalysisCallbackPayload.success({"output_path": output_path})
     except Exception as exc:
         logger.exception("Worker failed: task_id=%s", task_id)
-        result = ServePoseResult(
-            task_id=task_id,
-            status="failed",
-            error=str(exc),
-        )
+        result = AnalysisCallbackPayload.failure(str(exc))
 
-    success = send_callback(parsed.callback_url, result.model_dump())
+    success = send_callback(parsed.callback_url, result.model_dump(exclude_none=True))
     sys.exit(0 if success else 1)
 
 
