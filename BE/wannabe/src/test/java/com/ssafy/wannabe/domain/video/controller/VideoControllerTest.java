@@ -19,14 +19,18 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.Map;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.print;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -561,6 +565,135 @@ class VideoControllerTest {
                 .andExpect(jsonPath("$.code").value(400));
 
             verify(videoService, never()).notifyUploadComplete(any(), any());
+        }
+    }
+
+    // ─── USER 다운로드 ───────────────────────────────────────────────────────────
+
+    @Nested
+    @DisplayName("GET /videos/{videoId}/download - USER 요청")
+    class UserDownload {
+
+        @Test
+        @DisplayName("X-User-Id 헤더로 요청하면 sub 버킷 Presigned URL이 반환된다")
+        void shouldReturnSubBucketPresignedUrlWhenXUserIdHeaderPresent() throws Exception {
+            // given
+            VideoDownloadResponse serviceResponse = new VideoDownloadResponse(
+                    SUB_ID,
+                    "http://localhost:9000/sub/mock?X-Amz-Signature=abc",
+                    Map.of(),
+                    OffsetDateTime.now(ZoneOffset.UTC).plusSeconds(3600)
+            );
+            given(videoService.getDownloadPresignedUrl(any(UUID.class), any(UUID.class), isNull()))
+                    .willReturn(serviceResponse);
+
+            // when & then
+            mockMvc.perform(get(DOWNLOAD_URL)
+                            .header("X-User-Id", USER_ID.toString()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.video_id").value(SUB_ID.toString()))
+                    .andExpect(jsonPath("$.data.presigned_url").isNotEmpty());
+        }
+
+        @Test
+        @DisplayName("BEST1 SubAnalyses가 없으면 404를 반환한다")
+        void shouldReturn404WhenSubAnalysisNotFound() throws Exception {
+            // given
+            given(videoService.getDownloadPresignedUrl(any(UUID.class), any(UUID.class), isNull()))
+                    .willThrow(new BusinessException(ErrorCode.SUB_ANALYSIS_NOT_FOUND));
+
+            // when & then
+            mockMvc.perform(get(DOWNLOAD_URL)
+                            .header("X-User-Id", USER_ID.toString()))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.code").value(404));
+        }
+
+        @Test
+        @DisplayName("S3 Presign 실패 시 500을 반환한다")
+        void shouldReturn500WhenPresignFails() throws Exception {
+            // given
+            given(videoService.getDownloadPresignedUrl(any(UUID.class), any(UUID.class), isNull()))
+                    .willThrow(new BusinessException(ErrorCode.S3_PRESIGN_FAILED));
+
+            // when & then
+            mockMvc.perform(get(DOWNLOAD_URL)
+                            .header("X-User-Id", USER_ID.toString()))
+                    .andExpect(status().isInternalServerError())
+                    .andExpect(jsonPath("$.code").value(500));
+        }
+    }
+
+    // ─── AI 다운로드 ─────────────────────────────────────────────────────────────
+
+    @Nested
+    @DisplayName("GET /videos/{videoId}/download - AI 요청")
+    class AiDownload {
+
+        @Test
+        @DisplayName("X-AI-Key 헤더로 요청하면 total 버킷 Presigned URL이 반환된다")
+        void shouldReturnTotalBucketPresignedUrlWhenXAiKeyHeaderPresent() throws Exception {
+            // given
+            VideoDownloadResponse serviceResponse = new VideoDownloadResponse(
+                    TOTAL_ID,
+                    "http://localhost:9000/total/mock?X-Amz-Signature=abc",
+                    Map.of(),
+                    OffsetDateTime.now(ZoneOffset.UTC).plusSeconds(3600)
+            );
+            given(videoService.getDownloadPresignedUrl(any(UUID.class), isNull(), any(String.class)))
+                    .willReturn(serviceResponse);
+
+            // when & then
+            mockMvc.perform(get(DOWNLOAD_URL)
+                            .header("X-AI-Key", "test-ai-key"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.video_id").value(TOTAL_ID.toString()))
+                    .andExpect(jsonPath("$.data.presigned_url").isNotEmpty());
+        }
+
+        @Test
+        @DisplayName("TotalAnalyses가 없으면 404를 반환한다")
+        void shouldReturn404WhenTotalAnalysisNotFound() throws Exception {
+            // given
+            given(videoService.getDownloadPresignedUrl(any(UUID.class), isNull(), any(String.class)))
+                    .willThrow(new BusinessException(ErrorCode.TOTAL_ANALYSIS_NOT_FOUND));
+
+            // when & then
+            mockMvc.perform(get(DOWNLOAD_URL)
+                            .header("X-AI-Key", "test-ai-key"))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.code").value(404));
+        }
+    }
+
+    // ─── 다운로드 헤더 유효성 오류 ───────────────────────────────────────────────
+
+    @Nested
+    @DisplayName("GET /videos/{videoId}/download - 헤더 유효성 오류")
+    class InvalidDownloadHeader {
+
+        @Test
+        @DisplayName("두 헤더가 모두 없으면 400을 반환한다")
+        void shouldReturn400WhenBothHeadersMissing() throws Exception {
+            // when & then
+            mockMvc.perform(get(DOWNLOAD_URL))
+                    .andExpect(status().isBadRequest());
+
+            verify(videoService, never()).getDownloadPresignedUrl(any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("두 헤더가 모두 존재하면 400을 반환한다")
+        void shouldReturn400WhenBothHeadersPresent() throws Exception {
+            // when & then
+            mockMvc.perform(get(DOWNLOAD_URL)
+                            .header("X-User-Id", USER_ID.toString())
+                            .header("X-AI-Key", "test-ai-key"))
+                    .andExpect(status().isBadRequest());
+
+            verify(videoService, never()).getDownloadPresignedUrl(any(), any(), any());
         }
     }
 }

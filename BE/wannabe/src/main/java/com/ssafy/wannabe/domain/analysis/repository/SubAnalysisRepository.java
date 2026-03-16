@@ -1,6 +1,7 @@
 package com.ssafy.wannabe.domain.analysis.repository;
 
 import com.ssafy.wannabe.domain.analysis.entity.SubAnalyses;
+import com.ssafy.wannabe.domain.analysis.entity.enums.BestWorst;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -12,6 +13,8 @@ import java.util.UUID;
 public interface SubAnalysisRepository extends JpaRepository<SubAnalyses, UUID> {
 
 	List<SubAnalyses> findAllByTotalAnalysisId(UUID totalAnalysisId);
+
+	Optional<SubAnalyses> findFirstByTotalAnalysisIdAndBestWorst(UUID totalAnalysisId, BestWorst bestWorst);
 
 	/**
 	 * id 로 SubAnalyses 를 조회할 때 TotalAnalyses → User 까지 한 번에 FETCH JOIN.

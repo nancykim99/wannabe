@@ -6,6 +6,7 @@ import com.ssafy.wannabe.common.exception.ErrorCode;
 import com.ssafy.wannabe.common.service.S3PresignService;
 import com.ssafy.wannabe.domain.analysis.entity.SubAnalyses;
 import com.ssafy.wannabe.domain.analysis.entity.TotalAnalyses;
+import com.ssafy.wannabe.domain.analysis.entity.enums.BestWorst;
 import com.ssafy.wannabe.domain.analysis.repository.SubAnalysisRepository;
 import com.ssafy.wannabe.domain.analysis.repository.TotalAnalysisRepository;
 import com.ssafy.wannabe.domain.analysis.service.AnalysisService;
@@ -175,32 +176,56 @@ public class VideoServiceImpl implements VideoService {
     }
 
     @Override
-    public VideoDownloadResponse getDownloadPresignedUrl(UUID videoId) {
-        Video video = videoRepository.findById(videoId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.VIDEO_NOT_FOUND));
+    public VideoDownloadResponse getDownloadPresignedUrl(UUID videoId, UUID userId, String aiKey) {
+        if (userId != null) {
+            return generateUserDownloadPresignedUrl(videoId);
+        }
+        return generateAiDownloadPresignedUrl(videoId);
+    }
 
+    private VideoDownloadResponse generateUserDownloadPresignedUrl(UUID videoId) {
+        SubAnalyses subAnalyses = subAnalysisRepository
+                .findFirstByTotalAnalysisIdAndBestWorst(videoId, BestWorst.BEST1)
+                .orElseThrow(() -> new BusinessException(ErrorCode.SUB_ANALYSIS_NOT_FOUND));
+
+        PresignedGetObjectRequest presigned = generateGetPresignedUrl(subBucket, subAnalyses.getS3Key());
+
+        return buildDownloadResponse(subAnalyses.getId(), presigned);
+    }
+
+    private VideoDownloadResponse generateAiDownloadPresignedUrl(UUID videoId) {
+        TotalAnalyses totalAnalyses = totalAnalysisRepository.findById(videoId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.TOTAL_ANALYSIS_NOT_FOUND));
+
+        PresignedGetObjectRequest presigned = generateGetPresignedUrl(totalBucket, totalAnalyses.getS3Key());
+
+        return buildDownloadResponse(totalAnalyses.getId(), presigned);
+    }
+
+    private PresignedGetObjectRequest generateGetPresignedUrl(String bucket, String s3Key) {
         GetObjectRequest getObjectRequest = GetObjectRequest.builder()
-                .bucket(video.getS3Bucket())
-                .key(video.getS3Key())
+                .bucket(bucket)
+                .key(s3Key)
                 .build();
 
         GetObjectPresignRequest presignRequest = GetObjectPresignRequest.builder()
-                .signatureDuration(Duration.ofHours(1))
+                .signatureDuration(Duration.ofSeconds(3600))
                 .getObjectRequest(getObjectRequest)
                 .build();
 
-        PresignedGetObjectRequest presigned;
         try {
-            presigned = s3Presigner.presignGetObject(presignRequest);
+            return s3Presigner.presignGetObject(presignRequest);
         } catch (Exception e) {
             throw new BusinessException(ErrorCode.S3_PRESIGN_FAILED);
         }
+    }
 
+    private VideoDownloadResponse buildDownloadResponse(UUID id, PresignedGetObjectRequest presigned) {
         Map<String, String> requiredHeaders = presigned.signedHeaders().entrySet().stream()
                 .collect(Collectors.toMap(Map.Entry::getKey, e -> String.join(", ", e.getValue())));
 
         return new VideoDownloadResponse(
-                video.getId(),
+                id,
                 presigned.url().toString(),
                 requiredHeaders,
                 presigned.expiration().atOffset(ZoneOffset.UTC)
