@@ -6,7 +6,7 @@ import VideoAreaSection from '@/components/analysis/VideoAreaSection';
 import AvatarOverlay from '@/components/analysis/AvatarOverlay';
 import OverlayHeader from '@/components/common/header/OverlayHeader';
 import { fetchSubAnalysisDetail } from '@/services/api/analysis';
-import type { AnalysisPhaseDto } from '@/types/analysis';
+import type { AnalysisPhaseDto, AnalysisTimelineDto } from '@/types/analysis';
 
 // 현재 백엔드 테스트에 사용하는 고정 식별자
 const STATIC_USER_ID = 'eb3246ac-9747-4216-b5cb-103231611cca';
@@ -17,6 +17,7 @@ export default function AnalysisDetailPage() {
   const { id } = useLocalSearchParams<{ id: string }>();
 
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
+  const [timeline, setTimeline] = useState<AnalysisTimelineDto | null>(null);
   const [phases, setPhases] = useState<AnalysisPhaseDto[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -55,7 +56,12 @@ export default function AnalysisDetailPage() {
         }
 
         setVideoUrl(subAnalysisResult.presignedUrl);
-        setPhases(subAnalysisResult.phases);
+        // - resultJson 전체는 API 레이어에 두고
+        // - 화면은 timeline/phases만 분리해서 사용
+        setTimeline(subAnalysisResult.timeline);
+        setPhases(subAnalysisResult.timeline?.phases ?? []);
+
+        console.log('AnalysisDetailPage timeline:', subAnalysisResult.timeline);
 
         if (subAnalysisResult.errorMessage) {
           setErrorMessage(subAnalysisResult.errorMessage);
@@ -106,7 +112,8 @@ export default function AnalysisDetailPage() {
         videoUrl={videoUrl}
         isLoading={isLoading}
         errorMessage={errorMessage}
-        phases={phases}
+        timeline={timeline}
+        phases={timeline?.phases ?? phases}
       />
 
       <AvatarOverlay isPlaying={isPlaying} currentTime={currentTime} />

@@ -5,9 +5,12 @@ import { useVideoPlayer, VideoView } from 'expo-video';
 
 import ServePhaseTimeline from '@/components/ServePhaseTimeline/ServePhaseTimeline';
 import { PhaseKey } from '@/constants/ServePhase';
-import type { AnalysisPhaseDto } from '@/types/analysis';
+import type { AnalysisPhaseDto, AnalysisTimelineDto } from '@/types/analysis';
 import {
   getCurrentServePhaseFromPhases,
+  getTimelineDurationMs,
+  mapTimelineTimeToVideoTimeSec,
+  mapVideoTimeToTimelineTimeSec,
   getServeTimelineProgressFromPhases,
   getSeekTimeByPhase,
 } from '@/utils/serveTimeline';
@@ -20,6 +23,7 @@ type Props = {
   videoUrl: string | null;
   isLoading?: boolean;
   errorMessage?: string | null;
+  timeline?: AnalysisTimelineDto | null;
   phases: AnalysisPhaseDto[];
   onTimeUpdate?: (time: number) => void;
 };
@@ -30,6 +34,7 @@ export default function VideoAreaSection({
   videoUrl,
   isLoading = false,
   errorMessage = null,
+  timeline = null,
   phases,
   onTimeUpdate,
 }: Props) {
@@ -75,6 +80,23 @@ export default function VideoAreaSection({
     onTimeUpdate?.(nextCurrentTime);
   });
 
+  // - timeline.total_duration_ms 우선 사용
+  // - 없으면 phase 구간으로 duration 계산
+  const timelineDurationMs = useMemo(() => {
+    if (timeline?.total_duration_ms && timeline.total_duration_ms > 0) {
+      return timeline.total_duration_ms;
+    }
+
+    return getTimelineDurationMs(phases);
+  }, [timeline, phases]);
+
+  // - 실제 영상 재생 시간을 timeline 시간으로 정규화
+  const syncedTimelineTime = useMemo(() => {
+    const videoDurationSec = typeof player?.duration === 'number' ? player.duration : null;
+
+    return mapVideoTimeToTimelineTimeSec(currentTime, videoDurationSec, timelineDurationMs);
+  }, [currentTime, player?.duration, timelineDurationMs]);
+
   const handlePress = () => {
     if (!player || !videoUrl) {
       return;
@@ -95,22 +117,31 @@ export default function VideoAreaSection({
   };
 
   const currentPhase = useMemo(() => {
-    return getCurrentServePhaseFromPhases(currentTime, phases);
-  }, [currentTime, phases]);
+    return getCurrentServePhaseFromPhases(syncedTimelineTime, phases);
+  }, [syncedTimelineTime, phases]);
 
   const progress = useMemo(() => {
-    return getServeTimelineProgressFromPhases(currentTime, phases);
-  }, [currentTime, phases]);
+    // - progress bar도 synced timeline 시간 기준으로 계산
+    return getServeTimelineProgressFromPhases(syncedTimelineTime, phases);
+  }, [syncedTimelineTime, phases]);
 
   const handlePressPhase = (phase: PhaseKey) => {
     if (!player) {
       return;
     }
 
-    const targetTime = getSeekTimeByPhase(phase, phases);
-    player.currentTime = targetTime;
-    setCurrentTime(targetTime);
-    onTimeUpdate?.(targetTime);
+    const targetTimelineTime = getSeekTimeByPhase(phase, phases);
+    const videoDurationSec = typeof player.duration === 'number' ? player.duration : null;
+    // - timeline 구간 시작점을 실제 영상 seek 시간으로 역변환
+    const targetVideoTime = mapTimelineTimeToVideoTimeSec(
+      targetTimelineTime,
+      videoDurationSec,
+      timelineDurationMs,
+    );
+
+    player.currentTime = targetVideoTime;
+    setCurrentTime(targetVideoTime);
+    onTimeUpdate?.(targetVideoTime);
   };
 
   if (isLoading) {
@@ -163,6 +194,7 @@ export default function VideoAreaSection({
           <ServePhaseTimeline
             progress={progress}
             currentPhase={currentPhase}
+            phases={phases}
             onPressPhase={handlePressPhase}
           />
         </View>
