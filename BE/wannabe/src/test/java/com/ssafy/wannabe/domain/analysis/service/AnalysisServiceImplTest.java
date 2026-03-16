@@ -8,6 +8,8 @@ import com.ssafy.wannabe.common.service.S3PresignService;
 import com.ssafy.wannabe.domain.analysis.dto.request.SubAnalysisCompleteRequest;
 import com.ssafy.wannabe.domain.analysis.dto.request.TotalAnalysisCompleteRequest;
 import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisDetailResponse;
+import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisUploadInfo;
+import com.ssafy.wannabe.domain.analysis.dto.response.TotalAnalysisUploadInfo;
 import com.ssafy.wannabe.domain.analysis.entity.SubAnalyses;
 import com.ssafy.wannabe.domain.analysis.entity.TotalAnalyses;
 import com.ssafy.wannabe.domain.analysis.entity.enums.AnalysisCallbackStatus;
@@ -16,6 +18,8 @@ import com.ssafy.wannabe.domain.analysis.entity.enums.BestWorst;
 import com.ssafy.wannabe.domain.analysis.repository.SubAnalysisRepository;
 import com.ssafy.wannabe.domain.analysis.repository.TotalAnalysisRepository;
 import com.ssafy.wannabe.domain.user.entity.User;
+import com.ssafy.wannabe.domain.wannabe.entity.Wannabe;
+import com.ssafy.wannabe.domain.wannabe.entity.enums.Handedness;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -52,16 +56,17 @@ class AnalysisServiceImplTest {
 	@Mock
 	private S3PresignService s3PresignService;
 
-	// users.id
 	private static final UUID USER_ID           = UUID.fromString("aaaaaaaa-0000-0000-0000-000000000001");
-	// total_analyses.id
+	private static final UUID WANNABE_ID        = UUID.fromString("bbbbbbbb-0000-0000-0000-000000000001");
 	private static final UUID TOTAL_ANALYSIS_ID = UUID.fromString("cccccccc-0000-0000-0000-000000000001");
-	// sub_analyses.id
 	private static final UUID SUB_ANALYSIS_ID   = UUID.fromString("dddddddd-0000-0000-0000-000000000001");
+	private static final String TOTAL_S3_KEY    = TOTAL_ANALYSIS_ID + "/serve.mp4";
+	private static final String SUB_S3_KEY      = SUB_ANALYSIS_ID + "/clip_best1.mp4";
 
 	private static final ObjectMapper objectMapper = new ObjectMapper();
 
 	private User mockUser;
+	private Wannabe mockWannabe;
 	private TotalAnalyses mockTotalAnalysis;
 	private SubAnalyses mockSubAnalysis;
 
@@ -70,15 +75,26 @@ class AnalysisServiceImplTest {
 		mockUser = mock(User.class);
 		given(mockUser.getId()).willReturn(USER_ID);
 
+		mockWannabe = mock(Wannabe.class);
+		given(mockWannabe.getId()).willReturn(WANNABE_ID);
+		given(mockWannabe.getName()).willReturn("Carlos Alcaraz");
+		given(mockWannabe.getHandedness()).willReturn(Handedness.RIGHT);
+
 		mockTotalAnalysis = mock(TotalAnalyses.class);
 		given(mockTotalAnalysis.getId()).willReturn(TOTAL_ANALYSIS_ID);
 		given(mockTotalAnalysis.getUser()).willReturn(mockUser);
+		given(mockTotalAnalysis.getWannabe()).willReturn(mockWannabe);
+		given(mockTotalAnalysis.getS3Bucket()).willReturn("total");
+		given(mockTotalAnalysis.getS3Key()).willReturn(TOTAL_S3_KEY);
+		given(mockTotalAnalysis.getPlayerInfo()).willReturn(
+			objectMapper.readTree("{\"serve_start_time\": 1.23, \"player_index\": 0}")
+		);
 
 		mockSubAnalysis = mock(SubAnalyses.class);
 		given(mockSubAnalysis.getId()).willReturn(SUB_ANALYSIS_ID);
 		given(mockSubAnalysis.getTotalAnalysis()).willReturn(mockTotalAnalysis);
 		given(mockSubAnalysis.getS3Bucket()).willReturn("sub");
-		given(mockSubAnalysis.getS3Key()).willReturn("sub/cccc.../dddd.../clip.mp4");
+		given(mockSubAnalysis.getS3Key()).willReturn(SUB_S3_KEY);
 		given(mockSubAnalysis.getBestWorst()).willReturn(BestWorst.BEST1);
 		given(mockSubAnalysis.getResultJson()).willReturn(
 			objectMapper.readTree("{\"phase_scores\":{\"trophy\":82}}")
@@ -104,7 +120,7 @@ class AnalysisServiceImplTest {
 				given(mockSubAnalysis.getStatus()).willReturn(AnalysisStatus.SUCCEEDED);
 				given(subAnalysisRepository.findByIdWithUser(SUB_ANALYSIS_ID))
 					.willReturn(Optional.of(mockSubAnalysis));
-				given(s3PresignService.generateGetPresignedUrl("sub", "sub/cccc.../dddd.../clip.mp4"))
+				given(s3PresignService.generateGetPresignedUrl("sub", SUB_S3_KEY))
 					.willReturn("http://minio/sub/clip.mp4?X-Amz-Signature=test");
 
 				SubAnalysisDetailResponse response = analysisService.getSubAnalysisDetail(USER_ID, SUB_ANALYSIS_ID);
@@ -204,10 +220,7 @@ class AnalysisServiceImplTest {
 			@Test
 			@DisplayName("SUCCEEDED 요청 → succeed() 호출, MinIO 원본 영상 삭제 시도")
 			void completeTotalAnalysis_succeeded() {
-				// given
 				given(mockTotalAnalysis.getStatus()).willReturn(AnalysisStatus.PROCESSING);
-				given(mockTotalAnalysis.getS3Bucket()).willReturn("total");                          // ← 추가
-				given(mockTotalAnalysis.getS3Key()).willReturn(TOTAL_ANALYSIS_ID + "/my_swing.mp4"); // ← 추가
 				given(totalAnalysisRepository.findById(TOTAL_ANALYSIS_ID))
 					.willReturn(Optional.of(mockTotalAnalysis));
 
@@ -215,19 +228,16 @@ class AnalysisServiceImplTest {
 					AnalysisCallbackStatus.SUCCEEDED, 100, null
 				);
 
-				// when
 				analysisService.completeTotalAnalysis(TOTAL_ANALYSIS_ID, request);
 
-				// then
 				verify(mockTotalAnalysis).succeed();
 				verify(mockTotalAnalysis, never()).fail(any());
-				verify(s3PresignService).deleteObjectSilently("total", TOTAL_ANALYSIS_ID + "/my_swing.mp4");
+				verify(s3PresignService).deleteObjectSilently("total", TOTAL_S3_KEY);
 			}
 
 			@Test
 			@DisplayName("FAILED 요청 → fail(errorMessage) 호출, MinIO 삭제 미수행")
 			void completeTotalAnalysis_failed() {
-				// given
 				given(mockTotalAnalysis.getStatus()).willReturn(AnalysisStatus.PROCESSING);
 				given(totalAnalysisRepository.findById(TOTAL_ANALYSIS_ID))
 					.willReturn(Optional.of(mockTotalAnalysis));
@@ -236,10 +246,8 @@ class AnalysisServiceImplTest {
 					AnalysisCallbackStatus.FAILED, null, "AI 서버 내부 오류"
 				);
 
-				// when
 				analysisService.completeTotalAnalysis(TOTAL_ANALYSIS_ID, request);
 
-				// then
 				verify(mockTotalAnalysis).fail("AI 서버 내부 오류");
 				verify(mockTotalAnalysis, never()).succeed();
 				verify(s3PresignService, never()).deleteObjectSilently(any(), any());
@@ -248,18 +256,15 @@ class AnalysisServiceImplTest {
 			@Test
 			@DisplayName("MinIO 삭제 실패해도 정상 완료 처리 — deleteObjectSilently 는 예외를 던지지 않음")
 			void completeTotalAnalysis_minioDeleteFails_doesNotThrow() {
-				// given
 				given(mockTotalAnalysis.getStatus()).willReturn(AnalysisStatus.PROCESSING);
 				given(totalAnalysisRepository.findById(TOTAL_ANALYSIS_ID))
 					.willReturn(Optional.of(mockTotalAnalysis));
-				doNothing().when(s3PresignService)
-					.deleteObjectSilently(any(), any()); // 실패해도 void, 예외 없음
+				doNothing().when(s3PresignService).deleteObjectSilently(any(), any());
 
 				TotalAnalysisCompleteRequest request = new TotalAnalysisCompleteRequest(
 					AnalysisCallbackStatus.SUCCEEDED, 100, null
 				);
 
-				// when & then — 예외 없이 정상 완료
 				analysisService.completeTotalAnalysis(TOTAL_ANALYSIS_ID, request);
 
 				verify(mockTotalAnalysis).succeed();
@@ -273,7 +278,6 @@ class AnalysisServiceImplTest {
 			@Test
 			@DisplayName("존재하지 않는 totalAnalysisId → TOTAL_ANALYSIS_NOT_FOUND")
 			void completeTotalAnalysis_notFound() {
-				// given
 				given(totalAnalysisRepository.findById(TOTAL_ANALYSIS_ID))
 					.willReturn(Optional.empty());
 
@@ -281,7 +285,6 @@ class AnalysisServiceImplTest {
 					AnalysisCallbackStatus.SUCCEEDED, 100, null
 				);
 
-				// when & then
 				assertThatThrownBy(() -> analysisService.completeTotalAnalysis(TOTAL_ANALYSIS_ID, request))
 					.isInstanceOf(BusinessException.class)
 					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
@@ -294,7 +297,6 @@ class AnalysisServiceImplTest {
 			@Test
 			@DisplayName("이미 SUCCEEDED 상태 → ANALYSIS_ALREADY_COMPLETED")
 			void completeTotalAnalysis_alreadySucceeded() {
-				// given
 				given(mockTotalAnalysis.getStatus()).willReturn(AnalysisStatus.SUCCEEDED);
 				given(totalAnalysisRepository.findById(TOTAL_ANALYSIS_ID))
 					.willReturn(Optional.of(mockTotalAnalysis));
@@ -303,7 +305,6 @@ class AnalysisServiceImplTest {
 					AnalysisCallbackStatus.SUCCEEDED, 100, null
 				);
 
-				// when & then
 				assertThatThrownBy(() -> analysisService.completeTotalAnalysis(TOTAL_ANALYSIS_ID, request))
 					.isInstanceOf(BusinessException.class)
 					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
@@ -316,7 +317,6 @@ class AnalysisServiceImplTest {
 			@Test
 			@DisplayName("이미 FAILED 상태 → ANALYSIS_ALREADY_COMPLETED")
 			void completeTotalAnalysis_alreadyFailed() {
-				// given
 				given(mockTotalAnalysis.getStatus()).willReturn(AnalysisStatus.FAILED);
 				given(totalAnalysisRepository.findById(TOTAL_ANALYSIS_ID))
 					.willReturn(Optional.of(mockTotalAnalysis));
@@ -325,7 +325,6 @@ class AnalysisServiceImplTest {
 					AnalysisCallbackStatus.FAILED, null, "재시도"
 				);
 
-				// when & then
 				assertThatThrownBy(() -> analysisService.completeTotalAnalysis(TOTAL_ANALYSIS_ID, request))
 					.isInstanceOf(BusinessException.class)
 					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
@@ -351,7 +350,6 @@ class AnalysisServiceImplTest {
 			@Test
 			@DisplayName("SUCCEEDED 요청 → succeed(resultJson) 호출")
 			void completeSubAnalysis_succeeded() throws Exception {
-				// given
 				JsonNode resultJson = objectMapper.readTree("{\"phase_scores\":{\"trophy\":82}}");
 				SubAnalysisCompleteRequest request = new SubAnalysisCompleteRequest(
 					AnalysisCallbackStatus.SUCCEEDED, resultJson, null
@@ -360,10 +358,8 @@ class AnalysisServiceImplTest {
 				given(subAnalysisRepository.findById(SUB_ANALYSIS_ID))
 					.willReturn(Optional.of(mockSubAnalysis));
 
-				// when
 				analysisService.completeSubAnalysis(SUB_ANALYSIS_ID, request);
 
-				// then
 				verify(mockSubAnalysis).succeed(resultJson);
 				verify(mockSubAnalysis, never()).fail(any());
 			}
@@ -371,7 +367,6 @@ class AnalysisServiceImplTest {
 			@Test
 			@DisplayName("FAILED 요청 → fail(errorMessage) 호출")
 			void completeSubAnalysis_failed() {
-				// given
 				SubAnalysisCompleteRequest request = new SubAnalysisCompleteRequest(
 					AnalysisCallbackStatus.FAILED, null, "AI 처리 중 오류"
 				);
@@ -379,10 +374,8 @@ class AnalysisServiceImplTest {
 				given(subAnalysisRepository.findById(SUB_ANALYSIS_ID))
 					.willReturn(Optional.of(mockSubAnalysis));
 
-				// when
 				analysisService.completeSubAnalysis(SUB_ANALYSIS_ID, request);
 
-				// then
 				verify(mockSubAnalysis).fail("AI 처리 중 오류");
 				verify(mockSubAnalysis, never()).succeed(any());
 			}
@@ -395,14 +388,12 @@ class AnalysisServiceImplTest {
 			@Test
 			@DisplayName("존재하지 않는 subAnalysisId → SUB_ANALYSIS_NOT_FOUND")
 			void completeSubAnalysis_notFound() {
-				// given
 				given(subAnalysisRepository.findById(SUB_ANALYSIS_ID))
 					.willReturn(Optional.empty());
 				SubAnalysisCompleteRequest request = new SubAnalysisCompleteRequest(
 					AnalysisCallbackStatus.SUCCEEDED, null, null
 				);
 
-				// when & then
 				assertThatThrownBy(() -> analysisService.completeSubAnalysis(SUB_ANALYSIS_ID, request))
 					.isInstanceOf(BusinessException.class)
 					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
@@ -412,7 +403,6 @@ class AnalysisServiceImplTest {
 			@Test
 			@DisplayName("이미 SUCCEEDED 상태 → SUB_ANALYSIS_ALREADY_COMPLETED")
 			void completeSubAnalysis_alreadySucceeded() throws Exception {
-				// given
 				JsonNode resultJson = objectMapper.readTree("{\"phase_scores\":{\"trophy\":82}}");
 				given(mockSubAnalysis.getStatus()).willReturn(AnalysisStatus.SUCCEEDED);
 				given(subAnalysisRepository.findById(SUB_ANALYSIS_ID))
@@ -421,7 +411,6 @@ class AnalysisServiceImplTest {
 					AnalysisCallbackStatus.SUCCEEDED, resultJson, null
 				);
 
-				// when & then
 				assertThatThrownBy(() -> analysisService.completeSubAnalysis(SUB_ANALYSIS_ID, request))
 					.isInstanceOf(BusinessException.class)
 					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
@@ -432,7 +421,6 @@ class AnalysisServiceImplTest {
 			@Test
 			@DisplayName("이미 FAILED 상태 → SUB_ANALYSIS_ALREADY_COMPLETED")
 			void completeSubAnalysis_alreadyFailed() {
-				// given
 				given(mockSubAnalysis.getStatus()).willReturn(AnalysisStatus.FAILED);
 				given(subAnalysisRepository.findById(SUB_ANALYSIS_ID))
 					.willReturn(Optional.of(mockSubAnalysis));
@@ -440,7 +428,6 @@ class AnalysisServiceImplTest {
 					AnalysisCallbackStatus.FAILED, null, "재시도"
 				);
 
-				// when & then
 				assertThatThrownBy(() -> analysisService.completeSubAnalysis(SUB_ANALYSIS_ID, request))
 					.isInstanceOf(BusinessException.class)
 					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
@@ -451,7 +438,6 @@ class AnalysisServiceImplTest {
 			@Test
 			@DisplayName("PROCESSING 아닌 상태 (QUEUED) → SUB_ANALYSIS_INVALID_STATE")
 			void completeSubAnalysis_invalidState() throws Exception {
-				// given
 				JsonNode resultJson = objectMapper.readTree("{\"phase_scores\":{\"trophy\":82}}");
 				given(mockSubAnalysis.getStatus()).willReturn(AnalysisStatus.QUEUED);
 				given(subAnalysisRepository.findById(SUB_ANALYSIS_ID))
@@ -460,7 +446,6 @@ class AnalysisServiceImplTest {
 					AnalysisCallbackStatus.SUCCEEDED, resultJson, null
 				);
 
-				// when & then
 				assertThatThrownBy(() -> analysisService.completeSubAnalysis(SUB_ANALYSIS_ID, request))
 					.isInstanceOf(BusinessException.class)
 					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
@@ -471,7 +456,6 @@ class AnalysisServiceImplTest {
 			@Test
 			@DisplayName("SUCCEEDED 요청인데 result_json 없음 → SUB_ANALYSIS_RESULT_REQUIRED")
 			void completeSubAnalysis_resultJsonRequired() {
-				// given
 				given(mockSubAnalysis.getStatus()).willReturn(AnalysisStatus.PROCESSING);
 				given(subAnalysisRepository.findById(SUB_ANALYSIS_ID))
 					.willReturn(Optional.of(mockSubAnalysis));
@@ -479,12 +463,371 @@ class AnalysisServiceImplTest {
 					AnalysisCallbackStatus.SUCCEEDED, null, null
 				);
 
-				// when & then
 				assertThatThrownBy(() -> analysisService.completeSubAnalysis(SUB_ANALYSIS_ID, request))
 					.isInstanceOf(BusinessException.class)
 					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
 						.isEqualTo(ErrorCode.SUB_ANALYSIS_RESULT_REQUIRED));
 				verify(mockSubAnalysis, never()).succeed(any());
+			}
+		}
+	}
+
+	// ════════════════════════════════════════════════════════════════════════
+	// 4. s3Key 기반 전체 분석 조회 (getTotalAnalysisByS3Key)
+	// ════════════════════════════════════════════════════════════════════════
+
+	@Nested
+	@DisplayName("s3Key 기반 전체 분석 조회")
+	class GetTotalAnalysisByS3Key {
+
+		@Nested
+		@DisplayName("정상 케이스")
+		class Success {
+
+			@Test
+			@DisplayName("QUEUED 상태 → wannabe 정보 포함 TotalAnalysisUploadInfo 반환")
+			void getTotalAnalysisByS3Key_queued() {
+				given(mockTotalAnalysis.getStatus()).willReturn(AnalysisStatus.QUEUED);
+				given(totalAnalysisRepository.findByS3KeyWithWannabe(TOTAL_S3_KEY))
+					.willReturn(Optional.of(mockTotalAnalysis));
+
+				TotalAnalysisUploadInfo info = analysisService.getTotalAnalysisByS3Key(TOTAL_S3_KEY);
+
+				assertThat(info.id()).isEqualTo(TOTAL_ANALYSIS_ID);
+				assertThat(info.s3Bucket()).isEqualTo("total");
+				assertThat(info.s3Key()).isEqualTo(TOTAL_S3_KEY);
+				assertThat(info.wannabeId()).isEqualTo(WANNABE_ID);
+				assertThat(info.wannabeName()).isEqualTo("Carlos Alcaraz");
+				assertThat(info.wannabeHandedness()).isEqualTo("RIGHT");
+			}
+
+			@Test
+			@DisplayName("UPLOADED 상태 → 정상 반환 (재시도 허용)")
+			void getTotalAnalysisByS3Key_uploaded() {
+				given(mockTotalAnalysis.getStatus()).willReturn(AnalysisStatus.UPLOADED);
+				given(totalAnalysisRepository.findByS3KeyWithWannabe(TOTAL_S3_KEY))
+					.willReturn(Optional.of(mockTotalAnalysis));
+
+				TotalAnalysisUploadInfo info = analysisService.getTotalAnalysisByS3Key(TOTAL_S3_KEY);
+
+				assertThat(info.id()).isEqualTo(TOTAL_ANALYSIS_ID);
+			}
+		}
+
+		@Nested
+		@DisplayName("예외 케이스")
+		class Failure {
+
+			@Test
+			@DisplayName("존재하지 않는 s3Key → TOTAL_ANALYSIS_NOT_FOUND")
+			void getTotalAnalysisByS3Key_notFound() {
+				given(totalAnalysisRepository.findByS3KeyWithWannabe(TOTAL_S3_KEY))
+					.willReturn(Optional.empty());
+
+				assertThatThrownBy(() -> analysisService.getTotalAnalysisByS3Key(TOTAL_S3_KEY))
+					.isInstanceOf(BusinessException.class)
+					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+						.isEqualTo(ErrorCode.TOTAL_ANALYSIS_NOT_FOUND));
+			}
+
+			@Test
+			@DisplayName("PROCESSING 상태 → UPLOAD_ALREADY_PROCESSING (중복 요청 거부)")
+			void getTotalAnalysisByS3Key_processing() {
+				given(mockTotalAnalysis.getStatus()).willReturn(AnalysisStatus.PROCESSING);
+				given(totalAnalysisRepository.findByS3KeyWithWannabe(TOTAL_S3_KEY))
+					.willReturn(Optional.of(mockTotalAnalysis));
+
+				assertThatThrownBy(() -> analysisService.getTotalAnalysisByS3Key(TOTAL_S3_KEY))
+					.isInstanceOf(BusinessException.class)
+					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+						.isEqualTo(ErrorCode.UPLOAD_ALREADY_PROCESSING));
+			}
+
+			@Test
+			@DisplayName("SUCCEEDED 상태 → UPLOAD_ALREADY_PROCESSING")
+			void getTotalAnalysisByS3Key_succeeded() {
+				given(mockTotalAnalysis.getStatus()).willReturn(AnalysisStatus.SUCCEEDED);
+				given(totalAnalysisRepository.findByS3KeyWithWannabe(TOTAL_S3_KEY))
+					.willReturn(Optional.of(mockTotalAnalysis));
+
+				assertThatThrownBy(() -> analysisService.getTotalAnalysisByS3Key(TOTAL_S3_KEY))
+					.isInstanceOf(BusinessException.class)
+					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+						.isEqualTo(ErrorCode.UPLOAD_ALREADY_PROCESSING));
+			}
+
+			@Test
+			@DisplayName("FAILED 상태 → UPLOAD_ALREADY_PROCESSING")
+			void getTotalAnalysisByS3Key_failed() {
+				given(mockTotalAnalysis.getStatus()).willReturn(AnalysisStatus.FAILED);
+				given(totalAnalysisRepository.findByS3KeyWithWannabe(TOTAL_S3_KEY))
+					.willReturn(Optional.of(mockTotalAnalysis));
+
+				assertThatThrownBy(() -> analysisService.getTotalAnalysisByS3Key(TOTAL_S3_KEY))
+					.isInstanceOf(BusinessException.class)
+					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+						.isEqualTo(ErrorCode.UPLOAD_ALREADY_PROCESSING));
+			}
+
+			@Test
+			@DisplayName("CANCELLED 상태 → UPLOAD_ALREADY_PROCESSING")
+			void getTotalAnalysisByS3Key_cancelled() {
+				given(mockTotalAnalysis.getStatus()).willReturn(AnalysisStatus.CANCELLED);
+				given(totalAnalysisRepository.findByS3KeyWithWannabe(TOTAL_S3_KEY))
+					.willReturn(Optional.of(mockTotalAnalysis));
+
+				assertThatThrownBy(() -> analysisService.getTotalAnalysisByS3Key(TOTAL_S3_KEY))
+					.isInstanceOf(BusinessException.class)
+					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+						.isEqualTo(ErrorCode.UPLOAD_ALREADY_PROCESSING));
+			}
+		}
+	}
+
+	// ════════════════════════════════════════════════════════════════════════
+	// 5. s3Key 기반 클립 분석 조회 (getSubAnalysisByS3Key)
+	// ════════════════════════════════════════════════════════════════════════
+
+	@Nested
+	@DisplayName("s3Key 기반 클립 분석 조회")
+	class GetSubAnalysisByS3Key {
+
+		@Nested
+		@DisplayName("정상 케이스")
+		class Success {
+
+			@Test
+			@DisplayName("QUEUED 상태 → wannabe 정보 포함 SubAnalysisUploadInfo 반환")
+			void getSubAnalysisByS3Key_queued() {
+				given(mockSubAnalysis.getStatus()).willReturn(AnalysisStatus.QUEUED);
+				given(subAnalysisRepository.findByS3KeyWithTotalAndWannabe(SUB_S3_KEY))
+					.willReturn(Optional.of(mockSubAnalysis));
+
+				SubAnalysisUploadInfo info = analysisService.getSubAnalysisByS3Key(SUB_S3_KEY);
+
+				assertThat(info.id()).isEqualTo(SUB_ANALYSIS_ID);
+				assertThat(info.totalAnalysisId()).isEqualTo(TOTAL_ANALYSIS_ID);
+				assertThat(info.s3Bucket()).isEqualTo("sub");
+				assertThat(info.s3Key()).isEqualTo(SUB_S3_KEY);
+				assertThat(info.bestWorst()).isEqualTo("BEST1");
+				assertThat(info.wannabeId()).isEqualTo(WANNABE_ID);
+				assertThat(info.wannabeName()).isEqualTo("Carlos Alcaraz");
+				assertThat(info.wannabeHandedness()).isEqualTo("RIGHT");
+			}
+
+			@Test
+			@DisplayName("UPLOADED 상태 → 정상 반환 (재시도 허용)")
+			void getSubAnalysisByS3Key_uploaded() {
+				given(mockSubAnalysis.getStatus()).willReturn(AnalysisStatus.UPLOADED);
+				given(subAnalysisRepository.findByS3KeyWithTotalAndWannabe(SUB_S3_KEY))
+					.willReturn(Optional.of(mockSubAnalysis));
+
+				SubAnalysisUploadInfo info = analysisService.getSubAnalysisByS3Key(SUB_S3_KEY);
+
+				assertThat(info.id()).isEqualTo(SUB_ANALYSIS_ID);
+			}
+		}
+
+		@Nested
+		@DisplayName("예외 케이스")
+		class Failure {
+
+			@Test
+			@DisplayName("존재하지 않는 s3Key → SUB_ANALYSIS_NOT_FOUND")
+			void getSubAnalysisByS3Key_notFound() {
+				given(subAnalysisRepository.findByS3KeyWithTotalAndWannabe(SUB_S3_KEY))
+					.willReturn(Optional.empty());
+
+				assertThatThrownBy(() -> analysisService.getSubAnalysisByS3Key(SUB_S3_KEY))
+					.isInstanceOf(BusinessException.class)
+					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+						.isEqualTo(ErrorCode.SUB_ANALYSIS_NOT_FOUND));
+			}
+
+			@Test
+			@DisplayName("PROCESSING 상태 → UPLOAD_ALREADY_PROCESSING (중복 요청 거부)")
+			void getSubAnalysisByS3Key_processing() {
+				given(mockSubAnalysis.getStatus()).willReturn(AnalysisStatus.PROCESSING);
+				given(subAnalysisRepository.findByS3KeyWithTotalAndWannabe(SUB_S3_KEY))
+					.willReturn(Optional.of(mockSubAnalysis));
+
+				assertThatThrownBy(() -> analysisService.getSubAnalysisByS3Key(SUB_S3_KEY))
+					.isInstanceOf(BusinessException.class)
+					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+						.isEqualTo(ErrorCode.UPLOAD_ALREADY_PROCESSING));
+			}
+
+			@Test
+			@DisplayName("SUCCEEDED 상태 → UPLOAD_ALREADY_PROCESSING")
+			void getSubAnalysisByS3Key_succeeded() {
+				given(mockSubAnalysis.getStatus()).willReturn(AnalysisStatus.SUCCEEDED);
+				given(subAnalysisRepository.findByS3KeyWithTotalAndWannabe(SUB_S3_KEY))
+					.willReturn(Optional.of(mockSubAnalysis));
+
+				assertThatThrownBy(() -> analysisService.getSubAnalysisByS3Key(SUB_S3_KEY))
+					.isInstanceOf(BusinessException.class)
+					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+						.isEqualTo(ErrorCode.UPLOAD_ALREADY_PROCESSING));
+			}
+
+			@Test
+			@DisplayName("FAILED 상태 → UPLOAD_ALREADY_PROCESSING")
+			void getSubAnalysisByS3Key_failed() {
+				given(mockSubAnalysis.getStatus()).willReturn(AnalysisStatus.FAILED);
+				given(subAnalysisRepository.findByS3KeyWithTotalAndWannabe(SUB_S3_KEY))
+					.willReturn(Optional.of(mockSubAnalysis));
+
+				assertThatThrownBy(() -> analysisService.getSubAnalysisByS3Key(SUB_S3_KEY))
+					.isInstanceOf(BusinessException.class)
+					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+						.isEqualTo(ErrorCode.UPLOAD_ALREADY_PROCESSING));
+			}
+
+			@Test
+			@DisplayName("CANCELLED 상태 → UPLOAD_ALREADY_PROCESSING")
+			void getSubAnalysisByS3Key_cancelled() {
+				given(mockSubAnalysis.getStatus()).willReturn(AnalysisStatus.CANCELLED);
+				given(subAnalysisRepository.findByS3KeyWithTotalAndWannabe(SUB_S3_KEY))
+					.willReturn(Optional.of(mockSubAnalysis));
+
+				assertThatThrownBy(() -> analysisService.getSubAnalysisByS3Key(SUB_S3_KEY))
+					.isInstanceOf(BusinessException.class)
+					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+						.isEqualTo(ErrorCode.UPLOAD_ALREADY_PROCESSING));
+			}
+		}
+	}
+
+	// ════════════════════════════════════════════════════════════════════════
+	// 6. 상태 전이 메서드들 (mark*)
+	// ════════════════════════════════════════════════════════════════════════
+
+	@Nested
+	@DisplayName("전체 분석 상태 전이")
+	class MarkTotalAnalysis {
+
+		@Nested
+		@DisplayName("UPLOADED 전이 (markTotalAnalysisUploaded)")
+		class MarkUploaded {
+
+			@Test
+			@DisplayName("정상 케이스 → completeUpload() 호출")
+			void markTotalAnalysisUploaded_success() {
+				given(totalAnalysisRepository.findById(TOTAL_ANALYSIS_ID))
+					.willReturn(Optional.of(mockTotalAnalysis));
+
+				analysisService.markTotalAnalysisUploaded(TOTAL_ANALYSIS_ID);
+
+				verify(mockTotalAnalysis).completeUpload();
+			}
+
+			@Test
+			@DisplayName("존재하지 않는 id → TOTAL_ANALYSIS_NOT_FOUND")
+			void markTotalAnalysisUploaded_notFound() {
+				given(totalAnalysisRepository.findById(TOTAL_ANALYSIS_ID))
+					.willReturn(Optional.empty());
+
+				assertThatThrownBy(() -> analysisService.markTotalAnalysisUploaded(TOTAL_ANALYSIS_ID))
+					.isInstanceOf(BusinessException.class)
+					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+						.isEqualTo(ErrorCode.TOTAL_ANALYSIS_NOT_FOUND));
+
+				verify(mockTotalAnalysis, never()).completeUpload();
+			}
+		}
+
+		@Nested
+		@DisplayName("PROCESSING 전이 (markTotalAnalysisProcessing)")
+		class MarkProcessing {
+
+			@Test
+			@DisplayName("정상 케이스 → startProcessing() 호출")
+			void markTotalAnalysisProcessing_success() {
+				given(totalAnalysisRepository.findById(TOTAL_ANALYSIS_ID))
+					.willReturn(Optional.of(mockTotalAnalysis));
+
+				analysisService.markTotalAnalysisProcessing(TOTAL_ANALYSIS_ID);
+
+				verify(mockTotalAnalysis).startProcessing();
+			}
+
+			@Test
+			@DisplayName("존재하지 않는 id → TOTAL_ANALYSIS_NOT_FOUND")
+			void markTotalAnalysisProcessing_notFound() {
+				given(totalAnalysisRepository.findById(TOTAL_ANALYSIS_ID))
+					.willReturn(Optional.empty());
+
+				assertThatThrownBy(() -> analysisService.markTotalAnalysisProcessing(TOTAL_ANALYSIS_ID))
+					.isInstanceOf(BusinessException.class)
+					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+						.isEqualTo(ErrorCode.TOTAL_ANALYSIS_NOT_FOUND));
+
+				verify(mockTotalAnalysis, never()).startProcessing();
+			}
+		}
+	}
+
+	@Nested
+	@DisplayName("클립 분석 상태 전이")
+	class MarkSubAnalysis {
+
+		@Nested
+		@DisplayName("UPLOADED 전이 (markSubAnalysisUploaded)")
+		class MarkUploaded {
+
+			@Test
+			@DisplayName("정상 케이스 → completeUpload() 호출")
+			void markSubAnalysisUploaded_success() {
+				given(subAnalysisRepository.findById(SUB_ANALYSIS_ID))
+					.willReturn(Optional.of(mockSubAnalysis));
+
+				analysisService.markSubAnalysisUploaded(SUB_ANALYSIS_ID);
+
+				verify(mockSubAnalysis).completeUpload();
+			}
+
+			@Test
+			@DisplayName("존재하지 않는 id → SUB_ANALYSIS_NOT_FOUND")
+			void markSubAnalysisUploaded_notFound() {
+				given(subAnalysisRepository.findById(SUB_ANALYSIS_ID))
+					.willReturn(Optional.empty());
+
+				assertThatThrownBy(() -> analysisService.markSubAnalysisUploaded(SUB_ANALYSIS_ID))
+					.isInstanceOf(BusinessException.class)
+					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+						.isEqualTo(ErrorCode.SUB_ANALYSIS_NOT_FOUND));
+
+				verify(mockSubAnalysis, never()).completeUpload();
+			}
+		}
+
+		@Nested
+		@DisplayName("PROCESSING 전이 (markSubAnalysisProcessing)")
+		class MarkProcessing {
+
+			@Test
+			@DisplayName("정상 케이스 → startProcessing() 호출")
+			void markSubAnalysisProcessing_success() {
+				given(subAnalysisRepository.findById(SUB_ANALYSIS_ID))
+					.willReturn(Optional.of(mockSubAnalysis));
+
+				analysisService.markSubAnalysisProcessing(SUB_ANALYSIS_ID);
+
+				verify(mockSubAnalysis).startProcessing();
+			}
+
+			@Test
+			@DisplayName("존재하지 않는 id → SUB_ANALYSIS_NOT_FOUND")
+			void markSubAnalysisProcessing_notFound() {
+				given(subAnalysisRepository.findById(SUB_ANALYSIS_ID))
+					.willReturn(Optional.empty());
+
+				assertThatThrownBy(() -> analysisService.markSubAnalysisProcessing(SUB_ANALYSIS_ID))
+					.isInstanceOf(BusinessException.class)
+					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+						.isEqualTo(ErrorCode.SUB_ANALYSIS_NOT_FOUND));
+
+				verify(mockSubAnalysis, never()).startProcessing();
 			}
 		}
 	}

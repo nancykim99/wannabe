@@ -1,16 +1,20 @@
 package com.ssafy.wannabe.domain.video.service;
 
+import com.ssafy.wannabe.common.client.AiClient;
 import com.ssafy.wannabe.common.exception.BusinessException;
 import com.ssafy.wannabe.common.exception.ErrorCode;
+import com.ssafy.wannabe.common.service.S3PresignService;
 import com.ssafy.wannabe.domain.analysis.entity.SubAnalyses;
 import com.ssafy.wannabe.domain.analysis.entity.TotalAnalyses;
 import com.ssafy.wannabe.domain.analysis.repository.SubAnalysisRepository;
 import com.ssafy.wannabe.domain.analysis.repository.TotalAnalysisRepository;
+import com.ssafy.wannabe.domain.analysis.service.AnalysisService;
 import com.ssafy.wannabe.domain.user.entity.User;
 import com.ssafy.wannabe.domain.user.repository.UserRepository;
 import com.ssafy.wannabe.domain.video.dto.request.VideoUploadAiRequest;
 import com.ssafy.wannabe.domain.video.dto.request.VideoUploadFeRequest;
 import com.ssafy.wannabe.domain.video.dto.response.VideoDownloadResponse;
+import com.ssafy.wannabe.domain.video.dto.response.VideoUploadCompleteResponse;
 import com.ssafy.wannabe.domain.video.dto.response.VideoUploadResponse;
 import com.ssafy.wannabe.domain.video.entity.Video;
 import com.ssafy.wannabe.domain.video.repository.VideoRepository;
@@ -20,6 +24,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import lombok.extern.slf4j.Slf4j;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
@@ -27,6 +33,12 @@ import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignReques
 import software.amazon.awssdk.services.s3.presigner.model.PresignedGetObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.model.PresignedPutObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignRequest;
+import com.ssafy.wannabe.common.client.dto.AiSubStartRequest;
+import com.ssafy.wannabe.common.client.dto.AiTotalStartRequest;
+import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisUploadInfo;
+import com.ssafy.wannabe.domain.analysis.dto.response.TotalAnalysisUploadInfo;
+import com.ssafy.wannabe.domain.video.dto.request.VideoUploadCompleteRequest;
+import com.ssafy.wannabe.domain.video.dto.request.VideoUploadCompleteRequest.UploadType;
 
 import java.time.Duration;
 import java.time.ZoneOffset;
@@ -34,6 +46,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
@@ -47,13 +60,22 @@ public class VideoServiceImpl implements VideoService {
     private final WannabeRepository wannabeRepository;
     private final TotalAnalysisRepository totalAnalysisRepository;
     private final SubAnalysisRepository subAnalysisRepository;
+
+    private final AnalysisService analysisService;
+
+    // ── 공통 컴포넌트 ──────────────────────────────────────────────────
     private final S3Presigner s3Presigner;
+    private final S3PresignService s3PresignService;
+    private final AiClient aiClient;
 
     @Value("${cloud.aws.s3.bucket.total}")
     private String totalBucket;
 
     @Value("${cloud.aws.s3.bucket.sub}")
     private String subBucket;
+
+    @Value("${server.callback-base-url}")
+    private String callbackBaseUrl;
 
     @Override
     @Transactional
@@ -183,5 +205,100 @@ public class VideoServiceImpl implements VideoService {
                 requiredHeaders,
                 presigned.expiration().atOffset(ZoneOffset.UTC)
         );
+    }
+
+    // ── 업로드 완료 통보 (FE / AI 공통) ───────────────────────────────
+
+    /**
+     * FE 또는 AI 가 MinIO 업로드를 마친 뒤 BE 에 완료를 통보한다.
+     * 처리 흐름:
+     * ① s3Key 로 분석 레코드 조회 + 중복 요청(PROCESSING 이상) 검증
+     * ② MinIO headObject 로 파일 실재 확인 → 없으면 404
+     * ③ status → UPLOADED
+     * ④ Presigned GET URL 생성 (AI 다운로드용)
+     * ⑤ AI 서버에 분석 시작 동기 호출 (202 응답 확인)
+     * ⑥ status → PROCESSING
+     */
+    @Override
+    @Transactional
+    public VideoUploadCompleteResponse notifyUploadComplete(UUID userId, VideoUploadCompleteRequest request) {
+        if (request.uploadType() == UploadType.TOTAL) {
+            return handleTotalUploadComplete(request.s3Key());
+        } else {
+            return handleSubUploadComplete(request.s3Key());
+        }
+    }
+
+    private VideoUploadCompleteResponse handleTotalUploadComplete(String s3Key) {
+        // ① 레코드 조회 + 상태 검증
+        TotalAnalysisUploadInfo info = analysisService.getTotalAnalysisByS3Key(s3Key);
+
+        // ② MinIO 파일 실재 확인
+        if (!s3PresignService.exists(info.s3Bucket(), info.s3Key())) {
+            log.warn("[VideoService] MinIO 파일 미존재 bucket={}, key={}", info.s3Bucket(), info.s3Key());
+            throw new BusinessException(ErrorCode.FILE_NOT_UPLOADED);
+        }
+
+        // ③ status → UPLOADED
+        analysisService.markTotalAnalysisUploaded(info.id());
+
+        // ④ Presigned GET URL 생성
+        String presignedGetUrl = s3PresignService.generateGetPresignedUrl(info.s3Bucket(), info.s3Key());
+
+        // ⑤ AI 서버 동기 호출
+        aiClient.startTotalAnalysis(new AiTotalStartRequest(
+            info.id(),
+            info.s3Bucket(),
+            info.s3Key(),
+            presignedGetUrl,
+            info.playerInfo(),
+            info.wannabeId(),
+            info.wannabeName(),
+            info.wannabeHandedness(),
+            callbackBaseUrl
+        ));
+
+        // ⑥ status → PROCESSING
+        analysisService.markTotalAnalysisProcessing(info.id());
+
+        log.info("[VideoService] 전체 분석 시작 완료 totalAnalysisId={}", info.id());
+        return VideoUploadCompleteResponse.of(info.id(), UploadType.TOTAL);
+    }
+
+    private VideoUploadCompleteResponse handleSubUploadComplete(String s3Key) {
+        // ① 레코드 조회 + 상태 검증
+        SubAnalysisUploadInfo info = analysisService.getSubAnalysisByS3Key(s3Key);
+
+        // ② MinIO 파일 실재 확인
+        if (!s3PresignService.exists(info.s3Bucket(), info.s3Key())) {
+            log.warn("[VideoService] MinIO 파일 미존재 bucket={}, key={}", info.s3Bucket(), info.s3Key());
+            throw new BusinessException(ErrorCode.FILE_NOT_UPLOADED);
+        }
+
+        // ③ status → UPLOADED
+        analysisService.markSubAnalysisUploaded(info.id());
+
+        // ④ Presigned GET URL 생성
+        String presignedGetUrl = s3PresignService.generateGetPresignedUrl(info.s3Bucket(), info.s3Key());
+
+        // ⑤ AI 서버 동기 호출
+        aiClient.startSubAnalysis(info.id(), new AiSubStartRequest(
+            info.id(),
+            info.totalAnalysisId(),
+            info.s3Bucket(),
+            info.s3Key(),
+            presignedGetUrl,
+            info.bestWorst(),
+            info.wannabeId(),
+            info.wannabeName(),
+            info.wannabeHandedness(),
+            callbackBaseUrl
+        ));
+
+        // ⑥ status → PROCESSING
+        analysisService.markSubAnalysisProcessing(info.id());
+
+        log.info("[VideoService] 클립 분석 시작 완료 subAnalysisId={}", info.id());
+        return VideoUploadCompleteResponse.of(info.id(), UploadType.SUB);
     }
 }

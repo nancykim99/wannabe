@@ -6,6 +6,8 @@ import com.ssafy.wannabe.common.service.S3PresignService;
 import com.ssafy.wannabe.domain.analysis.dto.request.SubAnalysisCompleteRequest;
 import com.ssafy.wannabe.domain.analysis.dto.request.TotalAnalysisCompleteRequest;
 import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisDetailResponse;
+import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisUploadInfo;
+import com.ssafy.wannabe.domain.analysis.dto.response.TotalAnalysisUploadInfo;
 import com.ssafy.wannabe.domain.analysis.entity.SubAnalyses;
 import com.ssafy.wannabe.domain.analysis.entity.TotalAnalyses;
 import com.ssafy.wannabe.domain.analysis.entity.enums.AnalysisCallbackStatus;
@@ -131,5 +133,77 @@ public class AnalysisServiceImpl implements AnalysisService {
 
 		log.info("[AnalysisService] 전체 분석 완료 처리 totalAnalysisId={}, status={}",
 			totalAnalysisId, request.status());
+	}
+
+	// ── upload-complete 흐름 헬퍼 ────────────────────────────────────────────
+
+	@Override
+	@Transactional(readOnly = true)
+	public TotalAnalysisUploadInfo getTotalAnalysisByS3Key(String s3Key) {
+		TotalAnalyses totalAnalysis = totalAnalysisRepository.findByS3KeyWithWannabe(s3Key)
+			.orElseThrow(() -> new BusinessException(ErrorCode.TOTAL_ANALYSIS_NOT_FOUND));
+
+		AnalysisStatus status = totalAnalysis.getStatus();
+		if (status == AnalysisStatus.PROCESSING
+			|| status == AnalysisStatus.SUCCEEDED
+			|| status == AnalysisStatus.FAILED
+			|| status == AnalysisStatus.CANCELLED) {
+			throw new BusinessException(ErrorCode.UPLOAD_ALREADY_PROCESSING);
+		}
+
+		return TotalAnalysisUploadInfo.from(totalAnalysis);
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public SubAnalysisUploadInfo getSubAnalysisByS3Key(String s3Key) {
+		SubAnalyses subAnalysis = subAnalysisRepository.findByS3KeyWithTotalAndWannabe(s3Key)
+			.orElseThrow(() -> new BusinessException(ErrorCode.SUB_ANALYSIS_NOT_FOUND));
+
+		AnalysisStatus status = subAnalysis.getStatus();
+		if (status == AnalysisStatus.PROCESSING
+			|| status == AnalysisStatus.SUCCEEDED
+			|| status == AnalysisStatus.FAILED
+			|| status == AnalysisStatus.CANCELLED) {
+			throw new BusinessException(ErrorCode.UPLOAD_ALREADY_PROCESSING);
+		}
+
+		return SubAnalysisUploadInfo.from(subAnalysis);
+	}
+
+	@Override
+	@Transactional
+	public void markTotalAnalysisUploaded(UUID id) {
+		TotalAnalyses totalAnalysis = totalAnalysisRepository.findById(id)
+			.orElseThrow(() -> new BusinessException(ErrorCode.TOTAL_ANALYSIS_NOT_FOUND));
+		totalAnalysis.completeUpload();
+		log.info("[AnalysisService] 전체 분석 UPLOADED 전이 id={}", id);
+	}
+
+	@Override
+	@Transactional
+	public void markSubAnalysisUploaded(UUID id) {
+		SubAnalyses subAnalysis = subAnalysisRepository.findById(id)
+			.orElseThrow(() -> new BusinessException(ErrorCode.SUB_ANALYSIS_NOT_FOUND));
+		subAnalysis.completeUpload();
+		log.info("[AnalysisService] 클립 분석 UPLOADED 전이 id={}", id);
+	}
+
+	@Override
+	@Transactional
+	public void markTotalAnalysisProcessing(UUID id) {
+		TotalAnalyses totalAnalysis = totalAnalysisRepository.findById(id)
+			.orElseThrow(() -> new BusinessException(ErrorCode.TOTAL_ANALYSIS_NOT_FOUND));
+		totalAnalysis.startProcessing();
+		log.info("[AnalysisService] 전체 분석 PROCESSING 전이 id={}", id);
+	}
+
+	@Override
+	@Transactional
+	public void markSubAnalysisProcessing(UUID id) {
+		SubAnalyses subAnalysis = subAnalysisRepository.findById(id)
+			.orElseThrow(() -> new BusinessException(ErrorCode.SUB_ANALYSIS_NOT_FOUND));
+		subAnalysis.startProcessing();
+		log.info("[AnalysisService] 클립 분석 PROCESSING 전이 id={}", id);
 	}
 }
