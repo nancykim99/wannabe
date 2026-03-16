@@ -1,27 +1,95 @@
-// 분석 상세 조회 API의 timeline phase 1개 타입
-export type AnalysisPhaseDto = {
-  name: string;
-  start_ms: number;
-  end_ms: number;
+export type ApiResponse<T> = {
+  status: string;
+  message: string;
+  data: T;
+  code: number;
 };
 
-// result_json.timeline 타입
+export type AnalysisStatus = 'QUEUED' | 'PROCESSING' | 'SUCCEEDED' | 'FAILED' | 'CANCELLED';
+
+// - timeline phase key
+export type AnalysisPhaseName = 'toss' | 'backswing' | 'finish' | string;
+
+export type AnalysisPhaseDto = {
+  name: AnalysisPhaseName;
+  start_ms: number;
+  end_ms: number;
+  start_frame?: number;
+  end_frame?: number;
+};
+
 export type AnalysisTimelineDto = {
+  fps?: number;
+  total_frames?: number;
+  total_duration_ms?: number;
+  start_frame?: number;
+  end_frame?: number;
+  frame_times_ms?: number[];
   phases: AnalysisPhaseDto[];
 };
 
-// result_json 타입
-export type AnalysisResultJsonDto = {
-  timeline?: AnalysisTimelineDto;
+export type AnalysisVideoDto = {
+  user_serve_video_s3_uri?: string;
 };
 
-// 분석 상세 조회 API의 data 영역 타입
+export type AnalysisSimilarityByPhaseDto = Record<string, Record<string, number>>;
+
+export type AnalysisSimilarityDto = {
+  total_score?: number;
+  worst_phase?: string;
+  worst_joint?: string;
+  feedback_message?: string;
+  joint_errors_by_phase?: AnalysisSimilarityByPhaseDto;
+};
+
+export type Pose2dLandmarkDto = {
+  x: number;
+  y: number;
+  z: number;
+};
+
+export type Pose2dCoordinateSystemDto = {
+  x?: string;
+  y?: string;
+  z?: string;
+};
+
+export type Pose2dFrameDto = {
+  frame_index: number;
+  time_sec: number;
+  time_ms: number;
+  phase?: string;
+  landmarks: Pose2dLandmarkDto[];
+};
+
+export type Pose2dDto = {
+  type?: string;
+  landmark_count?: number;
+  coordinate_system?: Pose2dCoordinateSystemDto;
+  frames?: Pose2dFrameDto[];
+};
+
+export type AnalysisMetaDto = {
+  generated_at?: string;
+  schema_version?: string;
+};
+
+export type AnalysisResultJsonDto = {
+  // - 분석 상세 응답의 공용 원본 payload
+  video?: AnalysisVideoDto;
+  similarity?: AnalysisSimilarityDto;
+  timeline?: AnalysisTimelineDto;
+  pose_2d?: Pose2dDto;
+  meta?: AnalysisMetaDto;
+  [key: string]: unknown;
+};
+
 export type AnalysisDetailDataDto = {
   analysis_id: string;
   user_id: string;
   video_id: string;
   wannabe_id: string | null;
-  status: 'QUEUED' | 'PROCESSING' | 'SUCCEEDED' | 'FAILED' | 'CANCELLED';
+  status: AnalysisStatus;
   progress_pct: number | null;
   retry_count: number;
   error_message: string | null;
@@ -30,10 +98,28 @@ export type AnalysisDetailDataDto = {
   updated_at: string;
 };
 
-// 분석 상세 조회 API 전체 응답 타입
-export type AnalysisDetailResponseDto = {
-  status: string;
-  message: string;
-  data: AnalysisDetailDataDto;
-  code: number;
+export type AnalysisDetailResponseDto = ApiResponse<AnalysisDetailDataDto>;
+
+export type SubAnalysisResultJsonDto = AnalysisResultJsonDto;
+
+export type SubAnalysisDetailDataDto = {
+  sub_analysis_id?: string;
+  subAnalysisId?: string;
+  total_analysis_id?: string;
+  totalAnalysisId?: string;
+  best_worst?: string;
+  bestWorst?: string;
+  status: AnalysisStatus;
+  presigned_url?: string;
+  presignedUrl?: string;
+  result_json?: SubAnalysisResultJsonDto | null;
+  resultJson?: SubAnalysisResultJsonDto | null;
+  error_msg?: string | null;
+  errorMsg?: string | null;
+  created_at?: string;
+  createdAt?: string;
+  updated_at?: string;
+  updatedAt?: string;
 };
+
+export type SubAnalysisDetailResponseDto = ApiResponse<SubAnalysisDetailDataDto>;
