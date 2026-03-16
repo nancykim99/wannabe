@@ -11,6 +11,20 @@ def _intersects(a: dict, b: dict) -> bool:
            a["y1"] < b["y2"] and a["y2"] > b["y1"]
 
 
+def _iou(a: dict, b: dict) -> float:
+    """두 바운딩박스의 IoU(Intersection over Union)를 반환한다."""
+    ix1 = max(a["x1"], b["x1"])
+    iy1 = max(a["y1"], b["y1"])
+    ix2 = min(a["x2"], b["x2"])
+    iy2 = min(a["y2"], b["y2"])
+    inter = max(0, ix2 - ix1) * max(0, iy2 - iy1)
+    if inter == 0:
+        return 0.0
+    area_a = (a["x2"] - a["x1"]) * (a["y2"] - a["y1"])
+    area_b = (b["x2"] - b["x1"]) * (b["y2"] - b["y1"])
+    return inter / (area_a + area_b - inter)
+
+
 def detect_person_from_slow(
     video_path: str,
     fe_bbox: dict,                     # FE에서 전달된 사용자 바운딩박스 {"x1":..,"y1":..,"x2":..,"y2":..}
@@ -104,9 +118,11 @@ def detect_person_from_slow(
     # 타임스탬프에 해당하는 프레임 번호 계산
     ts_frame_idx = int(fe_timestamp_ms / 1000 * fps)
 
-    results_all   = []
-    frame_idx     = 0
-    user_track_id = None  # 사용자로 확정된 트랙 ID
+    results_all    = []
+    frame_idx      = 0
+    user_track_id  = None   # 사용자로 확정된 트랙 ID
+    last_user_bbox = None   # 직전 프레임의 사용자 bbox (재매칭용)
+    REMATCH_IOU_THRESHOLD = 0.3  # 재매칭 허용 최소 IoU
 
     while True:
         ret, frame = cap.read()
@@ -147,13 +163,32 @@ def detect_person_from_slow(
             else:
                 print(f"[WARN] 타임스탬프 프레임({frame_idx})에서 사용자 트랙을 찾지 못했습니다.")
 
-        # ── Step 4. 이후 모든 프레임: track_id로만 사용자 추적 ───────────────
+        # ── Step 4. 이후 모든 프레임: track_id로 사용자 추적 + 재매칭 ─────────
         user = None
         if user_track_id is not None:
+            # 1차: 기존 track_id로 탐색
             for p in all_persons:
                 if p["track_id"] == user_track_id:
                     user = p
                     break
+
+            # 2차: track_id를 잃었을 때 → 직전 bbox와 IoU 가장 높은 사람으로 재매칭
+            if user is None and last_user_bbox is not None and all_persons:
+                best_iou, best_p = 0.0, None
+                for p in all_persons:
+                    score = _iou(p, last_user_bbox)
+                    if score > best_iou:
+                        best_iou, best_p = score, p
+
+                if best_iou >= REMATCH_IOU_THRESHOLD:
+                    old_id        = user_track_id
+                    user_track_id = best_p["track_id"]
+                    user          = best_p
+                    print(f"  [REMATCH] frame={frame_idx} track_id {old_id} → {user_track_id} (IoU={best_iou:.2f})")
+
+        # 사용자 bbox 갱신 (다음 프레임 재매칭을 위해)
+        if user is not None:
+            last_user_bbox = user
 
         results_all.append({
             "frame":            frame_idx,
