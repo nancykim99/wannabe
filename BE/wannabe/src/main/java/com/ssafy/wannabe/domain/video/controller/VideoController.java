@@ -6,9 +6,10 @@ import com.ssafy.wannabe.common.exception.BusinessException;
 import com.ssafy.wannabe.common.exception.ErrorCode;
 import com.ssafy.wannabe.common.response.ApiResponse;
 import com.ssafy.wannabe.domain.video.dto.request.VideoUploadAiRequest;
+import com.ssafy.wannabe.domain.video.dto.request.VideoUploadCompleteRequest;
 import com.ssafy.wannabe.domain.video.dto.request.VideoUploadFeRequest;
 import com.ssafy.wannabe.domain.video.dto.response.VideoDownloadResponse;
-import com.ssafy.wannabe.domain.video.dto.response.VideoUploadResponse;
+import com.ssafy.wannabe.domain.video.dto.response.VideoUploadCompleteResponse;
 import com.ssafy.wannabe.domain.video.service.VideoService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -18,7 +19,10 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
+
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -32,6 +36,9 @@ public class VideoController {
 
     private final VideoService videoService;
     private final ObjectMapper objectMapper;
+
+    @Value("${ai.api-key}")
+    private String aiApiKey;
 
     @Operation(
             summary = "MinIO Presigned URL 발급 (FE/AI 영상 업로드용)",
@@ -178,4 +185,90 @@ public class VideoController {
         VideoDownloadResponse response = videoService.getDownloadPresignedUrl(videoId, userId, aiKey);
         return ResponseEntity.ok(ApiResponse.ok("다운로드 URL이 발급되었습니다.", response));
     }
+
+    // ── 업로드 완료 통보 (FE / AI 공통) ──────────────────────────────────
+
+    @Operation(
+        summary = "영상 업로드 완료 통보 (FE / AI 공통)",
+        description = """
+                    FE 또는 AI 가 MinIO 업로드를 마친 뒤 BE 에 완료를 통보합니다.
+                    `upload_type` 으로 처리 대상 테이블을 결정하고, 헤더로 요청 주체를 인증합니다.
+
+                    | 요청 주체 | 인증 헤더 | `upload_type` | 조회 테이블 | AI 호출 |
+                    |---|---|---|---|---|
+                    | FE | `X-User-Id` | `TOTAL` | `total_analyses` | `POST /analyses/total/start` |
+                    | AI | `X-AI-Key`  | `SUB`   | `sub_analyses`   | `POST /analyses/sub/{id}/start` |
+
+                    **처리 흐름**
+                    1. `s3_key` 로 분석 레코드 조회 + 중복 요청(PROCESSING 이상) 검증
+                    2. MinIO `headObject` 로 파일 실재 확인 → 없으면 404
+                    3. `status` → `UPLOADED`
+                    4. AI 서버에 분석 시작 동기 호출 (202 확인)
+                    5. `status` → `PROCESSING`
+                    """
+    )
+    @ApiResponses({
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "200",
+            description = "분석 요청 완료 (status: PROCESSING)",
+            content = @Content(schema = @Schema(implementation = VideoUploadCompleteResponse.class))
+        ),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "400",
+            description = "upload_type 값이 TOTAL / SUB 이외",
+            content = @Content(schema = @Schema(hidden = true))
+        ),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "401",
+            description = "X-User-Id / X-AI-Key 누락 또는 AI Key 불일치",
+            content = @Content(schema = @Schema(hidden = true))
+        ),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "404",
+            description = "s3_key 로 레코드 조회 실패 또는 MinIO 파일 미존재",
+            content = @Content(schema = @Schema(hidden = true))
+        ),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "409",
+            description = "이미 PROCESSING 이상 상태 (중복 요청)",
+            content = @Content(schema = @Schema(hidden = true))
+        ),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "502",
+            description = "AI 서버 동기 호출 실패",
+            content = @Content(schema = @Schema(hidden = true))
+        )
+    })
+    @PostMapping("/upload-complete")
+    public ResponseEntity<ApiResponse<VideoUploadCompleteResponse>> notifyUploadComplete(
+        @Parameter(
+            name = "X-User-Id",
+            description = "사용자 UUID (FE 요청 시)",
+            in = io.swagger.v3.oas.annotations.enums.ParameterIn.HEADER,
+            schema = @Schema(type = "string", format = "uuid")
+        )
+        @RequestHeader(value = "X-User-Id", required = false) UUID userId,
+
+        @Parameter(
+            name = "X-AI-Key",
+            description = "AI 서버 API Key (AI 요청 시)",
+            in = io.swagger.v3.oas.annotations.enums.ParameterIn.HEADER,
+            schema = @Schema(type = "string")
+        )
+        @RequestHeader(value = "X-AI-Key", required = false) String aiKey,
+
+        @Valid @org.springframework.web.bind.annotation.RequestBody VideoUploadCompleteRequest request
+    ) {
+        // 헤더 기반 요청 주체 인증
+        if (userId == null && aiKey == null) {
+            throw new BusinessException(ErrorCode.UNAUTHORIZED);
+        }
+        if (aiKey != null && !aiApiKey.equals(aiKey)) {
+            throw new BusinessException(ErrorCode.INVALID_API_KEY);
+        }
+
+        VideoUploadCompleteResponse response = videoService.notifyUploadComplete(userId, request);
+        return ResponseEntity.ok(ApiResponse.ok("분석 요청이 완료되었습니다.", response));
+    }
+
 }

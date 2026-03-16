@@ -41,7 +41,14 @@ public enum ErrorCode {
 
 	// 비디오
 	VIDEO_NOT_FOUND("VIDEO_NOT_FOUND", "영상을 찾을 수 없습니다", HttpStatus.NOT_FOUND),
-	S3_PRESIGN_FAILED("S3_PRESIGN_FAILED", "업로드 URL 생성에 실패했습니다", HttpStatus.INTERNAL_SERVER_ERROR);
+	S3_PRESIGN_FAILED("S3_PRESIGN_FAILED", "업로드 URL 생성에 실패했습니다", HttpStatus.INTERNAL_SERVER_ERROR),
+
+	// 업로드 완료 통보
+	FILE_NOT_UPLOADED("FILE_NOT_UPLOADED", "MinIO에 파일이 존재하지 않습니다", HttpStatus.NOT_FOUND),
+	UPLOAD_ALREADY_PROCESSING("UPLOAD_ALREADY_PROCESSING", "이미 분석이 진행 중이거나 완료된 항목입니다", HttpStatus.CONFLICT),
+
+	// AI 서버 통신
+	AI_SERVER_ERROR("AI_SERVER_ERROR", "AI 서버 호출에 실패했습니다", HttpStatus.BAD_GATEWAY);
 
 	private final String code;
 	private final String message;
