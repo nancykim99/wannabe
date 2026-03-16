@@ -2,6 +2,7 @@ import json
 import sys
 
 import cv2
+import numpy as np
 from ultralytics import YOLO
 
 
@@ -25,13 +26,32 @@ def _iou(a: dict, b: dict) -> float:
     return inter / (area_a + area_b - inter)
 
 
+def _extract_crop(frame: np.ndarray, x: int, y: int, cw: int, ch: int) -> np.ndarray:
+    """
+    프레임에서 (x, y) 기준 cw×ch 크기로 잘라낸다.
+    영상 경계 밖 영역은 검정으로 채운다.
+    """
+    fh, fw = frame.shape[:2]
+    canvas = np.zeros((ch, cw, 3), dtype=np.uint8)
+
+    src_x1 = max(0, x);       src_y1 = max(0, y)
+    src_x2 = min(fw, x + cw); src_y2 = min(fh, y + ch)
+
+    dst_x1 = src_x1 - x; dst_y1 = src_y1 - y
+    dst_x2 = dst_x1 + (src_x2 - src_x1)
+    dst_y2 = dst_y1 + (src_y2 - src_y1)
+
+    canvas[dst_y1:dst_y2, dst_x1:dst_x2] = frame[src_y1:src_y2, src_x1:src_x2]
+    return canvas
+
+
 def detect_person_from_slow(
     video_path: str,
     fe_bbox: dict,                          # FE에서 전달된 사용자 바운딩박스 {"x1":..,"y1":..,"x2":..,"y2":..}
     fe_timestamp_ms: int,                   # FE 썸네일 타임스탬프 (ms)
     output_json: str = "person_detection.json",
     output_crop_video: str = "person_crop.mp4",  # 크롭 영상 저장 경로
-    crop_size: tuple = (256, 512),          # 크롭 영상 해상도 (width, height)
+    crop_size: tuple = (360, 800),          # 크롭 영상 출력 해상도 (width, height) — Galaxy 9:20 비율
     model_name: str = "yolo11n.pt",        # yolo11n / yolo11s / yolo11m / yolo11l / yolo11x
     conf_threshold: float = 0.3,
     save_annotated: bool = False,           # True면 바운딩박스 그린 프레임을 images/ 에 저장
@@ -211,14 +231,23 @@ def detect_person_from_slow(
         })
 
         # ── 크롭 영상 저장 ───────────────────────────────────────────────
+        # 레이아웃:
+        #   - 세로: 사람이 4등분 중 가운데 2칸 → crop_h_src = person_h * 2
+        #           crop 상단 = py1 - person_h/2
+        #   - 가로: Galaxy 9:20 비율 → crop_w_src = crop_h_src * 9/20
+        #           사람은 왼쪽(px1~), 오른쪽에 동일 여백
         if user is not None:
-            cx1 = max(0, int(user["x1"]))
-            cy1 = max(0, int(user["y1"]))
-            cx2 = min(w,  int(user["x2"]))
-            cy2 = min(h,  int(user["y2"]))
-            crop = frame[cy1:cy2, cx1:cx2]
-            if crop.size > 0:
-                crop_writer.write(cv2.resize(crop, (crop_w, crop_h)))
+            px1 = int(user["x1"]); py1 = int(user["y1"])
+            px2 = int(user["x2"]); py2 = int(user["y2"])
+            person_h = py2 - py1
+
+            crop_h_src = person_h * 2
+            crop_w_src = int(crop_h_src * 9 / 20)
+            crop_x     = px1
+            crop_y     = py1 - person_h // 2
+
+            crop = _extract_crop(frame, crop_x, crop_y, crop_w_src, crop_h_src)
+            crop_writer.write(cv2.resize(crop, (crop_w, crop_h)))
 
         # ── 어노테이션 이미지 저장 ────────────────────────────────────────
         if save_annotated:
