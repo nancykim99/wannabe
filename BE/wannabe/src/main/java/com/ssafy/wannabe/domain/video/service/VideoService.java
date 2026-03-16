@@ -15,7 +15,7 @@ public interface VideoService {
 
     VideoUploadResponse createAiUploadPresignedUrl(VideoUploadAiRequest request);
 
-    VideoDownloadResponse getDownloadPresignedUrl(UUID videoId);
+    VideoDownloadResponse getDownloadPresignedUrl(UUID videoId, UUID userId, String aiKey);
 
     /**
      * FE / AI 공통 업로드 완료 통보.
