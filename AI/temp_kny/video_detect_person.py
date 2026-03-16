@@ -239,11 +239,15 @@ def detect_person_from_slow(
         if user is not None:
             px1 = int(user["x1"]); py1 = int(user["y1"])
             px2 = int(user["x2"]); py2 = int(user["y2"])
+            person_w = px2 - px1
             person_h = py2 - py1
 
+            left_margin  = person_w // 4   # 왼쪽 여백: person_w 의 25%
+            right_margin = person_w // 4   # 오른쪽 여백: person_w 의 25%
+
             crop_h_src = person_h * 2
-            crop_w_src = int(crop_h_src * 9 / 20)
-            crop_x     = px1
+            crop_w_src = int(crop_h_src * 9 / 20) + left_margin + right_margin
+            crop_x     = px1 - left_margin
             crop_y     = py1 - person_h // 2
 
             crop = _extract_crop(frame, crop_x, crop_y, crop_w_src, crop_h_src)
@@ -280,5 +284,6 @@ if __name__ == "__main__":
         fe_bbox={"x1": 100, "y1": 50, "x2": 300, "y2": 500},
         fe_timestamp_ms=3000,
         output_json="person_detection.json",
-        save_annotated=True,
+        output_crop_video="person_crop.mp4",
+        save_annotated=False,
     )
