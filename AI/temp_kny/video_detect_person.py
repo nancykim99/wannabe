@@ -234,19 +234,19 @@ def detect_person_from_slow(
         # 레이아웃:
         #   - 세로: 사람이 4등분 중 가운데 2칸 → crop_h_src = person_h * 2
         #           crop 상단 = py1 - person_h/2
-        #   - 가로: Galaxy 9:20 비율 → crop_w_src = crop_h_src * 9/20
-        #           사람은 왼쪽(px1~), 오른쪽에 동일 여백
+        #   - 가로: 정확히 Galaxy 9:20 비율로 고정 → crop_w_src = crop_h_src * 9/20
+        #           crop_x = px1 - left_margin (사람을 왼쪽에 배치, 오른쪽은 남은 여백)
+        #           crop_w_src를 고정하므로 resize 시 왜곡 없음
         if user is not None:
             px1 = int(user["x1"]); py1 = int(user["y1"])
             px2 = int(user["x2"]); py2 = int(user["y2"])
             person_w = px2 - px1
             person_h = py2 - py1
 
-            left_margin  = person_w // 4   # 왼쪽 여백: person_w 의 25%
-            right_margin = person_w // 4   # 오른쪽 여백: person_w 의 25%
+            left_margin = person_w // 4    # 왼쪽 여백: person_w의 25%
 
             crop_h_src = person_h * 2
-            crop_w_src = int(crop_h_src * 9 / 20) + left_margin + right_margin
+            crop_w_src = int(crop_h_src * 9 / 20)  # 정확히 9:20 비율 유지
             crop_x     = px1 - left_margin
             crop_y     = py1 - person_h // 2
 
