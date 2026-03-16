@@ -3,6 +3,8 @@ package com.ssafy.wannabe.domain.analysis.service;
 import com.ssafy.wannabe.domain.analysis.dto.request.SubAnalysisCompleteRequest;
 import com.ssafy.wannabe.domain.analysis.dto.request.TotalAnalysisCompleteRequest;
 import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisDetailResponse;
+import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisUploadInfo;
+import com.ssafy.wannabe.domain.analysis.dto.response.TotalAnalysisUploadInfo;
 
 import java.util.UUID;
 
@@ -41,4 +43,31 @@ public interface AnalysisService {
 	 * @param request         완료 통보 요청 (status, progress_pct, error_message)
 	 */
 	void completeTotalAnalysis(UUID totalAnalysisId, TotalAnalysisCompleteRequest request);
+
+	// ── upload-complete 흐름 상태 전이 ──────────────────────────────────────
+
+	/**
+	 * s3Key 로 전체 분석 레코드를 조회한다 (wannabe FETCH JOIN 포함).
+	 * 상태가 PROCESSING 이상이면 409 를 던진다.
+	 */
+	TotalAnalysisUploadInfo getTotalAnalysisByS3Key(String s3Key);
+
+	/**
+	 * s3Key 로 클립 분석 레코드를 조회한다 (totalAnalysis → wannabe FETCH JOIN 포함).
+	 * 상태가 PROCESSING 이상이면 409 를 던진다.
+	 */
+	SubAnalysisUploadInfo getSubAnalysisByS3Key(String s3Key);
+
+	/** 전체 분석 상태를 UPLOADED 로 전이한다. */
+	void markTotalAnalysisUploaded(UUID id);
+
+	/** 클립 분석 상태를 UPLOADED 로 전이한다. */
+	void markSubAnalysisUploaded(UUID id);
+
+	/** 전체 분석 상태를 PROCESSING 으로 전이한다. */
+	void markTotalAnalysisProcessing(UUID id);
+
+	/** 클립 분석 상태를 PROCESSING 으로 전이한다. */
+	void markSubAnalysisProcessing(UUID id);
+
 }
