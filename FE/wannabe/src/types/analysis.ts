@@ -7,18 +7,81 @@ export type ApiResponse<T> = {
 
 export type AnalysisStatus = 'QUEUED' | 'PROCESSING' | 'SUCCEEDED' | 'FAILED' | 'CANCELLED';
 
+// - timeline phase key
+export type AnalysisPhaseName = 'toss' | 'backswing' | 'finish' | string;
+
 export type AnalysisPhaseDto = {
-  name: string;
+  name: AnalysisPhaseName;
   start_ms: number;
   end_ms: number;
+  start_frame?: number;
+  end_frame?: number;
 };
 
 export type AnalysisTimelineDto = {
+  fps?: number;
+  total_frames?: number;
+  total_duration_ms?: number;
+  start_frame?: number;
+  end_frame?: number;
+  frame_times_ms?: number[];
   phases: AnalysisPhaseDto[];
 };
 
+export type AnalysisVideoDto = {
+  user_serve_video_s3_uri?: string;
+};
+
+export type AnalysisSimilarityByPhaseDto = Record<string, Record<string, number>>;
+
+export type AnalysisSimilarityDto = {
+  total_score?: number;
+  worst_phase?: string;
+  worst_joint?: string;
+  feedback_message?: string;
+  joint_errors_by_phase?: AnalysisSimilarityByPhaseDto;
+};
+
+export type Pose2dLandmarkDto = {
+  x: number;
+  y: number;
+  z: number;
+};
+
+export type Pose2dCoordinateSystemDto = {
+  x?: string;
+  y?: string;
+  z?: string;
+};
+
+export type Pose2dFrameDto = {
+  frame_index: number;
+  time_sec: number;
+  time_ms: number;
+  phase?: string;
+  landmarks: Pose2dLandmarkDto[];
+};
+
+export type Pose2dDto = {
+  type?: string;
+  landmark_count?: number;
+  coordinate_system?: Pose2dCoordinateSystemDto;
+  frames?: Pose2dFrameDto[];
+};
+
+export type AnalysisMetaDto = {
+  generated_at?: string;
+  schema_version?: string;
+};
+
 export type AnalysisResultJsonDto = {
+  // - 분석 상세 응답의 공용 원본 payload
+  video?: AnalysisVideoDto;
+  similarity?: AnalysisSimilarityDto;
   timeline?: AnalysisTimelineDto;
+  pose_2d?: Pose2dDto;
+  meta?: AnalysisMetaDto;
+  [key: string]: unknown;
 };
 
 export type AnalysisDetailDataDto = {
@@ -37,29 +100,9 @@ export type AnalysisDetailDataDto = {
 
 export type AnalysisDetailResponseDto = ApiResponse<AnalysisDetailDataDto>;
 
-export type SubAnalysisResultJsonDto = {
-  meta?: {
-    generated_at?: string;
-    schema_version?: string;
-  };
-  video?: {
-    user_serve_video_s3_uri?: string;
-  };
-  pose_2d?: {
-    type?: string;
-    frames?: unknown[];
-  };
-  phase_scores?: Record<string, number>;
-  phaseScores?: Record<string, number>;
-  feedback?: string[];
-  joint_angles?: Record<string, number>;
-  jointAngles?: Record<string, number>;
-  timeline?: AnalysisTimelineDto;
-  [key: string]: unknown;
-};
+export type SubAnalysisResultJsonDto = AnalysisResultJsonDto;
 
 export type SubAnalysisDetailDataDto = {
-  // 백엔드 응답 포맷이 혼용되는 기간을 고려해 둘 다 허용
   sub_analysis_id?: string;
   subAnalysisId?: string;
   total_analysis_id?: string;
