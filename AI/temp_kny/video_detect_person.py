@@ -27,12 +27,14 @@ def _iou(a: dict, b: dict) -> float:
 
 def detect_person_from_slow(
     video_path: str,
-    fe_bbox: dict,                     # FE에서 전달된 사용자 바운딩박스 {"x1":..,"y1":..,"x2":..,"y2":..}
-    fe_timestamp_ms: int,              # FE 썸네일 타임스탬프 (ms)
+    fe_bbox: dict,                          # FE에서 전달된 사용자 바운딩박스 {"x1":..,"y1":..,"x2":..,"y2":..}
+    fe_timestamp_ms: int,                   # FE 썸네일 타임스탬프 (ms)
     output_json: str = "person_detection.json",
-    model_name: str = "yolo11n.pt",   # yolo11n / yolo11s / yolo11m / yolo11l / yolo11x
+    output_crop_video: str = "person_crop.mp4",  # 크롭 영상 저장 경로
+    crop_size: tuple = (256, 512),          # 크롭 영상 해상도 (width, height)
+    model_name: str = "yolo11n.pt",        # yolo11n / yolo11s / yolo11m / yolo11l / yolo11x
     conf_threshold: float = 0.3,
-    save_annotated: bool = False,      # True면 바운딩박스 그린 프레임을 images/ 에 저장
+    save_annotated: bool = False,           # True면 바운딩박스 그린 프레임을 images/ 에 저장
 ) -> None:
     """
     슬로우 영상의 매 프레임에서 YOLO 트래킹으로 사용자를 인식하고 추적한다.
@@ -49,9 +51,11 @@ def detect_person_from_slow(
                           {"x1": int, "y1": int, "x2": int, "y2": int}
         fe_timestamp_ms : FE 썸네일 타임스탬프 (ms)
         output_json     : 인식 결과를 저장할 JSON 파일 경로
-        model_name      : 사용할 YOLO 모델 (없으면 자동 다운로드)
-        conf_threshold  : 바운딩박스 최소 신뢰도
-        save_annotated  : True면 어노테이션된 프레임 이미지를 함께 저장
+        output_crop_video : 사용자 크롭 영상 저장 경로
+        crop_size         : 크롭 영상 해상도 (width, height), 기본 (256, 512)
+        model_name        : 사용할 YOLO 모델 (없으면 자동 다운로드)
+        conf_threshold    : 바운딩박스 최소 신뢰도
+        save_annotated    : True면 어노테이션된 프레임 이미지를 함께 저장
     """
 
     PERSON_CLASS_ID = 0  # COCO 기준 person 클래스
@@ -117,6 +121,12 @@ def detect_person_from_slow(
 
     # 타임스탬프에 해당하는 프레임 번호 계산
     ts_frame_idx = int(fe_timestamp_ms / 1000 * fps)
+
+    # ── 크롭 영상 VideoWriter 초기화 ─────────────────────────────────────────
+    crop_w, crop_h = crop_size
+    fourcc     = cv2.VideoWriter_fourcc(*"mp4v")
+    crop_writer = cv2.VideoWriter(output_crop_video, fourcc, fps, (crop_w, crop_h))
+    print(f"[INFO] 크롭 영상 저장 경로: {output_crop_video} ({crop_w}x{crop_h})")
 
     results_all    = []
     frame_idx      = 0
@@ -200,6 +210,16 @@ def detect_person_from_slow(
             "all_persons":      all_persons,
         })
 
+        # ── 크롭 영상 저장 ───────────────────────────────────────────────
+        if user is not None:
+            cx1 = max(0, int(user["x1"]))
+            cy1 = max(0, int(user["y1"]))
+            cx2 = min(w,  int(user["x2"]))
+            cy2 = min(h,  int(user["y2"]))
+            crop = frame[cy1:cy2, cx1:cx2]
+            if crop.size > 0:
+                crop_writer.write(cv2.resize(crop, (crop_w, crop_h)))
+
         # ── 어노테이션 이미지 저장 ────────────────────────────────────────
         if save_annotated:
             annotated = track_result.plot()
@@ -211,6 +231,7 @@ def detect_person_from_slow(
         frame_idx += 1
 
     cap.release()
+    crop_writer.release()
 
     # ── JSON 저장 ─────────────────────────────────────────────────────────────
     with open(output_json, "w", encoding="utf-8") as f:
@@ -221,6 +242,7 @@ def detect_person_from_slow(
     pct      = detected / total * 100 if total else 0
     print(f"\n[DONE] 총 {total}장 처리 | 사용자 추적 성공: {detected} ({pct:.1f}%)")
     print(f"[DONE] 결과 저장: {output_json}")
+    print(f"[DONE] 크롭 영상 저장: {output_crop_video}")
 
 
 if __name__ == "__main__":
