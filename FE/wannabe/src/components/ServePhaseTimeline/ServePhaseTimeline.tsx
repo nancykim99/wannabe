@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { LayoutChangeEvent, Pressable, Text, View } from 'react-native';
+import { useMemo } from 'react';
+import { Pressable, Text, View } from 'react-native';
 
 import { PhaseKey, SERVE_PHASE_LABELS } from '@/constants/ServePhase';
 import type { AnalysisPhaseDto } from '@/types/analysis';
@@ -20,46 +20,59 @@ export default function ServePhaseTimeline({
   phases,
   onPressPhase,
 }: Props) {
-  const [trackWidth, setTrackWidth] = useState(0);
-  // - 서버 phase 구간을 UI 비율로 변환
-  const phaseRatios = useMemo(() => getServePhaseRatios(phases), [phases]);
-  const phaseRatioMap = useMemo(
-    () => new Map(phaseRatios.map((phaseRatio) => [phaseRatio.key, phaseRatio])),
-    [phaseRatios],
-  );
-  // - 점 위치: 시작점, 각 phase 시작점, 종료점
-  const pointRatios = useMemo(
-    () => [0, ...phaseRatios.slice(1).map((phaseRatio) => phaseRatio.startRatio), 1],
-    [phaseRatios],
-  );
-
-  const handleTrackLayout = (e: LayoutChangeEvent) => {
-    setTrackWidth(e.nativeEvent.layout.width);
-  };
-
   const clampedProgress = Math.max(0, Math.min(progress, 1));
+  const segmentCount = SERVE_PHASE_LABELS.length;
+  const phaseRatios = useMemo(() => getServePhaseRatios(phases), [phases]);
+  const visualProgress = useMemo(() => {
+    if (phaseRatios.length === 0) {
+      return clampedProgress;
+    }
+
+    const phaseIndex = phaseRatios.findIndex(
+      (phaseRatio) =>
+        clampedProgress >= phaseRatio.startRatio && clampedProgress <= phaseRatio.endRatio,
+    );
+
+    if (phaseIndex === -1) {
+      if (clampedProgress <= phaseRatios[0].startRatio) {
+        return 0;
+      }
+
+      return 1;
+    }
+
+    const currentRatio = phaseRatios[phaseIndex];
+    const ratioSpan = Math.max(currentRatio.endRatio - currentRatio.startRatio, 0.0001);
+    const localProgress = (clampedProgress - currentRatio.startRatio) / ratioSpan;
+
+    return (phaseIndex + localProgress) / segmentCount;
+  }, [clampedProgress, phaseRatios, segmentCount]);
 
   return (
     <View style={styles.container}>
       <View style={styles.timelineWrapper}>
-        <View style={styles.baseTrack} onLayout={handleTrackLayout} />
-        {/* - 현재 재생 progress 만큼 활성 트랙 표시 */}
-        <View style={[styles.activeTrack, { width: trackWidth * clampedProgress }]} />
-
-        <View style={styles.pointRow}>
-          {pointRatios.map((pointRatio, index) => {
-            const isActive = clampedProgress >= pointRatio;
+        <View style={styles.segmentRow}>
+          {SERVE_PHASE_LABELS.map((phase, index) => {
+            const startRatio = index / segmentCount;
+            const endRatio = (index + 1) / segmentCount;
+            const segmentRatio = endRatio - startRatio;
+            const fillRatio = Math.max(
+              0,
+              Math.min((visualProgress - startRatio) / segmentRatio, 1),
+            );
 
             return (
               <View
-                key={`${pointRatio}-${index}`}
+                key={phase.key}
                 style={[
-                  styles.point,
-                  styles.pointAbsolute,
-                  { left: trackWidth * pointRatio },
-                  isActive && styles.activePoint,
+                  styles.segmentTrack,
+                  styles.segmentEqualWidth,
+                  index < SERVE_PHASE_LABELS.length - 1 && styles.segmentGap,
                 ]}
-              />
+              >
+                <View style={[styles.segmentFill, { flex: fillRatio }]} />
+                <View style={{ flex: 1 - fillRatio }} />
+              </View>
             );
           })}
         </View>
@@ -67,43 +80,17 @@ export default function ServePhaseTimeline({
         <View style={styles.labelRow}>
           {SERVE_PHASE_LABELS.map((phase) => {
             const isActive = currentPhase === phase.key;
-            const phaseRatio = phaseRatioMap.get(phase.key);
 
-            // - 라벨 폭도 실제 phase 길이 비율을 따름
             return (
-              <View
+              <Pressable
                 key={phase.key}
-                style={[
-                  styles.labelItem,
-                  phaseRatio
-                    ? { flex: Math.max(phaseRatio.endRatio - phaseRatio.startRatio, 0.01) }
-                    : null,
-                ]}
+                style={[styles.labelButton, isActive && styles.activeLabelButton]}
+                onPress={() => onPressPhase(phase.key)}
               >
                 <Text style={[styles.labelText, isActive && styles.activeLabelText]}>
                   {phase.label}
                 </Text>
-              </View>
-            );
-          })}
-        </View>
-
-        <View style={styles.touchOverlay}>
-          {SERVE_PHASE_LABELS.map((phase) => {
-            const phaseRatio = phaseRatioMap.get(phase.key);
-
-            // - 탭 영역도 실제 phase 길이 비율을 따름
-            return (
-              <Pressable
-                key={phase.key}
-                style={[
-                  styles.touchSegment,
-                  phaseRatio
-                    ? { flex: Math.max(phaseRatio.endRatio - phaseRatio.startRatio, 0.01) }
-                    : null,
-                ]}
-                onPress={() => onPressPhase(phase.key)}
-              />
+              </Pressable>
             );
           })}
         </View>
