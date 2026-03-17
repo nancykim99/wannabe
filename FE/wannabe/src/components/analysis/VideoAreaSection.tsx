@@ -77,7 +77,16 @@ export default function VideoAreaSection({
 
   useEventListener(player, 'timeUpdate', ({ currentTime: nextCurrentTime }) => {
     setCurrentTime(nextCurrentTime);
-    onTimeUpdate?.(nextCurrentTime);
+    //onTimeUpdate?.(nextCurrentTime);
+    const videoDurationSec = typeof player?.duration === 'number' ? player.duration : null;
+    const syncedTimeForAvatar = mapVideoTimeToTimelineTimeSec(
+      nextCurrentTime,
+      videoDurationSec,
+      timelineDurationMs,
+    );
+
+    // 정규화된 진짜 싱크 시간을 올려줍니다!
+    onTimeUpdate?.(syncedTimeForAvatar);
   });
 
   // - timeline.total_duration_ms 우선 사용

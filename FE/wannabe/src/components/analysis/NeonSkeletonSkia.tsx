@@ -40,6 +40,9 @@ const LA = 27,
 // --- 색상 및 두께 프로필 ---
 // 아바타의 기본 채우기 색상 및 투명도 (반투명 네온 블루)
 const BODY_FILL = 'rgba(0, 180, 255, 0.78)';
+// 우측 팔 강조용 색상 (노란색)
+const RIGHT_ARM_FILL = 'rgba(255, 230, 0, 0.88)';
+
 // 인체 부위별 굵기 비율 배열 (각 배열의 숫자는 뼈대 진행률에 따른 근육의 팽창도를 나타냄)
 const PROFILE_UPPER_ARM = [0.11, 0.14, 0.15, 0.14, 0.11, 0.09]; // 윗팔 삼두/이두 곡선
 const PROFILE_FOREARM = [0.1, 0.11, 0.1, 0.08, 0.06]; // 아랫팔 곡선
@@ -306,7 +309,7 @@ function makeCoreBodyPath(pts: Pt[], sw: number): { path: SkPath; z: number } {
 // --- 공통 렌더링 요소를 하나로 모을 Z-깊이 정렬용 타입 ---
 // 각 인체 부품(몸통, 팔다리, 손발, 관절 붕대)이 자기만의 Z-index를 가지도록 포장
 type ZElement =
-  | { type: 'path'; path: SkPath; z: number; key: string }
+  | { type: 'path'; path: SkPath; z: number; key: string; color?: string }
   | {
       type: 'oval';
       cx: number;
@@ -316,8 +319,9 @@ type ZElement =
       angle: number;
       z: number;
       key: string;
+      color?: string;
     }
-  | { type: 'circle'; cx: number; cy: number; r: number; z: number; key: string };
+  | { type: 'circle'; cx: number; cy: number; r: number; z: number; key: string; color?: string };
 
 export default function NeonSkeletonSkia({ landmarks, width, height }: Props) {
   // --- Aspect Ratio(화면비) 및 크기 보정 변수 설정 ---
@@ -344,8 +348,8 @@ export default function NeonSkeletonSkia({ landmarks, width, height }: Props) {
 
     // 2. 이 원본 기준점이 모바일 화면의 가로세로 폭에 투영되었을 때의 실제 픽셀 위치
     // (여기서 X축은 좌우 비율 너비인 RATIO_X 마법까지 먹인 위치임)
-    const rootScreenX = (-rootRawX / 4 + 0.5) * width * SCALE * RATIO_X;
-    const rootScreenY = (-rootRawY / 4 + 0.5) * height * SCALE;
+    const rootScreenX = rootRawX * width * SCALE * RATIO_X;
+    const rootScreenY = rootRawY * height * SCALE;
 
     // 3. 사용자 화면에서 아바타가 늘 붙박이 점처럼 고정되어 있길 바라는 "목표" 타겟 좌표
     // 테니스 코트 위 적절한 위치: 우측 75% 빈공간 중앙, 세로 높이는 POSITION_Y 변수를 참조
@@ -359,8 +363,8 @@ export default function NeonSkeletonSkia({ landmarks, width, height }: Props) {
     // 5. MediaPipe의 0~1 좌표를 모바일 스크린 X/Y 실제 픽셀 좌표로 최종 변환!
     // -> RATIO_X를 섞어서 어깨 근육을 가로로 불리고, 강제 오프셋으로 우측 바닥에 쾅! 고정시킴
     const mapToScreenOffset = (lm: Landmark): Pt => {
-      const rawScreenX = (-lm.x / 4 + 0.5) * width * SCALE * RATIO_X;
-      const rawScreenY = (-lm.y / 4 + 0.5) * height * SCALE;
+      const rawScreenX = lm.x * width * SCALE * RATIO_X;
+      const rawScreenY = lm.y * height * SCALE;
 
       return {
         x: rawScreenX + offsetX,
@@ -400,12 +404,26 @@ export default function NeonSkeletonSkia({ landmarks, width, height }: Props) {
       { p: makeLimbPath(pts[LK], pts[LA], PROFILE_CALF, sw), id: 'limb-l-calf' },
       { p: makeLimbPath(pts[RK], pts[RA], PROFILE_CALF, sw), id: 'limb-r-calf' },
       { p: makeLimbPath(pts[LS], pts[LE], PROFILE_UPPER_ARM, sw), id: 'limb-l-upper-arm' },
-      { p: makeLimbPath(pts[RS], pts[RE], PROFILE_UPPER_ARM, sw), id: 'limb-r-upper-arm' },
+      {
+        p: makeLimbPath(pts[RS], pts[RE], PROFILE_UPPER_ARM, sw),
+        id: 'limb-r-upper-arm',
+        color: RIGHT_ARM_FILL,
+      },
       { p: makeLimbPath(pts[LE], pts[LW], PROFILE_FOREARM, sw), id: 'limb-l-forearm' },
-      { p: makeLimbPath(pts[RE], pts[RW], PROFILE_FOREARM, sw), id: 'limb-r-forearm' },
+      {
+        p: makeLimbPath(pts[RE], pts[RW], PROFILE_FOREARM, sw),
+        id: 'limb-r-forearm',
+        color: RIGHT_ARM_FILL,
+      },
     ];
     limbData.forEach((limb) => {
-      allElements.push({ type: 'path', path: limb.p.path, z: limb.p.z, key: limb.id });
+      allElements.push({
+        type: 'path',
+        path: limb.p.path,
+        z: limb.p.z,
+        key: limb.id,
+        color: limb.color,
+      });
     });
 
     // 왼쪽 손: 손목->윗팔 방향 각도를 연장해서 그 자리에 타원형(손바닥) 삽입
@@ -441,6 +459,7 @@ export default function NeonSkeletonSkia({ landmarks, width, height }: Props) {
         angle: Math.atan2(rwDy, rwDx),
         z: pts[RW].z || 0,
         key: 'hand-r',
+        color: RIGHT_ARM_FILL,
       });
     }
 
@@ -483,7 +502,7 @@ export default function NeonSkeletonSkia({ landmarks, width, height }: Props) {
     // 인체 팔다리 `makeLimbPath` 다각형 관절 부분이 만나는 곳이 둥글지 못해 틈새가 벌어지는 걸 가림
     const jointDots = [
       { p: pts[LE], r: sw * 0.09, id: 'joint-le' }, // 팔꿈치 은폐막
-      { p: pts[RE], r: sw * 0.09, id: 'joint-re' },
+      { p: pts[RE], r: sw * 0.09, id: 'joint-re', color: RIGHT_ARM_FILL },
       { p: pts[LH], r: sw * 0.17, id: 'joint-lh' }, // 큰 고관절(골반 연결) 은폐막
       { p: pts[RH], r: sw * 0.17, id: 'joint-rh' },
       { p: pts[LK], r: sw * 0.1, id: 'joint-lk' }, // 무릎관절 은폐막
@@ -497,6 +516,7 @@ export default function NeonSkeletonSkia({ landmarks, width, height }: Props) {
         r: jd.r,
         z: jd.p.z || 0,
         key: jd.id,
+        color: jd.color,
       });
     });
 
@@ -522,8 +542,10 @@ export default function NeonSkeletonSkia({ landmarks, width, height }: Props) {
         <Group>
           {/* Z-Depth(원근감) 순서대로 철저하게 정렬된 다면체 배열을 순회하며 진짜 사람처럼 겹쳐 그립니다. */}
           {elements.map((el) => {
+            const elementColor = el.color || BODY_FILL;
+
             if (el.type === 'path') {
-              return <Path key={el.key} path={el.path} color={BODY_FILL} />;
+              return <Path key={el.key} path={el.path} color={elementColor} />;
             }
             if (el.type === 'oval') {
               return (
@@ -536,13 +558,13 @@ export default function NeonSkeletonSkia({ landmarks, width, height }: Props) {
                     y={-el.ry}
                     width={el.rx * 2}
                     height={el.ry * 2}
-                    color={BODY_FILL}
+                    color={elementColor}
                   />
                 </Group>
               );
             }
             if (el.type === 'circle') {
-              return <Circle key={el.key} cx={el.cx} cy={el.cy} r={el.r} color={BODY_FILL} />;
+              return <Circle key={el.key} cx={el.cx} cy={el.cy} r={el.r} color={elementColor} />;
             }
             return null;
           })}

@@ -28,8 +28,8 @@ client.interceptors.request.use(
   async (config: InternalAxiosRequestConfig) => {
     const userId = await getUserId();
 
-    if (userId) {
-      // spread 대신 set()으로 헤더 추가
+    if (userId && !config.headers.has('X-User-Id')) {
+      // spread 대신 set()으로 헤더 추가 (이미 값이 있다면 덮어쓰지 않음)
       config.headers.set('X-User-Id', userId);
     }
 

@@ -1,0 +1,20 @@
+- Tue Mar 17 10:51:34 2026 +0900 / Merge branch 'develop' into feat/FE-S14P21A405-49-캔버스내-아바타-위치-크기-조정
+- Tue Mar 17 10:50:15 2026 +0900 / [FE-S14P21A405] fix: 충돌 해결 및 최신 코드 병합
+- Mon Mar 16 16:54:19 2026 +0900 / Merge branch 'fix/BE-S14P21A405-92-upload-multipart수정' into 'develop'
+- Mon Mar 16 16:52:37 2026 +0900 / [BE-S14P21A405-92] fix: VideoService 매개변수 수정
+- Mon Mar 16 16:41:01 2026 +0900 / Merge branch 'fix/BE-S14P21A405-78-download수정' into 'develop'
+- Mon Mar 16 16:38:40 2026 +0900 / Merge branch 'develop' into 'fix/BE-S14P21A405-78-download수정'
+- Mon Mar 16 15:56:42 2026 +0900 / Merge branch 'fix/FE-S14P21A405-86-분석-상세-조회-api-연동-수정' into 'develop'
+- Mon Mar 16 13:58:24 2026 +0900 / Merge branch 'feat/AI-S14P21A405-62-영상-객체-인식' into 'develop'
+- Mon Mar 16 13:24:19 2026 +0900 / [AI-S14P21A405-62] fix: 화면 비율 수정
+- Mon Mar 16 12:37:53 2026 +0900 / [FE-S14P21A405-86] docs: analysis result json 구조 문서 추가
+- Mon Mar 16 12:37:30 2026 +0900 / [FE-S14P21A405-86] fix: 서브 분석 phase 타임라인 UI 비율 표시 보정
+- Mon Mar 16 12:37:03 2026 +0900 / [FE-S14P21A405-86] fix: 분석 상세 화면의 timeline 기반 재생 동기화 보정
+- Mon Mar 16 12:35:24 2026 +0900 / [FE-S14P21A405-86] fix: analysis timeline 응답 정규화와 타입 처리 보정
+- Mon Mar 16 11:05:13 2026 +0900 / [FE-S14P21A405-86] chore: 안드로이드 cleartext 트래픽 허용 설정 추가
+- Mon Mar 16 11:04:48 2026 +0900 / [FE-S14P21A405-86] refactor: 분석 비디오 영역 재생 로직 정리
+- Mon Mar 16 11:04:10 2026 +0900 / [FE-S14P21A405-86] fix: 분석 상세 페이지에 sub-analysis API 연동
+- Mon Mar 16 11:17:37 2026 +0900 / Merge branch 'feat/BE-S14P21A405-79-영상-업로드-완료-확인-api-개발' into 'develop'
+- Mon Mar 16 11:12:49 2026 +0900 / [BE-S14P21A405-79] test: 영상 업로드 완료 확인 api 테스트 개발
+- Mon Mar 16 11:12:15 2026 +0900 / [BE-S14P21A405-79] feat: 영상 업로드 완료 확인 api 개발
+- Mon Mar 16 10:59:30 2026 +0900 / [FE-S14P21A405-86] refactor: 통합된 분석 API 기준으로 미사용 video API 제거

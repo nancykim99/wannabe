@@ -1,0 +1,5 @@
+env: load .env
+env: export EXPO_PUBLIC_API_BASE_URL
+Starting project at C:\Users\SSAFY\Desktop\0312\S14P21A405\FE\wannabe
+› Port 8081 is being used by another process
+› Skipping dev server
