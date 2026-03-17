@@ -16,6 +16,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ssafy.wannabe.common.exception.BusinessException;
 import com.ssafy.wannabe.common.exception.ErrorCode;
 import com.ssafy.wannabe.common.response.ApiResponse;
+import com.ssafy.wannabe.domain.video.dto.request.VideoMultipartAbortRequest;
 import com.ssafy.wannabe.domain.video.dto.request.VideoMultipartCompleteRequest;
 import com.ssafy.wannabe.domain.video.dto.request.VideoUploadAiRequest;
 import com.ssafy.wannabe.domain.video.dto.request.VideoUploadCompleteRequest;
@@ -153,6 +154,38 @@ public class VideoController {
 
 		return ResponseEntity.ok(ApiResponse.ok("Multipart 업로드가 완료되었습니다.",
 			videoService.completeMultipartUpload(request)));
+	}
+
+	// ── Multipart 업로드 중단 ─────────────────────────────────────────
+
+	@Operation(
+		summary = "Multipart 업로드 중단 (FE/AI 공통)",
+		description = "사용자가 업로드를 강제 중단할 때 호출합니다. MinIO 임시 파트를 즉시 정리하고 DB status를 CANCELLED로 변경합니다."
+	)
+	@ApiResponses({
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Multipart 업로드 중단 성공"),
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "잘못된 요청", content = @Content(schema = @Schema(hidden = true))),
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "헤더 누락", content = @Content(schema = @Schema(hidden = true))),
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "s3Key로 레코드 조회 실패", content = @Content(schema = @Schema(hidden = true))),
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "500", description = "S3 중단 처리 중 오류", content = @Content(schema = @Schema(hidden = true)))
+	})
+	@PostMapping("/multipart/abort")
+	public ResponseEntity<ApiResponse<Void>> abortMultipartUpload(
+		@Parameter(description = "사용자 UUID (FE 요청 시)", in = io.swagger.v3.oas.annotations.enums.ParameterIn.HEADER)
+		@RequestHeader(value = "X-User-Id", required = false) UUID userId,
+		@Parameter(description = "AI 서버 API Key (AI 요청 시)", in = io.swagger.v3.oas.annotations.enums.ParameterIn.HEADER)
+		@RequestHeader(value = "X-AI-Key", required = false) String aiKey,
+		@Valid @org.springframework.web.bind.annotation.RequestBody VideoMultipartAbortRequest request
+	) {
+		if (userId == null && aiKey == null) {
+			throw new BusinessException(ErrorCode.UNAUTHORIZED);
+		}
+		if (aiKey != null && !aiApiKey.equals(aiKey)) {
+			throw new BusinessException(ErrorCode.INVALID_API_KEY);
+		}
+
+		videoService.abortMultipartUpload(request);
+		return ResponseEntity.ok(ApiResponse.ok("Multipart 업로드가 중단되었습니다.", null));
 	}
 
 	// ── 다운로드 Presigned URL ────────────────────────────────────────

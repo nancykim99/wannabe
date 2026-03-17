@@ -2,6 +2,7 @@ package com.ssafy.wannabe.domain.video.service;
 
 import java.util.UUID;
 
+import com.ssafy.wannabe.domain.video.dto.request.VideoMultipartAbortRequest;
 import com.ssafy.wannabe.domain.video.dto.request.VideoMultipartCompleteRequest;
 import com.ssafy.wannabe.domain.video.dto.request.VideoUploadAiRequest;
 import com.ssafy.wannabe.domain.video.dto.request.VideoUploadCompleteRequest;
@@ -18,6 +19,8 @@ public interface VideoService {
 	VideoUploadResponse startAiMultipartUpload(VideoUploadAiRequest request);
 
 	VideoMultipartCompleteResponse completeMultipartUpload(VideoMultipartCompleteRequest request);
+
+	void abortMultipartUpload(VideoMultipartAbortRequest request);
 
 	VideoDownloadResponse getDownloadPresignedUrl(UUID videoId, UUID userId, String aiKey);
 

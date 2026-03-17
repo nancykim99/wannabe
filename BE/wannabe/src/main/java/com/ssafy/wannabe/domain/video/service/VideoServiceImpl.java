@@ -28,6 +28,7 @@ import com.ssafy.wannabe.domain.analysis.repository.TotalAnalysisRepository;
 import com.ssafy.wannabe.domain.analysis.service.AnalysisService;
 import com.ssafy.wannabe.domain.user.entity.User;
 import com.ssafy.wannabe.domain.user.repository.UserRepository;
+import com.ssafy.wannabe.domain.video.dto.request.VideoMultipartAbortRequest;
 import com.ssafy.wannabe.domain.video.dto.request.VideoMultipartCompleteRequest;
 import com.ssafy.wannabe.domain.video.dto.request.VideoUploadAiRequest;
 import com.ssafy.wannabe.domain.video.dto.request.VideoUploadCompleteRequest;
@@ -43,6 +44,7 @@ import com.ssafy.wannabe.domain.wannabe.repository.WannabeRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.AbortMultipartUploadRequest;
 import software.amazon.awssdk.services.s3.model.CompleteMultipartUploadRequest;
 import software.amazon.awssdk.services.s3.model.CompletedMultipartUpload;
 import software.amazon.awssdk.services.s3.model.CompletedPart;
@@ -256,6 +258,30 @@ public class VideoServiceImpl implements VideoService {
 		}
 	}
 
+	// ── Multipart 업로드 중단 ─────────────────────────────────────────
+
+	@Override
+	@Transactional
+	public void abortMultipartUpload(VideoMultipartAbortRequest request) {
+		AbortMultipartUploadRequest abortRequest = AbortMultipartUploadRequest.builder()
+			.bucket(request.bucket())
+			.key(request.objectKey())
+			.uploadId(request.uploadId())
+			.build();
+
+		try {
+			s3Client.abortMultipartUpload(abortRequest);
+			log.info("[VideoService] Multipart 업로드 중단 bucket={}, key={}",
+				request.bucket(), request.objectKey());
+		} catch (Exception e) {
+			log.error("[VideoService] Multipart 업로드 중단 실패 bucket={}, key={}",
+				request.bucket(), request.objectKey(), e);
+			throw new BusinessException(ErrorCode.S3_PRESIGN_FAILED);
+		}
+
+		// DB status → CANCELLED
+		analysisService.cancelByS3Key(request.objectKey());
+	}
 	// ── 다운로드 Presigned URL ────────────────────────────────────────
 
 	@Override
