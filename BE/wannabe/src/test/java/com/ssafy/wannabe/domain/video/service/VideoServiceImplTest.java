@@ -46,6 +46,13 @@ import com.ssafy.wannabe.domain.video.repository.VideoRepository;
 import com.ssafy.wannabe.domain.wannabe.entity.Wannabe;
 import com.ssafy.wannabe.domain.wannabe.repository.WannabeRepository;
 
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.CreateMultipartUploadRequest;
+import software.amazon.awssdk.services.s3.model.CreateMultipartUploadResponse;
+import software.amazon.awssdk.services.s3.presigner.S3Presigner;
+import software.amazon.awssdk.services.s3.presigner.model.PresignedUploadPartRequest;
+import software.amazon.awssdk.services.s3.presigner.model.UploadPartPresignRequest;
+
 public
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -68,6 +75,12 @@ class VideoServiceImplTest {
 	private AnalysisService analysisService;
 	@Mock
 	private AiClient aiClient;
+
+	@Mock
+	private S3Client s3Client;
+
+	@Mock
+	private S3Presigner s3Presigner;
 
 	@InjectMocks
 	private VideoServiceImpl videoService;
@@ -94,7 +107,7 @@ class VideoServiceImplTest {
 	}
 
 	// ════════════════════════════════════════════════════════════════════════
-	// 1. Presigned URL 발급 - FE (createFeUploadPresignedUrl)
+	// 1. Presigned URL 발급 - FE (startFeMultipartUpload)
 	// ════════════════════════════════════════════════════════════════════════
 
 	@Nested
@@ -106,7 +119,7 @@ class VideoServiceImplTest {
 		class Success {
 
 			@Test
-			@DisplayName("TotalAnalyses QUEUED 상태로 저장되고 Presigned URL 반환")
+			@DisplayName("TotalAnalyses QUEUED 상태로 저장되고 Multipart 업로드 시작 반환")
 			void feUpload_success() throws Exception {
 				User mockUser = User.builder().build();
 				Wannabe mockWannabe = Wannabe.builder().name("Federer").build();
@@ -120,22 +133,32 @@ class VideoServiceImplTest {
 					return ta;
 				}).when(totalAnalysisRepository).save(any(TotalAnalyses.class));
 
-				given(s3PresignService.generatePutPresignedUrl(
-					eq(TOTAL_BUCKET), eq(TOTAL_ID + "/" + FILE_NAME), eq("video/mp4")
-				)).willReturn(PRESIGNED_URL);
+				// Multipart 시작 Mock
+				CreateMultipartUploadResponse createResponse = CreateMultipartUploadResponse.builder()
+					.uploadId("mock-upload-id")
+					.build();
+				given(s3Client.createMultipartUpload(any(CreateMultipartUploadRequest.class)))
+					.willReturn(createResponse);
 
-				VideoUploadResponse response = videoService.createFeUploadPresignedUrl(
-					USER_ID, new VideoUploadFeRequest(FILE_NAME, WANNABE_ID, null)
+				// Part Presigned URL Mock
+				PresignedUploadPartRequest presignedPart = mock(PresignedUploadPartRequest.class);
+				given(presignedPart.url()).willReturn(java.net.URI.create(PRESIGNED_URL).toURL());
+				given(s3Presigner.presignUploadPart(any(UploadPartPresignRequest.class)))
+					.willReturn(presignedPart);
+
+				VideoUploadResponse response = videoService.startFeMultipartUpload(
+					USER_ID, new VideoUploadFeRequest(FILE_NAME, WANNABE_ID, 3, null)
 				);
 
 				assertThat(response.analysisId()).isEqualTo(TOTAL_ID);
 				assertThat(response.bucket()).isEqualTo(TOTAL_BUCKET);
 				assertThat(response.s3Key()).isEqualTo(TOTAL_ID + "/" + FILE_NAME);
-				assertThat(response.uploadUrl()).contains("X-Amz-Signature");
+				assertThat(response.uploadId()).isEqualTo("mock-upload-id");
+				assertThat(response.parts()).hasSize(3);
 			}
 
 			@Test
-			@DisplayName("S3PresignService 에 total 버킷과 올바른 s3Key 가 전달된다")
+			@DisplayName("S3Client 에 total 버킷과 올바른 s3Key 가 전달된다")
 			void feUpload_correctBucketAndKey() throws Exception {
 				User mockUser = User.builder().build();
 				Wannabe mockWannabe = Wannabe.builder().name("Federer").build();
@@ -149,22 +172,27 @@ class VideoServiceImplTest {
 					return ta;
 				}).when(totalAnalysisRepository).save(any(TotalAnalyses.class));
 
-				given(s3PresignService.generatePutPresignedUrl(any(), any(), any()))
-					.willReturn(PRESIGNED_URL);
+				CreateMultipartUploadResponse createResponse = CreateMultipartUploadResponse.builder()
+					.uploadId("mock-upload-id")
+					.build();
+				given(s3Client.createMultipartUpload(any(CreateMultipartUploadRequest.class)))
+					.willReturn(createResponse);
 
-				videoService.createFeUploadPresignedUrl(
-					USER_ID, new VideoUploadFeRequest(FILE_NAME, WANNABE_ID, null)
+				PresignedUploadPartRequest presignedPart = mock(PresignedUploadPartRequest.class);
+				given(presignedPart.url()).willReturn(java.net.URI.create(PRESIGNED_URL).toURL());
+				given(s3Presigner.presignUploadPart(any(UploadPartPresignRequest.class)))
+					.willReturn(presignedPart);
+
+				videoService.startFeMultipartUpload(
+					USER_ID, new VideoUploadFeRequest(FILE_NAME, WANNABE_ID, 3, null)
 				);
 
-				ArgumentCaptor<String> bucketCaptor = ArgumentCaptor.forClass(String.class);
-				ArgumentCaptor<String> keyCaptor = ArgumentCaptor.forClass(String.class);
-				ArgumentCaptor<String> ctCaptor = ArgumentCaptor.forClass(String.class);
-				verify(s3PresignService).generatePutPresignedUrl(
-					bucketCaptor.capture(), keyCaptor.capture(), ctCaptor.capture()
-				);
-				assertThat(bucketCaptor.getValue()).isEqualTo(TOTAL_BUCKET);
-				assertThat(keyCaptor.getValue()).isEqualTo(TOTAL_ID + "/" + FILE_NAME);
-				assertThat(ctCaptor.getValue()).isEqualTo("video/mp4");
+				ArgumentCaptor<CreateMultipartUploadRequest> captor =
+					ArgumentCaptor.forClass(CreateMultipartUploadRequest.class);
+				verify(s3Client).createMultipartUpload(captor.capture());
+
+				assertThat(captor.getValue().bucket()).isEqualTo(TOTAL_BUCKET);
+				assertThat(captor.getValue().key()).isEqualTo(TOTAL_ID + "/" + FILE_NAME);
 			}
 		}
 
@@ -177,8 +205,8 @@ class VideoServiceImplTest {
 			void feUpload_userNotFound() {
 				given(userRepository.findById(USER_ID)).willReturn(Optional.empty());
 
-				assertThatThrownBy(() -> videoService.createFeUploadPresignedUrl(
-					USER_ID, new VideoUploadFeRequest(FILE_NAME, WANNABE_ID, null)))
+				assertThatThrownBy(() -> videoService.startFeMultipartUpload(
+					USER_ID, new VideoUploadFeRequest(FILE_NAME, WANNABE_ID, 3, null)))
 					.isInstanceOf(BusinessException.class)
 					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.USER_NOT_FOUND));
@@ -192,8 +220,8 @@ class VideoServiceImplTest {
 				given(userRepository.findById(USER_ID)).willReturn(Optional.of(User.builder().build()));
 				given(wannabeRepository.findById(WANNABE_ID)).willReturn(Optional.empty());
 
-				assertThatThrownBy(() -> videoService.createFeUploadPresignedUrl(
-					USER_ID, new VideoUploadFeRequest(FILE_NAME, WANNABE_ID, null)))
+				assertThatThrownBy(() -> videoService.startFeMultipartUpload(
+					USER_ID, new VideoUploadFeRequest(FILE_NAME, WANNABE_ID, 3, null)))
 					.isInstanceOf(BusinessException.class)
 					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.WANNABE_NOT_FOUND));
@@ -202,11 +230,11 @@ class VideoServiceImplTest {
 			}
 
 			@Test
-			@DisplayName("S3 presign 예외 → S3_PRESIGN_FAILED")
+			@DisplayName("S3 Multipart 시작 실패 → S3_PRESIGN_FAILED")
 			void feUpload_s3PresignFailed() {
 				given(userRepository.findById(USER_ID)).willReturn(Optional.of(User.builder().build()));
-				given(wannabeRepository.findById(WANNABE_ID))
-					.willReturn(Optional.of(Wannabe.builder().name("Federer").build()));
+				given(wannabeRepository.findById(WANNABE_ID)).willReturn(
+					Optional.of(Wannabe.builder().name("Federer").build()));
 
 				doAnswer(inv -> {
 					TotalAnalyses ta = inv.getArgument(0);
@@ -214,11 +242,11 @@ class VideoServiceImplTest {
 					return ta;
 				}).when(totalAnalysisRepository).save(any(TotalAnalyses.class));
 
-				given(s3PresignService.generatePutPresignedUrl(any(), any(), any()))
-					.willThrow(new BusinessException(ErrorCode.S3_PRESIGN_FAILED));
+				given(s3Client.createMultipartUpload(any(CreateMultipartUploadRequest.class)))
+					.willThrow(new RuntimeException("S3 error"));
 
-				assertThatThrownBy(() -> videoService.createFeUploadPresignedUrl(
-					USER_ID, new VideoUploadFeRequest(FILE_NAME, WANNABE_ID, null)))
+				assertThatThrownBy(() -> videoService.startFeMultipartUpload(
+					USER_ID, new VideoUploadFeRequest(FILE_NAME, WANNABE_ID, 3, null)))
 					.isInstanceOf(BusinessException.class)
 					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.S3_PRESIGN_FAILED));
@@ -227,7 +255,7 @@ class VideoServiceImplTest {
 	}
 
 	// ════════════════════════════════════════════════════════════════════════
-	// 2. Presigned URL 발급 - AI (createAiUploadPresignedUrl)
+	// 2. Presigned URL 발급 - AI (startAiMultipartUpload)
 	// ════════════════════════════════════════════════════════════════════════
 
 	@Nested
@@ -239,8 +267,8 @@ class VideoServiceImplTest {
 		class Success {
 
 			@Test
-			@DisplayName("SubAnalyses QUEUED 상태로 저장되고 Presigned URL 반환")
-			void aiUpload_success() {
+			@DisplayName("SubAnalyses 저장되고 Multipart 업로드 시작 반환")
+			void aiUpload_success() throws Exception {
 				given(totalAnalysisRepository.findById(TOTAL_ID))
 					.willReturn(Optional.of(buildTotalAnalyses()));
 
@@ -250,22 +278,31 @@ class VideoServiceImplTest {
 					return sa;
 				}).when(subAnalysisRepository).save(any(SubAnalyses.class));
 
-				given(s3PresignService.generatePutPresignedUrl(eq(SUB_BUCKET), anyString(), anyString()))
-					.willReturn(PRESIGNED_URL);
+				CreateMultipartUploadResponse createResponse = CreateMultipartUploadResponse.builder()
+					.uploadId("mock-upload-id")
+					.build();
+				given(s3Client.createMultipartUpload(any(CreateMultipartUploadRequest.class)))
+					.willReturn(createResponse);
 
-				VideoUploadResponse response = videoService.createAiUploadPresignedUrl(
-					new VideoUploadAiRequest(FILE_NAME, TOTAL_ID, BestWorst.BEST1)
+				PresignedUploadPartRequest presignedPart = mock(PresignedUploadPartRequest.class);
+				given(presignedPart.url()).willReturn(java.net.URI.create(PRESIGNED_URL).toURL());
+				given(s3Presigner.presignUploadPart(any(UploadPartPresignRequest.class)))
+					.willReturn(presignedPart);
+
+				VideoUploadResponse response = videoService.startAiMultipartUpload(
+					new VideoUploadAiRequest(FILE_NAME, TOTAL_ID, BestWorst.BEST1, 3)
 				);
 
 				assertThat(response.analysisId()).isEqualTo(SUB_ID);
 				assertThat(response.bucket()).isEqualTo(SUB_BUCKET);
 				assertThat(response.s3Key()).isEqualTo(SUB_ID + "/" + FILE_NAME);
-				assertThat(response.uploadUrl()).contains("X-Amz-Signature");
+				assertThat(response.uploadId()).isEqualTo("mock-upload-id");
+				assertThat(response.parts()).hasSize(3);
 			}
 
 			@Test
 			@DisplayName("SubAnalyses 에 bestWorst 값이 올바르게 저장된다")
-			void aiUpload_correctBestWorst() {
+			void aiUpload_correctBestWorst() throws Exception {
 				given(totalAnalysisRepository.findById(TOTAL_ID))
 					.willReturn(Optional.of(buildTotalAnalyses()));
 
@@ -275,11 +312,19 @@ class VideoServiceImplTest {
 					return sa;
 				}).when(subAnalysisRepository).save(any(SubAnalyses.class));
 
-				given(s3PresignService.generatePutPresignedUrl(eq(SUB_BUCKET), anyString(), anyString()))
-					.willReturn(PRESIGNED_URL);
+				CreateMultipartUploadResponse createResponse = CreateMultipartUploadResponse.builder()
+					.uploadId("mock-upload-id")
+					.build();
+				given(s3Client.createMultipartUpload(any(CreateMultipartUploadRequest.class)))
+					.willReturn(createResponse);
 
-				videoService.createAiUploadPresignedUrl(
-					new VideoUploadAiRequest(FILE_NAME, TOTAL_ID, BestWorst.BEST2)
+				PresignedUploadPartRequest presignedPart = mock(PresignedUploadPartRequest.class);
+				given(presignedPart.url()).willReturn(java.net.URI.create(PRESIGNED_URL).toURL());
+				given(s3Presigner.presignUploadPart(any(UploadPartPresignRequest.class)))
+					.willReturn(presignedPart);
+
+				videoService.startAiMultipartUpload(
+					new VideoUploadAiRequest(FILE_NAME, TOTAL_ID, BestWorst.BEST2, 3)
 				);
 
 				ArgumentCaptor<SubAnalyses> captor = ArgumentCaptor.forClass(SubAnalyses.class);
@@ -298,8 +343,8 @@ class VideoServiceImplTest {
 			void aiUpload_totalNotFound() {
 				given(totalAnalysisRepository.findById(TOTAL_ID)).willReturn(Optional.empty());
 
-				assertThatThrownBy(() -> videoService.createAiUploadPresignedUrl(
-					new VideoUploadAiRequest(FILE_NAME, TOTAL_ID, BestWorst.BEST1)))
+				assertThatThrownBy(() -> videoService.startAiMultipartUpload(
+					new VideoUploadAiRequest(FILE_NAME, TOTAL_ID, BestWorst.BEST1, 3)))
 					.isInstanceOf(BusinessException.class)
 					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.TOTAL_ANALYSIS_NOT_FOUND));
@@ -308,7 +353,7 @@ class VideoServiceImplTest {
 			}
 
 			@Test
-			@DisplayName("S3 presign 예외 → S3_PRESIGN_FAILED")
+			@DisplayName("S3 Multipart 시작 실패 → S3_PRESIGN_FAILED")
 			void aiUpload_s3PresignFailed() {
 				given(totalAnalysisRepository.findById(TOTAL_ID))
 					.willReturn(Optional.of(buildTotalAnalyses()));
@@ -319,11 +364,11 @@ class VideoServiceImplTest {
 					return sa;
 				}).when(subAnalysisRepository).save(any(SubAnalyses.class));
 
-				given(s3PresignService.generatePutPresignedUrl(any(), any(), any()))
-					.willThrow(new BusinessException(ErrorCode.S3_PRESIGN_FAILED));
+				given(s3Client.createMultipartUpload(any(CreateMultipartUploadRequest.class)))
+					.willThrow(new RuntimeException("S3 error"));
 
-				assertThatThrownBy(() -> videoService.createAiUploadPresignedUrl(
-					new VideoUploadAiRequest(FILE_NAME, TOTAL_ID, BestWorst.BEST1)))
+				assertThatThrownBy(() -> videoService.startAiMultipartUpload(
+					new VideoUploadAiRequest(FILE_NAME, TOTAL_ID, BestWorst.BEST1, 3)))  // ← 여기서 닫아야 함
 					.isInstanceOf(BusinessException.class)
 					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.S3_PRESIGN_FAILED));
