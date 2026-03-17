@@ -2,6 +2,7 @@ package com.ssafy.wannabe.domain.analysis.dto.request;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.ssafy.wannabe.domain.analysis.entity.enums.AnalysisCallbackStatus;
+
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
@@ -23,4 +24,5 @@ public record TotalAnalysisCompleteRequest(
 	@JsonProperty("error_message")
 	String errorMessage
 
-) {}
+) {
+}

@@ -1,12 +1,12 @@
 package com.ssafy.wannabe.domain.analysis.dto.response;
 
+import java.time.LocalDateTime;
+import java.util.UUID;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.ssafy.wannabe.domain.analysis.entity.SubAnalyses;
 import com.ssafy.wannabe.domain.analysis.entity.enums.AnalysisStatus;
 import com.ssafy.wannabe.domain.analysis.entity.enums.BestWorst;
-
-import java.time.LocalDateTime;
-import java.util.UUID;
 
 public record SubAnalysisDetailResponse(
 	UUID subAnalysisId,

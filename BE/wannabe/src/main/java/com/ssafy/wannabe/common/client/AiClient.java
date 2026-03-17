@@ -1,9 +1,9 @@
 package com.ssafy.wannabe.common.client;
 
+import java.util.UUID;
+
 import com.ssafy.wannabe.common.client.dto.AiSubStartRequest;
 import com.ssafy.wannabe.common.client.dto.AiTotalStartRequest;
-
-import java.util.UUID;
 
 /**
  * BE → AI 서버 HTTP 클라이언트 인터페이스.
@@ -13,24 +13,24 @@ import java.util.UUID;
  */
 public interface AiClient {
 
-    /**
-     * ⑧ POST {AI_HOST}/analyses/total/start — 전체 분석 시작 요청.
-     *
-     * <p>AI 는 요청 접수 즉시 202 를 반환하고, 분석 완료 후 콜백으로 결과를 전달한다.</p>
-     *
-     * @param request AI 전달 body
-     * @throws com.ssafy.wannabe.common.exception.BusinessException AI_SERVER_ERROR — AI 서버가 202 외 응답 또는 타임아웃
-     */
-    void startTotalAnalysis(AiTotalStartRequest request);
+	/**
+	 * ⑧ POST {AI_HOST}/analyses/total/start — 전체 분석 시작 요청.
+	 *
+	 * <p>AI 는 요청 접수 즉시 202 를 반환하고, 분석 완료 후 콜백으로 결과를 전달한다.</p>
+	 *
+	 * @param request AI 전달 body
+	 * @throws com.ssafy.wannabe.common.exception.BusinessException AI_SERVER_ERROR — AI 서버가 202 외 응답 또는 타임아웃
+	 */
+	void startTotalAnalysis(AiTotalStartRequest request);
 
-    /**
-     * ⑨ POST {AI_HOST}/analyses/sub/{sub_analysis_id}/start — 클립 분석 시작 요청.
-     *
-     * <p>AI 는 요청 접수 즉시 202 를 반환하고, 분석 완료 후 콜백으로 결과를 전달한다.</p>
-     *
-     * @param subAnalysisId path variable (sub_analyses.id)
-     * @param request       AI 전달 body
-     * @throws com.ssafy.wannabe.common.exception.BusinessException AI_SERVER_ERROR — AI 서버가 202 외 응답 또는 타임아웃
-     */
-    void startSubAnalysis(UUID subAnalysisId, AiSubStartRequest request);
+	/**
+	 * ⑨ POST {AI_HOST}/analyses/sub/{sub_analysis_id}/start — 클립 분석 시작 요청.
+	 *
+	 * <p>AI 는 요청 접수 즉시 202 를 반환하고, 분석 완료 후 콜백으로 결과를 전달한다.</p>
+	 *
+	 * @param subAnalysisId path variable (sub_analyses.id)
+	 * @param request       AI 전달 body
+	 * @throws com.ssafy.wannabe.common.exception.BusinessException AI_SERVER_ERROR — AI 서버가 202 외 응답 또는 타임아웃
+	 */
+	void startSubAnalysis(UUID subAnalysisId, AiSubStartRequest request);
 }

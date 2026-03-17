@@ -1,12 +1,15 @@
 package com.ssafy.wannabe.domain.analysis.controller;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.ssafy.wannabe.common.exception.BusinessException;
-import com.ssafy.wannabe.common.exception.ErrorCode;
-import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisDetailResponse;
-import com.ssafy.wannabe.domain.analysis.entity.enums.AnalysisStatus;
-import com.ssafy.wannabe.domain.analysis.entity.enums.BestWorst;
-import com.ssafy.wannabe.domain.analysis.service.AnalysisService;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.BDDMockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+import java.time.LocalDateTime;
+import java.util.Map;
+import java.util.UUID;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -18,21 +21,13 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
-import java.time.LocalDateTime;
-import java.util.Map;
-import java.util.UUID;
-
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.BDDMockito.given;
-import static org.mockito.BDDMockito.willDoNothing;
-import static org.mockito.BDDMockito.willThrow;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.print;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.ssafy.wannabe.common.exception.BusinessException;
+import com.ssafy.wannabe.common.exception.ErrorCode;
+import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisDetailResponse;
+import com.ssafy.wannabe.domain.analysis.entity.enums.AnalysisStatus;
+import com.ssafy.wannabe.domain.analysis.entity.enums.BestWorst;
+import com.ssafy.wannabe.domain.analysis.service.AnalysisService;
 
 @WebMvcTest(AnalysisController.class)
 @MockBean(JpaMetamodelMappingContext.class)
@@ -49,14 +44,14 @@ class AnalysisControllerTest {
 	@MockBean
 	private AnalysisService analysisService;
 
-	private static final String VALID_AI_KEY      = "test-ai-key";
-	private static final String INVALID_AI_KEY    = "wrong-key";
+	private static final String VALID_AI_KEY = "test-ai-key";
+	private static final String INVALID_AI_KEY = "wrong-key";
 	// users.id
-	private static final UUID USER_ID          = UUID.fromString("aaaaaaaa-0000-0000-0000-000000000001");
+	private static final UUID USER_ID = UUID.fromString("aaaaaaaa-0000-0000-0000-000000000001");
 	// total_analyses.id
 	private static final UUID TOTAL_ANALYSIS_ID = UUID.fromString("cccccccc-0000-0000-0000-000000000001");
 	// sub_analyses.id
-	private static final UUID SUB_ANALYSIS_ID  = UUID.fromString("dddddddd-0000-0000-0000-000000000001");
+	private static final UUID SUB_ANALYSIS_ID = UUID.fromString("dddddddd-0000-0000-0000-000000000001");
 
 	// ════════════════════════════════════════════════════════════════════════
 	// 1. 클립 분석 상세 조회 GET /analyses/sub-analyses/{sub_analysis_id}

@@ -1,8 +1,8 @@
 package com.ssafy.wannabe.common.client.dto;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
-
 import java.util.UUID;
+
+import com.fasterxml.jackson.annotation.JsonProperty;
 
 /**
  * ⑨ POST {AI_HOST}/analyses/sub/{sub_analysis_id}/start 요청 body.
@@ -11,34 +11,35 @@ import java.util.UUID;
  */
 public record AiSubStartRequest(
 
-        @JsonProperty("sub_analysis_id")
-        UUID subAnalysisId,
+	@JsonProperty("sub_analysis_id")
+	UUID subAnalysisId,
 
-        @JsonProperty("total_analysis_id")
-        UUID totalAnalysisId,
+	@JsonProperty("total_analysis_id")
+	UUID totalAnalysisId,
 
-        @JsonProperty("s3_bucket")
-        String s3Bucket,
+	@JsonProperty("s3_bucket")
+	String s3Bucket,
 
-        @JsonProperty("s3_key")
-        String s3Key,
+	@JsonProperty("s3_key")
+	String s3Key,
 
-        @JsonProperty("presignedurl")
-        String presignedUrl,
+	@JsonProperty("presignedurl")
+	String presignedUrl,
 
-        @JsonProperty("best_worst")
-        String bestWorst,
+	@JsonProperty("best_worst")
+	String bestWorst,
 
-        @JsonProperty("wannabe_id")
-        UUID wannabeId,
+	@JsonProperty("wannabe_id")
+	UUID wannabeId,
 
-        @JsonProperty("wannabe_name")
-        String wannabeName,
+	@JsonProperty("wannabe_name")
+	String wannabeName,
 
-        @JsonProperty("wannabe_handedness")
-        String wannabeHandedness,
+	@JsonProperty("wannabe_handedness")
+	String wannabeHandedness,
 
-        @JsonProperty("callback_base_url")
-        String callbackBaseUrl
+	@JsonProperty("callback_base_url")
+	String callbackBaseUrl
 
-) {}
+) {
+}

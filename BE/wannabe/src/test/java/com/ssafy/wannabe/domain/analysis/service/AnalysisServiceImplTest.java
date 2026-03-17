@@ -1,5 +1,22 @@
 package com.ssafy.wannabe.domain.analysis.service;
 
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.BDDMockito.*;
+
+import java.util.Optional;
+import java.util.UUID;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ssafy.wannabe.common.exception.BusinessException;
@@ -20,24 +37,6 @@ import com.ssafy.wannabe.domain.analysis.repository.TotalAnalysisRepository;
 import com.ssafy.wannabe.domain.user.entity.User;
 import com.ssafy.wannabe.domain.wannabe.entity.Wannabe;
 import com.ssafy.wannabe.domain.wannabe.entity.enums.Handedness;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Nested;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
-import org.mockito.junit.jupiter.MockitoSettings;
-import org.mockito.quality.Strictness;
-
-import java.util.Optional;
-import java.util.UUID;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.BDDMockito.given;
-import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -56,12 +55,12 @@ class AnalysisServiceImplTest {
 	@Mock
 	private S3PresignService s3PresignService;
 
-	private static final UUID USER_ID           = UUID.fromString("aaaaaaaa-0000-0000-0000-000000000001");
-	private static final UUID WANNABE_ID        = UUID.fromString("bbbbbbbb-0000-0000-0000-000000000001");
+	private static final UUID USER_ID = UUID.fromString("aaaaaaaa-0000-0000-0000-000000000001");
+	private static final UUID WANNABE_ID = UUID.fromString("bbbbbbbb-0000-0000-0000-000000000001");
 	private static final UUID TOTAL_ANALYSIS_ID = UUID.fromString("cccccccc-0000-0000-0000-000000000001");
-	private static final UUID SUB_ANALYSIS_ID   = UUID.fromString("dddddddd-0000-0000-0000-000000000001");
-	private static final String TOTAL_S3_KEY    = TOTAL_ANALYSIS_ID + "/serve.mp4";
-	private static final String SUB_S3_KEY      = SUB_ANALYSIS_ID + "/clip_best1.mp4";
+	private static final UUID SUB_ANALYSIS_ID = UUID.fromString("dddddddd-0000-0000-0000-000000000001");
+	private static final String TOTAL_S3_KEY = TOTAL_ANALYSIS_ID + "/serve.mp4";
+	private static final String SUB_S3_KEY = SUB_ANALYSIS_ID + "/clip_best1.mp4";
 
 	private static final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -146,7 +145,7 @@ class AnalysisServiceImplTest {
 
 				assertThatThrownBy(() -> analysisService.getSubAnalysisDetail(USER_ID, SUB_ANALYSIS_ID))
 					.isInstanceOf(BusinessException.class)
-					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.SUB_ANALYSIS_NOT_FOUND));
 			}
 
@@ -160,7 +159,7 @@ class AnalysisServiceImplTest {
 
 				assertThatThrownBy(() -> analysisService.getSubAnalysisDetail(otherUserId, SUB_ANALYSIS_ID))
 					.isInstanceOf(BusinessException.class)
-					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.SUB_ANALYSIS_FORBIDDEN));
 			}
 
@@ -173,7 +172,7 @@ class AnalysisServiceImplTest {
 
 				assertThatThrownBy(() -> analysisService.getSubAnalysisDetail(USER_ID, SUB_ANALYSIS_ID))
 					.isInstanceOf(BusinessException.class)
-					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.SUB_ANALYSIS_NOT_SUCCEEDED));
 			}
 
@@ -186,7 +185,7 @@ class AnalysisServiceImplTest {
 
 				assertThatThrownBy(() -> analysisService.getSubAnalysisDetail(USER_ID, SUB_ANALYSIS_ID))
 					.isInstanceOf(BusinessException.class)
-					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.SUB_ANALYSIS_NOT_SUCCEEDED));
 			}
 
@@ -199,7 +198,7 @@ class AnalysisServiceImplTest {
 
 				assertThatThrownBy(() -> analysisService.getSubAnalysisDetail(USER_ID, SUB_ANALYSIS_ID))
 					.isInstanceOf(BusinessException.class)
-					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.SUB_ANALYSIS_NOT_SUCCEEDED));
 			}
 		}
@@ -287,7 +286,7 @@ class AnalysisServiceImplTest {
 
 				assertThatThrownBy(() -> analysisService.completeTotalAnalysis(TOTAL_ANALYSIS_ID, request))
 					.isInstanceOf(BusinessException.class)
-					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.TOTAL_ANALYSIS_NOT_FOUND));
 
 				verify(mockTotalAnalysis, never()).succeed();
@@ -307,7 +306,7 @@ class AnalysisServiceImplTest {
 
 				assertThatThrownBy(() -> analysisService.completeTotalAnalysis(TOTAL_ANALYSIS_ID, request))
 					.isInstanceOf(BusinessException.class)
-					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.ANALYSIS_ALREADY_COMPLETED));
 
 				verify(mockTotalAnalysis, never()).succeed();
@@ -327,7 +326,7 @@ class AnalysisServiceImplTest {
 
 				assertThatThrownBy(() -> analysisService.completeTotalAnalysis(TOTAL_ANALYSIS_ID, request))
 					.isInstanceOf(BusinessException.class)
-					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.ANALYSIS_ALREADY_COMPLETED));
 
 				verify(mockTotalAnalysis, never()).fail(any());
@@ -396,7 +395,7 @@ class AnalysisServiceImplTest {
 
 				assertThatThrownBy(() -> analysisService.completeSubAnalysis(SUB_ANALYSIS_ID, request))
 					.isInstanceOf(BusinessException.class)
-					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.SUB_ANALYSIS_NOT_FOUND));
 			}
 
@@ -413,7 +412,7 @@ class AnalysisServiceImplTest {
 
 				assertThatThrownBy(() -> analysisService.completeSubAnalysis(SUB_ANALYSIS_ID, request))
 					.isInstanceOf(BusinessException.class)
-					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.SUB_ANALYSIS_ALREADY_COMPLETED));
 				verify(mockSubAnalysis, never()).succeed(any());
 			}
@@ -430,7 +429,7 @@ class AnalysisServiceImplTest {
 
 				assertThatThrownBy(() -> analysisService.completeSubAnalysis(SUB_ANALYSIS_ID, request))
 					.isInstanceOf(BusinessException.class)
-					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.SUB_ANALYSIS_ALREADY_COMPLETED));
 				verify(mockSubAnalysis, never()).fail(any());
 			}
@@ -448,7 +447,7 @@ class AnalysisServiceImplTest {
 
 				assertThatThrownBy(() -> analysisService.completeSubAnalysis(SUB_ANALYSIS_ID, request))
 					.isInstanceOf(BusinessException.class)
-					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.SUB_ANALYSIS_INVALID_STATE));
 				verify(mockSubAnalysis, never()).succeed(any());
 			}
@@ -465,7 +464,7 @@ class AnalysisServiceImplTest {
 
 				assertThatThrownBy(() -> analysisService.completeSubAnalysis(SUB_ANALYSIS_ID, request))
 					.isInstanceOf(BusinessException.class)
-					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.SUB_ANALYSIS_RESULT_REQUIRED));
 				verify(mockSubAnalysis, never()).succeed(any());
 			}
@@ -526,7 +525,7 @@ class AnalysisServiceImplTest {
 
 				assertThatThrownBy(() -> analysisService.getTotalAnalysisByS3Key(TOTAL_S3_KEY))
 					.isInstanceOf(BusinessException.class)
-					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.TOTAL_ANALYSIS_NOT_FOUND));
 			}
 
@@ -539,7 +538,7 @@ class AnalysisServiceImplTest {
 
 				assertThatThrownBy(() -> analysisService.getTotalAnalysisByS3Key(TOTAL_S3_KEY))
 					.isInstanceOf(BusinessException.class)
-					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.UPLOAD_ALREADY_PROCESSING));
 			}
 
@@ -552,7 +551,7 @@ class AnalysisServiceImplTest {
 
 				assertThatThrownBy(() -> analysisService.getTotalAnalysisByS3Key(TOTAL_S3_KEY))
 					.isInstanceOf(BusinessException.class)
-					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.UPLOAD_ALREADY_PROCESSING));
 			}
 
@@ -565,7 +564,7 @@ class AnalysisServiceImplTest {
 
 				assertThatThrownBy(() -> analysisService.getTotalAnalysisByS3Key(TOTAL_S3_KEY))
 					.isInstanceOf(BusinessException.class)
-					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.UPLOAD_ALREADY_PROCESSING));
 			}
 
@@ -578,7 +577,7 @@ class AnalysisServiceImplTest {
 
 				assertThatThrownBy(() -> analysisService.getTotalAnalysisByS3Key(TOTAL_S3_KEY))
 					.isInstanceOf(BusinessException.class)
-					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.UPLOAD_ALREADY_PROCESSING));
 			}
 		}
@@ -640,7 +639,7 @@ class AnalysisServiceImplTest {
 
 				assertThatThrownBy(() -> analysisService.getSubAnalysisByS3Key(SUB_S3_KEY))
 					.isInstanceOf(BusinessException.class)
-					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.SUB_ANALYSIS_NOT_FOUND));
 			}
 
@@ -653,7 +652,7 @@ class AnalysisServiceImplTest {
 
 				assertThatThrownBy(() -> analysisService.getSubAnalysisByS3Key(SUB_S3_KEY))
 					.isInstanceOf(BusinessException.class)
-					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.UPLOAD_ALREADY_PROCESSING));
 			}
 
@@ -666,7 +665,7 @@ class AnalysisServiceImplTest {
 
 				assertThatThrownBy(() -> analysisService.getSubAnalysisByS3Key(SUB_S3_KEY))
 					.isInstanceOf(BusinessException.class)
-					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.UPLOAD_ALREADY_PROCESSING));
 			}
 
@@ -679,7 +678,7 @@ class AnalysisServiceImplTest {
 
 				assertThatThrownBy(() -> analysisService.getSubAnalysisByS3Key(SUB_S3_KEY))
 					.isInstanceOf(BusinessException.class)
-					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.UPLOAD_ALREADY_PROCESSING));
 			}
 
@@ -692,7 +691,7 @@ class AnalysisServiceImplTest {
 
 				assertThatThrownBy(() -> analysisService.getSubAnalysisByS3Key(SUB_S3_KEY))
 					.isInstanceOf(BusinessException.class)
-					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.UPLOAD_ALREADY_PROCESSING));
 			}
 		}
@@ -729,7 +728,7 @@ class AnalysisServiceImplTest {
 
 				assertThatThrownBy(() -> analysisService.markTotalAnalysisUploaded(TOTAL_ANALYSIS_ID))
 					.isInstanceOf(BusinessException.class)
-					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.TOTAL_ANALYSIS_NOT_FOUND));
 
 				verify(mockTotalAnalysis, never()).completeUpload();
@@ -759,7 +758,7 @@ class AnalysisServiceImplTest {
 
 				assertThatThrownBy(() -> analysisService.markTotalAnalysisProcessing(TOTAL_ANALYSIS_ID))
 					.isInstanceOf(BusinessException.class)
-					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.TOTAL_ANALYSIS_NOT_FOUND));
 
 				verify(mockTotalAnalysis, never()).startProcessing();
@@ -794,7 +793,7 @@ class AnalysisServiceImplTest {
 
 				assertThatThrownBy(() -> analysisService.markSubAnalysisUploaded(SUB_ANALYSIS_ID))
 					.isInstanceOf(BusinessException.class)
-					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.SUB_ANALYSIS_NOT_FOUND));
 
 				verify(mockSubAnalysis, never()).completeUpload();
@@ -824,7 +823,7 @@ class AnalysisServiceImplTest {
 
 				assertThatThrownBy(() -> analysisService.markSubAnalysisProcessing(SUB_ANALYSIS_ID))
 					.isInstanceOf(BusinessException.class)
-					.satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.SUB_ANALYSIS_NOT_FOUND));
 
 				verify(mockSubAnalysis, never()).startProcessing();
