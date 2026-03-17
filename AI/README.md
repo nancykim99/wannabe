@@ -59,3 +59,11 @@ src/ai/
 ruff check src tests
 pytest tests/ -v
 ```
+
+## Local Serve-Pose Debug
+
+```bash
+PYTHONPATH=src python -m ai.workers.serve_pose_local_debug \
+    --user-video C:/path/to/user.mp4 \
+    --reference-video C:/path/to/reference.mp4
+```

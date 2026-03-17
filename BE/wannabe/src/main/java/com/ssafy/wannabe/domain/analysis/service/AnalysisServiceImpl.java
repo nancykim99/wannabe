@@ -1,19 +1,21 @@
 package com.ssafy.wannabe.domain.analysis.service;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ssafy.wannabe.common.exception.BusinessException;
 import com.ssafy.wannabe.common.exception.ErrorCode;
-import com.ssafy.wannabe.domain.analysis.dto.request.AiCallbackRequest;
-import com.ssafy.wannabe.domain.analysis.dto.response.AnalysisDetailResponse;
-import com.ssafy.wannabe.domain.analysis.entity.Analyses;
+import com.ssafy.wannabe.common.service.S3PresignService;
+import com.ssafy.wannabe.domain.analysis.dto.request.SubAnalysisCompleteRequest;
+import com.ssafy.wannabe.domain.analysis.dto.request.TotalAnalysisCompleteRequest;
+import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisDetailResponse;
+import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisUploadInfo;
+import com.ssafy.wannabe.domain.analysis.dto.response.TotalAnalysisUploadInfo;
+import com.ssafy.wannabe.domain.analysis.entity.SubAnalyses;
+import com.ssafy.wannabe.domain.analysis.entity.TotalAnalyses;
 import com.ssafy.wannabe.domain.analysis.entity.enums.AnalysisCallbackStatus;
 import com.ssafy.wannabe.domain.analysis.entity.enums.AnalysisStatus;
-import com.ssafy.wannabe.domain.analysis.repository.AnalysisRepository;
+import com.ssafy.wannabe.domain.analysis.repository.SubAnalysisRepository;
+import com.ssafy.wannabe.domain.analysis.repository.TotalAnalysisRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,146 +27,183 @@ import java.util.UUID;
 @Transactional(readOnly = true)
 public class AnalysisServiceImpl implements AnalysisService {
 
-	private final AnalysisRepository analysisRepository;
-	private final ObjectMapper objectMapper;
+	// ── 같은 도메인(analysis) 의 Repository 만 직접 주입 ─────────────────────
+	private final SubAnalysisRepository subAnalysisRepository;
+	private final TotalAnalysisRepository totalAnalysisRepository;
 
-	// ✅ 다른 도메인(user, video, wannabe)의 DB 직접 접근이 필요한 경우
-	// 해당 도메인의 Service 를 주입받아 사용합니다. (Repository 직접 의존 금지)
-	// 현재 API 는 Analyses 엔티티에 이미 FK 로 연결된 ID 만 필요하므로
-	// JOIN FETCH 로 한 번에 로딩 후 getId() 를 사용합니다.
-	//
-	// 만약 추후 user 의 닉네임, video 의 URL 등 타 도메인 데이터가 필요해지면:
-	//   private final UserService userService;
-	//   private final VideoService videoService;
-	// 형태로 주입받아 사용하세요.
-
-	@Value("${ai.api-key}")
-	private String validApiKey;
-
-	// ── 분석 상세 조회 ────────────────────────────────────────────────────────
+	// ── 다른 도메인 데이터가 필요하면 해당 도메인 Service 를 주입 ─────────────
+	// (현재는 S3 공통 유틸만 사용)
+	private final S3PresignService s3PresignService;
+	// ── 클립 분석 상세 조회 ───────────────────────────────────────────────────
 
 	@Override
-	public AnalysisDetailResponse getAnalysisDetail(UUID requestUserId, UUID analysisId) {
+	public SubAnalysisDetailResponse getSubAnalysisDetail(UUID requestUserId, UUID subAnalysisId) {
 
-		// 1. 분석 조회
-		Analyses analysis = findAnalysisOrThrow(analysisId);
+		// 1. 클립 분석 조회 (TotalAnalyses → User 까지 JOIN FETCH)
+		SubAnalyses subAnalysis = subAnalysisRepository.findByIdWithUser(subAnalysisId)
+			.orElseThrow(() -> new BusinessException(ErrorCode.SUB_ANALYSIS_NOT_FOUND));
 
-		// 2. 요청자 본인 소유 검증
-		if (!analysis.getUser().getId().equals(requestUserId)) {
-			throw new BusinessException(ErrorCode.ANALYSIS_FORBIDDEN);
+		// 2. 요청자 본인 소유 검증 (TotalAnalyses.user.id 비교)
+		UUID ownerId = subAnalysis.getTotalAnalysis().getUser().getId();
+		if (!ownerId.equals(requestUserId)) {
+			throw new BusinessException(ErrorCode.SUB_ANALYSIS_FORBIDDEN);
 		}
 
-		// 3. resultJson 파싱 (SUCCEEDED 일 때만 존재, 그 외 null)
-		JsonNode resultJson = parseResultJson(analysis);
+		// 3. SUCCEEDED 상태 검증 — 분석이 완료된 클립만 조회 가능
+		if (subAnalysis.getStatus() != AnalysisStatus.SUCCEEDED) {
+			throw new BusinessException(ErrorCode.SUB_ANALYSIS_NOT_SUCCEEDED);
+		}
 
-		return AnalysisDetailResponse.of(analysis, resultJson);
+		// 4. 클립 영상 GET Presigned URL 생성 (common S3PresignService 위임)
+		String presignedUrl = s3PresignService.generateGetPresignedUrl(
+			subAnalysis.getS3Bucket(), subAnalysis.getS3Key()
+		);
+
+		return SubAnalysisDetailResponse.of(subAnalysis, presignedUrl);
 	}
 
-	// ── AI 콜백 — 분석 완료 처리 ──────────────────────────────────────────────
+	// ── 클립 분석 완료 처리 (AI 서버 콜백) ────────────────────────────────────
 
 	@Override
 	@Transactional
-	public void completeAnalysis(String apiKey, UUID analysisId, AiCallbackRequest request) {
+	public void completeSubAnalysis(UUID subAnalysisId, SubAnalysisCompleteRequest request) {
 
-		// 1. AI 서버 인증 키 검증
-		validateApiKey(apiKey);
+		// 1. 클립 분석 조회
+		SubAnalyses subAnalysis = subAnalysisRepository.findById(subAnalysisId)
+			.orElseThrow(() -> new BusinessException(ErrorCode.SUB_ANALYSIS_NOT_FOUND));
 
-		// 2. 분석 조회
-		Analyses analysis = findAnalysisOrThrow(analysisId);
+		// 2. 이미 완료된 분석이면 중복 처리 방지
+		AnalysisStatus currentStatus = subAnalysis.getStatus();
+		if (currentStatus == AnalysisStatus.SUCCEEDED || currentStatus == AnalysisStatus.FAILED) {
+			throw new BusinessException(ErrorCode.SUB_ANALYSIS_ALREADY_COMPLETED);
+		}
 
-		// 3. 이미 완료된 분석인지 검증 (멱등성 보호)
-		validateNotAlreadyCompleted(analysis);
+		// 3. PROCESSING 상태가 아니면 잘못된 호출
+		if (currentStatus != AnalysisStatus.PROCESSING) {
+			throw new BusinessException(ErrorCode.SUB_ANALYSIS_INVALID_STATE);
+		}
 
-		// 4. 상태별 처리
+		// 4. status 분기
 		if (request.status() == AnalysisCallbackStatus.SUCCEEDED) {
-			handleSuccess(analysis, request);
+			// SUCCEEDED 시 result_json 필수
+			if (request.resultJson() == null) {
+				throw new BusinessException(ErrorCode.SUB_ANALYSIS_RESULT_REQUIRED);
+			}
+			subAnalysis.succeed(request.resultJson());
 		} else {
-			handleFailure(analysis, request);
+			// AnalysisCallbackStatus.FAILED
+			subAnalysis.fail(request.errorMessage());
 		}
 
-		log.info("[AI 콜백] analysisId={} → status={}", analysisId, request.status());
+		log.info("[AnalysisService] 클립 분석 완료 처리 subAnalysisId={}, status={}",
+			subAnalysisId, request.status());
 	}
 
-	// ── private helpers ──────────────────────────────────────────────────────
+	// ── 전체 분석 완료 처리 (AI 서버 콜백) ────────────────────────────────────
 
-	/**
-	 * PK 로 Analyses 조회. 없으면 ANALYSIS_NOT_FOUND 예외.
-	 */
-	private Analyses findAnalysisOrThrow(UUID analysisId) {
-		return analysisRepository.findById(analysisId)
-			.orElseThrow(() -> new BusinessException(ErrorCode.ANALYSIS_NOT_FOUND));
-	}
+	@Override
+	@Transactional
+	public void completeTotalAnalysis(UUID totalAnalysisId, TotalAnalysisCompleteRequest request) {
 
-	/**
-	 * AI 서버 API Key 검증.
-	 */
-	private void validateApiKey(String apiKey) {
-		if (!validApiKey.equals(apiKey)) {
-			throw new BusinessException(ErrorCode.INVALID_API_KEY);
-		}
-	}
+		// 1. 전체 분석 조회
+		TotalAnalyses totalAnalysis = totalAnalysisRepository.findById(totalAnalysisId)
+			.orElseThrow(() -> new BusinessException(ErrorCode.TOTAL_ANALYSIS_NOT_FOUND));
 
-	/**
-	 * 이미 SUCCEEDED / FAILED / CANCELLED 상태라면 재처리 방지.
-	 */
-	private void validateNotAlreadyCompleted(Analyses analysis) {
-		AnalysisStatus status = analysis.getStatus();
-		if (status == AnalysisStatus.SUCCEEDED
-			|| status == AnalysisStatus.FAILED
-			|| status == AnalysisStatus.CANCELLED) {
+		// 2. 이미 완료된 분석이면 중복 처리 방지
+		AnalysisStatus currentStatus = totalAnalysis.getStatus();
+		if (currentStatus == AnalysisStatus.SUCCEEDED || currentStatus == AnalysisStatus.FAILED) {
 			throw new BusinessException(ErrorCode.ANALYSIS_ALREADY_COMPLETED);
 		}
+
+		// 3. status 분기
+		if (request.status() == AnalysisCallbackStatus.SUCCEEDED) {
+			totalAnalysis.succeed();
+
+			// 4. SUCCEEDED 시 MinIO total 버킷 원본 영상 삭제
+			//    실패해도 예외를 던지지 않음 → 분석 완료 상태는 항상 보장
+			//    미삭제 오브젝트는 별도 배치로 정리
+			s3PresignService.deleteObjectSilently(
+				totalAnalysis.getS3Bucket(),
+				totalAnalysis.getS3Key()
+			);
+		} else {
+			// AnalysisCallbackStatus.FAILED
+			totalAnalysis.fail(request.errorMessage());
+		}
+
+		log.info("[AnalysisService] 전체 분석 완료 처리 totalAnalysisId={}, status={}",
+			totalAnalysisId, request.status());
 	}
 
-	/**
-	 * SUCCEEDED 처리: result_json 필수 검증 후 엔티티 업데이트.
-	 */
-	private void handleSuccess(Analyses analysis, AiCallbackRequest request) {
-		if (request.resultJson() == null) {
-			throw new BusinessException(ErrorCode.ANALYSIS_RESULT_REQUIRED);
+	// ── upload-complete 흐름 헬퍼 ────────────────────────────────────────────
+
+	@Override
+	@Transactional(readOnly = true)
+	public TotalAnalysisUploadInfo getTotalAnalysisByS3Key(String s3Key) {
+		TotalAnalyses totalAnalysis = totalAnalysisRepository.findByS3KeyWithWannabe(s3Key)
+			.orElseThrow(() -> new BusinessException(ErrorCode.TOTAL_ANALYSIS_NOT_FOUND));
+
+		AnalysisStatus status = totalAnalysis.getStatus();
+		if (status == AnalysisStatus.PROCESSING
+			|| status == AnalysisStatus.SUCCEEDED
+			|| status == AnalysisStatus.FAILED
+			|| status == AnalysisStatus.CANCELLED) {
+			throw new BusinessException(ErrorCode.UPLOAD_ALREADY_PROCESSING);
 		}
-		String resultJsonStr = serializeResultJson(request.resultJson());
-		analysis.succeed(resultJsonStr);
+
+		return TotalAnalysisUploadInfo.from(totalAnalysis);
 	}
 
-	/**
-	 * FAILED 처리: 엔티티 업데이트.
-	 */
-	private void handleFailure(Analyses analysis, AiCallbackRequest request) {
-		analysis.fail(request.errorMessage());
+	@Override
+	@Transactional(readOnly = true)
+	public SubAnalysisUploadInfo getSubAnalysisByS3Key(String s3Key) {
+		SubAnalyses subAnalysis = subAnalysisRepository.findByS3KeyWithTotalAndWannabe(s3Key)
+			.orElseThrow(() -> new BusinessException(ErrorCode.SUB_ANALYSIS_NOT_FOUND));
+
+		AnalysisStatus status = subAnalysis.getStatus();
+		if (status == AnalysisStatus.PROCESSING
+			|| status == AnalysisStatus.SUCCEEDED
+			|| status == AnalysisStatus.FAILED
+			|| status == AnalysisStatus.CANCELLED) {
+			throw new BusinessException(ErrorCode.UPLOAD_ALREADY_PROCESSING);
+		}
+
+		return SubAnalysisUploadInfo.from(subAnalysis);
 	}
 
-	/**
-	 * JsonNode → String 직렬화.
-	 * 실패 시 INVALID_INPUT 예외 (데이터 정합성 문제).
-	 */
-	private String serializeResultJson(JsonNode resultJson) {
-		try {
-			return objectMapper.writeValueAsString(resultJson);
-		} catch (JsonProcessingException e) {
-			log.error("[AI 콜백] result_json 직렬화 실패: {}", e.getMessage());
-			throw new BusinessException(ErrorCode.INVALID_INPUT);
-		}
+	@Override
+	@Transactional
+	public void markTotalAnalysisUploaded(UUID id) {
+		TotalAnalyses totalAnalysis = totalAnalysisRepository.findById(id)
+			.orElseThrow(() -> new BusinessException(ErrorCode.TOTAL_ANALYSIS_NOT_FOUND));
+		totalAnalysis.completeUpload();
+		log.info("[AnalysisService] 전체 분석 UPLOADED 전이 id={}", id);
 	}
 
-	/**
-	 * 분석 상태가 SUCCEEDED 이고 resultJson 문자열이 존재할 때만 JsonNode 로 파싱.
-	 * 그 외 상황에서는 null 반환.
-	 */
-	private JsonNode parseResultJson(Analyses analysis) {
-		if (analysis.getStatus() != AnalysisStatus.SUCCEEDED) {
-			return null;
-		}
-		String raw = analysis.getResultJson();
-		if (raw == null || raw.isBlank()) {
-			return null;
-		}
-		try {
-			return objectMapper.readTree(raw);
-		} catch (Exception e) {
-			// JSON 파싱 실패 시 null 반환 (데이터 정합성 문제는 로깅으로 추적)
-			log.warn("[분석 조회] resultJson 파싱 실패, analysisId={}", analysis.getId());
-			return null;
-		}
+	@Override
+	@Transactional
+	public void markSubAnalysisUploaded(UUID id) {
+		SubAnalyses subAnalysis = subAnalysisRepository.findById(id)
+			.orElseThrow(() -> new BusinessException(ErrorCode.SUB_ANALYSIS_NOT_FOUND));
+		subAnalysis.completeUpload();
+		log.info("[AnalysisService] 클립 분석 UPLOADED 전이 id={}", id);
+	}
+
+	@Override
+	@Transactional
+	public void markTotalAnalysisProcessing(UUID id) {
+		TotalAnalyses totalAnalysis = totalAnalysisRepository.findById(id)
+			.orElseThrow(() -> new BusinessException(ErrorCode.TOTAL_ANALYSIS_NOT_FOUND));
+		totalAnalysis.startProcessing();
+		log.info("[AnalysisService] 전체 분석 PROCESSING 전이 id={}", id);
+	}
+
+	@Override
+	@Transactional
+	public void markSubAnalysisProcessing(UUID id) {
+		SubAnalyses subAnalysis = subAnalysisRepository.findById(id)
+			.orElseThrow(() -> new BusinessException(ErrorCode.SUB_ANALYSIS_NOT_FOUND));
+		subAnalysis.startProcessing();
+		log.info("[AnalysisService] 클립 분석 PROCESSING 전이 id={}", id);
 	}
 }

@@ -49,6 +49,9 @@ public class S3Config {
     @Value("${cloud.aws.s3.endpoint}")
     private String endpoint;
 
+    @Value("${cloud.aws.s3.public-endpoint:${cloud.aws.s3.endpoint}}")
+    private String publicEndpoint;
+
     @Value("${cloud.aws.credentials.access-key}")
     private String accessKey;
 
@@ -61,7 +64,7 @@ public class S3Config {
     @Bean
     public S3Presigner s3Presigner() {
         return S3Presigner.builder()
-                .endpointOverride(URI.create(endpoint))
+                .endpointOverride(URI.create(publicEndpoint))
                 .credentialsProvider(StaticCredentialsProvider.create(
                         AwsBasicCredentials.create(accessKey, secretKey)
                 ))

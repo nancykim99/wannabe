@@ -4,7 +4,7 @@ WORKDIR /app
 
 # ── System dependencies ─────────────────────────────────────────────────────
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends libgl1 libglib2.0-0 && \
+    apt-get install -y --no-install-recommends ffmpeg libgl1 libglib2.0-0 && \
     rm -rf /var/lib/apt/lists/*
 
 # ── Python dependencies ─────────────────────────────────────────────────────
@@ -18,6 +18,7 @@ COPY src ./src
 
 ENV PYTHONPATH=/app/src
 ENV PYTHONUNBUFFERED=1
+ENV DATA_DIR=/app/data
 
 # ── Default: FastAPI mode (override CMD for worker mode) ────────────────────
 # FastAPI mode:

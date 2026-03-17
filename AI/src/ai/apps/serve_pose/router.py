@@ -1,42 +1,53 @@
-"""Serve-pose API router."""
-
 from __future__ import annotations
 
-import uuid
+from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, status
+from fastapi import APIRouter, BackgroundTasks, HTTPException, status
 
-from ai.apps.serve_pose.schemas import ServePoseAccepted, ServePoseRequest
+from ai.apps.serve_pose.schemas import SubAnalysisStartAccepted, SubAnalysisStartRequest
 from ai.apps.serve_pose.service import run_analysis
 from ai.core.logging import get_logger
 
 logger = get_logger(__name__)
 
-router = APIRouter(prefix="/serve-pose", tags=["serve_pose"])
+router = APIRouter(tags=["serve_pose"])
 
 
 @router.post(
-    "/analyze",
-    response_model=ServePoseAccepted,
+    "/analyses/sub/{sub_analysis_id}/start",
+    response_model=SubAnalysisStartAccepted,
     status_code=status.HTTP_202_ACCEPTED,
 )
-async def analyze(
-    payload: ServePoseRequest,
+async def start_sub_analysis(
+    sub_analysis_id: UUID,
+    payload: SubAnalysisStartRequest,
     background_tasks: BackgroundTasks,
-) -> ServePoseAccepted:
-    """Accept a pose analysis request and return immediately.
+) -> SubAnalysisStartAccepted:
+    """포즈 분석 요청을 수락하고 즉시 반환한다."""
+    if sub_analysis_id != payload.sub_analysis_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Path sub_analysis_id does not match request body sub_analysis_id",
+        )
 
-    The actual analysis runs in the background; results are sent via callback.
-    """
-    task_id = uuid.uuid4().hex
-    logger.info("Accepted pose analysis: task_id=%s video=%s", task_id, payload.video_path)
+    logger.info(
+        "Accepted serve-pose sub analysis: sub_analysis_id=%s s3_bucket=%s s3_key=%s",
+        payload.sub_analysis_id,
+        payload.s3_bucket,
+        payload.s3_key,
+    )
 
     background_tasks.add_task(
         run_analysis,
-        task_id=task_id,
-        video_path=payload.video_path,
-        callback_url=payload.callback_url,
-        fps=payload.fps,
+        sub_analysis_id=payload.sub_analysis_id,
+        total_analysis_id=payload.total_analysis_id,
+        s3_bucket=payload.s3_bucket,
+        s3_key=payload.s3_key,
+        best_worst=payload.best_worst,
+        wannabe_id=payload.wannabe_id,
+        wannabe_name=payload.wannabe_name,
+        wannabe_handedness=payload.wannabe_handedness,
+        callback_base_url=payload.callback_base_url,
     )
 
-    return ServePoseAccepted(task_id=task_id)
+    return SubAnalysisStartAccepted(sub_analysis_id=payload.sub_analysis_id)

@@ -1,8 +1,11 @@
 package com.ssafy.wannabe.domain.analysis.controller;
 
+import com.ssafy.wannabe.common.exception.BusinessException;
+import com.ssafy.wannabe.common.exception.ErrorCode;
 import com.ssafy.wannabe.common.response.ApiResponse;
-import com.ssafy.wannabe.domain.analysis.dto.request.AiCallbackRequest;
-import com.ssafy.wannabe.domain.analysis.dto.response.AnalysisDetailResponse;
+import com.ssafy.wannabe.domain.analysis.dto.request.SubAnalysisCompleteRequest;
+import com.ssafy.wannabe.domain.analysis.dto.request.TotalAnalysisCompleteRequest;
+import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisDetailResponse;
 import com.ssafy.wannabe.domain.analysis.service.AnalysisService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -13,6 +16,8 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -26,32 +31,33 @@ public class AnalysisController {
 
 	private final AnalysisService analysisService;
 
-	// ── 분석 상세 조회 ────────────────────────────────────────────────────────
+	@Value("${ai.api-key}")
+	private String aiApiKey;
+
+	// ── 클립 분석 상세 조회 ───────────────────────────────────────────────────
 
 	@Operation(
-		summary = "분석 상세 조회",
-		description = "특정 분석의 전체 정보를 조회합니다."
+		summary = "클립 분석 상세 조회",
+		description = "클립 목록에서 항목 하나를 클릭했을 때 호출합니다. sub_analyses 테이블에서 id 로 단건 조회하여 모든 컬럼을 반환합니다."
 	)
 	@ApiResponses({
 		@io.swagger.v3.oas.annotations.responses.ApiResponse(
 			responseCode = "200",
-			description = "조회 성공"
-			// content 미지정 → springdoc이 실제 반환 타입
-			// ResponseEntity<ApiResponse<AnalysisDetailResponse>> 를 그대로 추론
+			description = "클립 분석 상세 조회 성공"
 		),
 		@io.swagger.v3.oas.annotations.responses.ApiResponse(
 			responseCode = "403",
-			description = "접근 권한 없음",
+			description = "해당 클립 분석에 접근 권한 없음",
 			content = @Content(schema = @Schema())
 		),
 		@io.swagger.v3.oas.annotations.responses.ApiResponse(
 			responseCode = "404",
-			description = "분석을 찾을 수 없음",
+			description = "클립 분석을 찾을 수 없음",
 			content = @Content(schema = @Schema())
 		)
 	})
-	@GetMapping("/{analysis_id}")
-	public ResponseEntity<ApiResponse<AnalysisDetailResponse>> getAnalysisDetail(
+	@GetMapping("/sub-analyses/{sub_analysis_id}")
+	public ResponseEntity<ApiResponse<SubAnalysisDetailResponse>> getSubAnalysisDetail(
 		@Parameter(
 			name = "X-User-Id",
 			description = "요청 사용자 ID",
@@ -62,77 +68,91 @@ public class AnalysisController {
 		@RequestHeader("X-User-Id") UUID xUserId,
 
 		@Parameter(
-			name = "analysis_id",
-			description = "분석 고유 ID",
+			name = "sub_analysis_id",
+			description = "클립 분석 고유 ID (sub_analyses.id)",
 			required = true,
 			in = ParameterIn.PATH,
 			schema = @Schema(type = "string", format = "uuid")
 		)
-		@PathVariable("analysis_id") UUID analysisId
+		@PathVariable("sub_analysis_id") UUID subAnalysisId
 	) {
-		AnalysisDetailResponse response = analysisService.getAnalysisDetail(xUserId, analysisId);
-		return ResponseEntity.ok(ApiResponse.ok("분석 상세 조회 성공", response));
+		SubAnalysisDetailResponse response = analysisService.getSubAnalysisDetail(xUserId, subAnalysisId);
+		return ResponseEntity.ok(ApiResponse.ok("클립 분석 상세 조회 성공", response));
 	}
 
-	// ── AI 콜백 — 분석 완료 처리 ──────────────────────────────────────────────
+	// ── 클립 분석 완료 통보 (AI 서버 콜백) ────────────────────────────────────
+
 	@Operation(
-		summary = "분석 결과 저장 (AI 서버 콜백)",
+		summary = "클립 분석 완료 통보 (AI 서버 전용)",
 		description = """
-			AI 서버가 분석을 완료한 뒤 BE로 결과를 전달하는 내부 콜백 API입니다.
-			- `X-API-Key` 헤더로 AI 서버를 인증합니다.
-			- `status=SUCCEEDED` 이면 `result_json` 이 필수입니다.
-			- `status=FAILED` 이면 `error_message` 를 포함하는 것을 권장합니다.
+			AI 서버가 클립 분석을 마친 뒤 결과를 BE 에 저장 요청합니다.
+ 
+			**처리 순서**
+			1. X-AI-Key 헤더로 AI 서버 인증
+			2. `sub_analyses.status` → `SUCCEEDED` / `FAILED` 로 전이
+			3. SUCCEEDED 시: result_json 저장 (필수)
 			"""
 	)
 	@ApiResponses({
-		@io.swagger.v3.oas.annotations.responses.ApiResponse(
-			responseCode = "200",
-			description = "분석 완료 처리 성공"
-		),
-		@io.swagger.v3.oas.annotations.responses.ApiResponse(
-			responseCode = "400",
-			description = "잘못된 요청 (status=SUCCEEDED 인데 result_json 없음 등)",
-			content = @Content(schema = @Schema())
-		),
-		@io.swagger.v3.oas.annotations.responses.ApiResponse(
-			responseCode = "401",
-			description = "유효하지 않은 API Key",
-			content = @Content(schema = @Schema())
-		),
-		@io.swagger.v3.oas.annotations.responses.ApiResponse(
-			responseCode = "404",
-			description = "분석을 찾을 수 없음",
-			content = @Content(schema = @Schema())
-		),
-		@io.swagger.v3.oas.annotations.responses.ApiResponse(
-			responseCode = "409",
-			description = "이미 완료된 분석",
-			content = @Content(schema = @Schema())
-		)
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "클립 분석 결과가 저장되었습니다."),
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "잘못된 요청 (status 누락 또는 result_json 누락)", content = @Content(schema = @Schema())),
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "X-AI-Key 누락 또는 인증 실패", content = @Content(schema = @Schema())),
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "클립 분석을 찾을 수 없음", content = @Content(schema = @Schema())),
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "이미 완료된 클립 분석 또는 잘못된 상태", content = @Content(schema = @Schema()))
 	})
-	@PostMapping("/{analysis_id}/complete")
-	public ResponseEntity<ApiResponse<Void>> completeAnalysis(
-		@Parameter(
-			name = "X-API-Key",
-			description = "AI 서버 인증 키",
-			required = true,
-			in = ParameterIn.HEADER,
-			schema = @Schema(type = "string")
-		)
-		@RequestHeader("X-API-Key") String apiKey,
+	@PostMapping("/sub/{sub_analysis_id}/complete")
+	public ResponseEntity<ApiResponse<Void>> completeSubAnalysis(
+		@Parameter(name = "X-AI-Key", description = "AI 서버 인증 키", required = true, in = ParameterIn.HEADER, schema = @Schema(type = "string"))
+		@RequestHeader("X-AI-Key") String xAiKey,
 
-		@Parameter(
-			name = "analysis_id",
-			description = "완료 처리할 분석 고유 ID",
-			required = true,
-			in = ParameterIn.PATH,
-			schema = @Schema(type = "string", format = "uuid")
-		)
-		@PathVariable("analysis_id") UUID analysisId,
+		@Parameter(name = "sub_analysis_id", description = "클립 분석 고유 ID (sub_analyses.id)", required = true, in = ParameterIn.PATH, schema = @Schema(type = "string", format = "uuid"))
+		@PathVariable("sub_analysis_id") UUID subAnalysisId,
 
-		@Valid @RequestBody AiCallbackRequest request
+		@Valid @RequestBody SubAnalysisCompleteRequest request
 	) {
-		analysisService.completeAnalysis(apiKey, analysisId, request);
+		if (!aiApiKey.equals(xAiKey)) {
+			throw new BusinessException(ErrorCode.INVALID_API_KEY);
+		}
+
+		analysisService.completeSubAnalysis(subAnalysisId, request);
+		return ResponseEntity.ok(ApiResponse.ok("클립 분석 결과가 저장되었습니다.", null));
+	}
+
+	// ── 전체 분석 완료 통보 (AI 서버 콜백) ────────────────────────────────────
+
+	@Operation(
+		summary = "전체 분석 완료 통보 (AI 서버 전용)",
+		description = """
+			AI 서버가 모든 클립 분석을 마친 뒤 전체 분석 완료를 BE 에 통보합니다.
+ 
+			**처리 순서**
+			1. X-AI-Key 헤더로 AI 서버 인증
+			2. `total_analyses.status` → `SUCCEEDED` / `FAILED` 로 전이
+			3. SUCCEEDED 시: MinIO `total` 버킷에서 원본 영상 삭제 (실패해도 완료 처리는 유지)
+			"""
+	)
+	@ApiResponses({
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "분석 완료 처리 성공"),
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "잘못된 요청 (status 누락 등)", content = @Content(schema = @Schema())),
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "X-AI-Key 누락 또는 인증 실패", content = @Content(schema = @Schema())),
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "전체 분석을 찾을 수 없음", content = @Content(schema = @Schema())),
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "이미 완료된 분석 (SUCCEEDED / FAILED)", content = @Content(schema = @Schema()))
+	})
+	@PostMapping("/total/{total_analysis_id}/complete")
+	public ResponseEntity<ApiResponse<Void>> completeTotalAnalysis(
+		@Parameter(name = "X-AI-Key", description = "AI 서버 인증 키", required = true, in = ParameterIn.HEADER, schema = @Schema(type = "string"))
+		@RequestHeader("X-AI-Key") String xAiKey,
+
+		@Parameter(name = "total_analysis_id", description = "전체 분석 고유 ID (total_analyses.id)", required = true, in = ParameterIn.PATH, schema = @Schema(type = "string", format = "uuid"))
+		@PathVariable("total_analysis_id") UUID totalAnalysisId,
+
+		@Valid @RequestBody TotalAnalysisCompleteRequest request
+	) {
+		if (!aiApiKey.equals(xAiKey)) {
+			throw new BusinessException(ErrorCode.INVALID_API_KEY);
+		}
+
+		analysisService.completeTotalAnalysis(totalAnalysisId, request);
 		return ResponseEntity.ok(ApiResponse.ok("분석 완료 처리 성공", null));
 	}
 }

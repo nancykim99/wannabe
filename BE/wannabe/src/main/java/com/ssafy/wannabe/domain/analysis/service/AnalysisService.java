@@ -1,30 +1,73 @@
 package com.ssafy.wannabe.domain.analysis.service;
 
-import com.ssafy.wannabe.domain.analysis.dto.request.AiCallbackRequest;
-import com.ssafy.wannabe.domain.analysis.dto.response.AnalysisDetailResponse;
+import com.ssafy.wannabe.domain.analysis.dto.request.SubAnalysisCompleteRequest;
+import com.ssafy.wannabe.domain.analysis.dto.request.TotalAnalysisCompleteRequest;
+import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisDetailResponse;
+import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisUploadInfo;
+import com.ssafy.wannabe.domain.analysis.dto.response.TotalAnalysisUploadInfo;
 
 import java.util.UUID;
 
 public interface AnalysisService {
 
 	/**
-	 * 분석 상세 조회
+	 * 클립 분석 상세 조회
+	 *
+	 * <p>sub_analyses 테이블에서 id 로 단건 조회합니다.
+	 * 요청자가 해당 클립의 소유자인지 검증합니다.</p>
 	 *
 	 * @param requestUserId 요청자 ID (X-User-Id 헤더)
-	 * @param analysisId    조회할 분석 ID
-	 * @return 분석 상세 정보
+	 * @param subAnalysisId 조회할 클립 분석 ID (sub_analyses.id)
+	 * @return 클립 분석 상세 정보
 	 */
-	AnalysisDetailResponse getAnalysisDetail(UUID requestUserId, UUID analysisId);
+	SubAnalysisDetailResponse getSubAnalysisDetail(UUID requestUserId, UUID subAnalysisId);
 
 	/**
-	 * AI 서버 콜백 — 분석 완료 처리
+	 * 클립 분석 완료 처리 (AI 서버 콜백)
 	 *
-	 * <p>AI 서버가 분석을 마친 뒤 결과(또는 실패 메시지)를 전달하는 내부 API입니다.
-	 * {@code X-API-Key} 헤더로 AI 서버를 인증한 뒤 호출해야 합니다.</p>
+	 * <p>sub_analyses.status 를 SUCCEEDED / FAILED 로 전이한다.
+	 * SUCCEEDED 시 result_json 을 저장한다.</p>
 	 *
-	 * @param apiKey     요청 헤더의 AI 서버 인증 키 (X-API-Key)
-	 * @param analysisId 완료 처리할 분석 ID
-	 * @param request    콜백 요청 본문 (status, progress_pct, result_json, error_message)
+	 * @param subAnalysisId 클립 분석 ID (sub_analyses.id)
+	 * @param request       완료 통보 요청 (status, result_json, error_message)
 	 */
-	void completeAnalysis(String apiKey, UUID analysisId, AiCallbackRequest request);
+	void completeSubAnalysis(UUID subAnalysisId, SubAnalysisCompleteRequest request);
+
+	/**
+	 * 전체 분석 완료 처리 (AI 서버 콜백)
+	 *
+	 * <p>total_analyses.status 를 SUCCEEDED / FAILED 로 전이한다.
+	 * SUCCEEDED 시 MinIO total 버킷의 원본 영상을 삭제한다.</p>
+	 *
+	 * @param totalAnalysisId 전체 분석 ID (total_analyses.id)
+	 * @param request         완료 통보 요청 (status, progress_pct, error_message)
+	 */
+	void completeTotalAnalysis(UUID totalAnalysisId, TotalAnalysisCompleteRequest request);
+
+	// ── upload-complete 흐름 상태 전이 ──────────────────────────────────────
+
+	/**
+	 * s3Key 로 전체 분석 레코드를 조회한다 (wannabe FETCH JOIN 포함).
+	 * 상태가 PROCESSING 이상이면 409 를 던진다.
+	 */
+	TotalAnalysisUploadInfo getTotalAnalysisByS3Key(String s3Key);
+
+	/**
+	 * s3Key 로 클립 분석 레코드를 조회한다 (totalAnalysis → wannabe FETCH JOIN 포함).
+	 * 상태가 PROCESSING 이상이면 409 를 던진다.
+	 */
+	SubAnalysisUploadInfo getSubAnalysisByS3Key(String s3Key);
+
+	/** 전체 분석 상태를 UPLOADED 로 전이한다. */
+	void markTotalAnalysisUploaded(UUID id);
+
+	/** 클립 분석 상태를 UPLOADED 로 전이한다. */
+	void markSubAnalysisUploaded(UUID id);
+
+	/** 전체 분석 상태를 PROCESSING 으로 전이한다. */
+	void markTotalAnalysisProcessing(UUID id);
+
+	/** 클립 분석 상태를 PROCESSING 으로 전이한다. */
+	void markSubAnalysisProcessing(UUID id);
+
 }
