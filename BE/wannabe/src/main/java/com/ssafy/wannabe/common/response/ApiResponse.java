@@ -1,7 +1,8 @@
 package com.ssafy.wannabe.common.response;
 
-import lombok.Getter;
 import org.springframework.http.HttpStatus;
+
+import lombok.Getter;
 
 @Getter
 public class ApiResponse<T> {

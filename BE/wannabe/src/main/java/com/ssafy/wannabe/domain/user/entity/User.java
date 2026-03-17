@@ -1,7 +1,13 @@
 package com.ssafy.wannabe.domain.user.entity;
 
+import java.util.UUID;
+
+import org.hibernate.annotations.SQLRestriction;
+import org.springframework.data.domain.Persistable;
+
 import com.ssafy.wannabe.common.BaseEntity;
 import com.ssafy.wannabe.domain.user.entity.enums.UserStatus;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -13,10 +19,6 @@ import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
-import org.hibernate.annotations.SQLRestriction;
-import org.springframework.data.domain.Persistable;
-
-import java.util.UUID;
 
 @Entity
 @Table(name = "users")
@@ -25,30 +27,30 @@ import java.util.UUID;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class User extends BaseEntity implements Persistable<UUID> {
 
-    @Id
-    @Column(columnDefinition = "uuid", updatable = false)
-    private UUID id;
+	@Id
+	@Column(columnDefinition = "uuid", updatable = false)
+	private UUID id;
 
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
-    private UserStatus status = UserStatus.ACTIVE;
+	@Enumerated(EnumType.STRING)
+	@Column(nullable = false)
+	private UserStatus status = UserStatus.ACTIVE;
 
-    @Transient
-    private boolean isNew = false;
+	@Transient
+	private boolean isNew = false;
 
-    @Builder
-    public User(UUID id, UserStatus status) {
-        this.id = id;
-        this.status = status != null ? status : UserStatus.ACTIVE;
-        this.isNew = true;
-    }
+	@Builder
+	public User(UUID id, UserStatus status) {
+		this.id = id;
+		this.status = status != null ? status : UserStatus.ACTIVE;
+		this.isNew = true;
+	}
 
-    @Override
-    public boolean isNew() {
-        return isNew;
-    }
+	@Override
+	public boolean isNew() {
+		return isNew;
+	}
 
-    public void updateStatus(UserStatus status) {
-        this.status = status;
-    }
+	public void updateStatus(UserStatus status) {
+		this.status = status;
+	}
 }

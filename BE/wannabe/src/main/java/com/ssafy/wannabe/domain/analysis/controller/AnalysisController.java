@@ -1,5 +1,17 @@
 package com.ssafy.wannabe.domain.analysis.controller;
 
+import java.util.UUID;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
 import com.ssafy.wannabe.common.exception.BusinessException;
 import com.ssafy.wannabe.common.exception.ErrorCode;
 import com.ssafy.wannabe.common.response.ApiResponse;
@@ -7,6 +19,7 @@ import com.ssafy.wannabe.domain.analysis.dto.request.SubAnalysisCompleteRequest;
 import com.ssafy.wannabe.domain.analysis.dto.request.TotalAnalysisCompleteRequest;
 import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisDetailResponse;
 import com.ssafy.wannabe.domain.analysis.service.AnalysisService;
+
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
@@ -16,12 +29,6 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
-
-import java.util.UUID;
 
 @Tag(name = "Analysis", description = "분석 API")
 @RestController
@@ -86,7 +93,7 @@ public class AnalysisController {
 		summary = "클립 분석 완료 통보 (AI 서버 전용)",
 		description = """
 			AI 서버가 클립 분석을 마친 뒤 결과를 BE 에 저장 요청합니다.
- 
+			
 			**처리 순서**
 			1. X-AI-Key 헤더로 AI 서버 인증
 			2. `sub_analyses.status` → `SUCCEEDED` / `FAILED` 로 전이
@@ -124,7 +131,7 @@ public class AnalysisController {
 		summary = "전체 분석 완료 통보 (AI 서버 전용)",
 		description = """
 			AI 서버가 모든 클립 분석을 마친 뒤 전체 분석 완료를 BE 에 통보합니다.
- 
+			
 			**처리 순서**
 			1. X-AI-Key 헤더로 AI 서버 인증
 			2. `total_analyses.status` → `SUCCEEDED` / `FAILED` 로 전이

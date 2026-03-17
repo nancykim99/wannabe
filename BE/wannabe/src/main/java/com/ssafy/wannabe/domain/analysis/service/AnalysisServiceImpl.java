@@ -1,5 +1,10 @@
 package com.ssafy.wannabe.domain.analysis.service;
 
+import java.util.UUID;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
 import com.ssafy.wannabe.common.exception.BusinessException;
 import com.ssafy.wannabe.common.exception.ErrorCode;
 import com.ssafy.wannabe.common.service.S3PresignService;
@@ -14,12 +19,9 @@ import com.ssafy.wannabe.domain.analysis.entity.enums.AnalysisCallbackStatus;
 import com.ssafy.wannabe.domain.analysis.entity.enums.AnalysisStatus;
 import com.ssafy.wannabe.domain.analysis.repository.SubAnalysisRepository;
 import com.ssafy.wannabe.domain.analysis.repository.TotalAnalysisRepository;
+
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-
-import java.util.UUID;
 
 @Slf4j
 @Service

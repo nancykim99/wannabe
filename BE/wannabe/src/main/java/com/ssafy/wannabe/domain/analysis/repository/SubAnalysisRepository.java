@@ -1,14 +1,15 @@
 package com.ssafy.wannabe.domain.analysis.repository;
 
-import com.ssafy.wannabe.domain.analysis.entity.SubAnalyses;
-import com.ssafy.wannabe.domain.analysis.entity.enums.BestWorst;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
-import java.util.List;
-import java.util.Optional;
-import java.util.UUID;
+import com.ssafy.wannabe.domain.analysis.entity.SubAnalyses;
+import com.ssafy.wannabe.domain.analysis.entity.enums.BestWorst;
 
 public interface SubAnalysisRepository extends JpaRepository<SubAnalyses, UUID> {
 

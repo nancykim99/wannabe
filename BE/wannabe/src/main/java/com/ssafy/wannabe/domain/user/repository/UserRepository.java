@@ -1,9 +1,10 @@
 package com.ssafy.wannabe.domain.user.repository;
 
-import com.ssafy.wannabe.domain.user.entity.User;
+import java.util.UUID;
+
 import org.springframework.data.jpa.repository.JpaRepository;
 
-import java.util.UUID;
+import com.ssafy.wannabe.domain.user.entity.User;
 
 public interface UserRepository extends JpaRepository<User, UUID> {
 

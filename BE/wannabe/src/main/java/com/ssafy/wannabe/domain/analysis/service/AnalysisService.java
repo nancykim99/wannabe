@@ -1,12 +1,12 @@
 package com.ssafy.wannabe.domain.analysis.service;
 
+import java.util.UUID;
+
 import com.ssafy.wannabe.domain.analysis.dto.request.SubAnalysisCompleteRequest;
 import com.ssafy.wannabe.domain.analysis.dto.request.TotalAnalysisCompleteRequest;
 import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisDetailResponse;
 import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisUploadInfo;
 import com.ssafy.wannabe.domain.analysis.dto.response.TotalAnalysisUploadInfo;
-
-import java.util.UUID;
 
 public interface AnalysisService {
 
