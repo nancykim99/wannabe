@@ -558,4 +558,154 @@ class VideoControllerTest {
 			verify(videoService, never()).getDownloadPresignedUrl(any(), any(), any());
 		}
 	}
+
+	// ─── Multipart Abort ────────────────────────────────────────────────────────
+
+	@Nested
+	@DisplayName("POST /videos/multipart/abort - Multipart 업로드 중단")
+	class MultipartAbort {
+
+		private static final String URL = "/videos/multipart/abort";
+
+		@Test
+		@DisplayName("FE 요청 - 정상 중단")
+		void abort_success_fe() throws Exception {
+			doNothing().when(videoService).abortMultipartUpload(any());
+
+			String body = objectMapper.writeValueAsString(Map.of(
+				"upload_id", "2~MockUploadId",
+				"object_key", TOTAL_ID + "/serve.mp4",
+				"bucket", "total"
+			));
+
+			mockMvc.perform(post(URL)
+					.header("X-User-Id", USER_ID.toString())
+					.contentType(MediaType.APPLICATION_JSON)
+					.content(body))
+				.andDo(print())
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.code").value(200));
+		}
+
+		@Test
+		@DisplayName("AI 요청 - 정상 중단")
+		void abort_success_ai() throws Exception {
+			doNothing().when(videoService).abortMultipartUpload(any());
+
+			String body = objectMapper.writeValueAsString(Map.of(
+				"upload_id", "2~MockUploadId",
+				"object_key", SUB_ID + "/clip_best1.mp4",
+				"bucket", "sub"
+			));
+
+			mockMvc.perform(post(URL)
+					.header("X-AI-Key", VALID_AI_KEY)
+					.contentType(MediaType.APPLICATION_JSON)
+					.content(body))
+				.andDo(print())
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.code").value(200));
+		}
+
+		@Test
+		@DisplayName("X-User-Id, X-AI-Key 모두 없으면 401")
+		void abort_noAuthHeader() throws Exception {
+			String body = objectMapper.writeValueAsString(Map.of(
+				"upload_id", "2~MockUploadId",
+				"object_key", TOTAL_ID + "/serve.mp4",
+				"bucket", "total"
+			));
+
+			mockMvc.perform(post(URL)
+					.contentType(MediaType.APPLICATION_JSON)
+					.content(body))
+				.andDo(print())
+				.andExpect(status().isUnauthorized())
+				.andExpect(jsonPath("$.code").value(401));
+
+			verify(videoService, never()).abortMultipartUpload(any());
+		}
+
+		@Test
+		@DisplayName("X-AI-Key 값 불일치 → 401")
+		void abort_invalidAiKey() throws Exception {
+			String body = objectMapper.writeValueAsString(Map.of(
+				"upload_id", "2~MockUploadId",
+				"object_key", SUB_ID + "/clip_best1.mp4",
+				"bucket", "sub"
+			));
+
+			mockMvc.perform(post(URL)
+					.header("X-AI-Key", INVALID_AI_KEY)
+					.contentType(MediaType.APPLICATION_JSON)
+					.content(body))
+				.andDo(print())
+				.andExpect(status().isUnauthorized())
+				.andExpect(jsonPath("$.code").value(401));
+
+			verify(videoService, never()).abortMultipartUpload(any());
+		}
+
+		@Test
+		@DisplayName("upload_id 누락 → 400")
+		void abort_missingUploadId() throws Exception {
+			String body = objectMapper.writeValueAsString(Map.of(
+				"object_key", TOTAL_ID + "/serve.mp4",
+				"bucket", "total"
+			));
+
+			mockMvc.perform(post(URL)
+					.header("X-User-Id", USER_ID.toString())
+					.contentType(MediaType.APPLICATION_JSON)
+					.content(body))
+				.andDo(print())
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value(400));
+
+			verify(videoService, never()).abortMultipartUpload(any());
+		}
+
+		@Test
+		@DisplayName("s3Key로 레코드 없음 → 404")
+		void abort_recordNotFound() throws Exception {
+			doThrow(new BusinessException(ErrorCode.TOTAL_ANALYSIS_NOT_FOUND))
+				.when(videoService).abortMultipartUpload(any());
+
+			String body = objectMapper.writeValueAsString(Map.of(
+				"upload_id", "2~MockUploadId",
+				"object_key", TOTAL_ID + "/serve.mp4",
+				"bucket", "total"
+			));
+
+			mockMvc.perform(post(URL)
+					.header("X-User-Id", USER_ID.toString())
+					.contentType(MediaType.APPLICATION_JSON)
+					.content(body))
+				.andDo(print())
+				.andExpect(status().isNotFound())
+				.andExpect(jsonPath("$.code").value(404));
+		}
+
+		@Test
+		@DisplayName("S3 중단 실패 → 500")
+		void abort_s3Failed() throws Exception {
+			doThrow(new BusinessException(ErrorCode.S3_PRESIGN_FAILED))
+				.when(videoService).abortMultipartUpload(any());
+
+			String body = objectMapper.writeValueAsString(Map.of(
+				"upload_id", "2~MockUploadId",
+				"object_key", TOTAL_ID + "/serve.mp4",
+				"bucket", "total"
+			));
+
+			mockMvc.perform(post(URL)
+					.header("X-User-Id", USER_ID.toString())
+					.contentType(MediaType.APPLICATION_JSON)
+					.content(body))
+				.andDo(print())
+				.andExpect(status().isInternalServerError())
+				.andExpect(jsonPath("$.code").value(500));
+		}
+	}
+
 }
