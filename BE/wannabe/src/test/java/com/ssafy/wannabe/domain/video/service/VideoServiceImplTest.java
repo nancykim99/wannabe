@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.BDDMockito.*;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -47,11 +48,16 @@ import com.ssafy.wannabe.domain.wannabe.entity.Wannabe;
 import com.ssafy.wannabe.domain.wannabe.repository.WannabeRepository;
 
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.CompleteMultipartUploadRequest;
+import software.amazon.awssdk.services.s3.model.CompleteMultipartUploadResponse;
 import software.amazon.awssdk.services.s3.model.CreateMultipartUploadRequest;
 import software.amazon.awssdk.services.s3.model.CreateMultipartUploadResponse;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.presigner.model.PresignedUploadPartRequest;
 import software.amazon.awssdk.services.s3.presigner.model.UploadPartPresignRequest;
+
+import com.ssafy.wannabe.domain.video.dto.request.VideoMultipartCompleteRequest;
+import com.ssafy.wannabe.domain.video.dto.response.VideoMultipartCompleteResponse;
 
 public
 @ExtendWith(MockitoExtension.class)
@@ -678,6 +684,83 @@ class VideoServiceImplTest {
 						.isEqualTo(ErrorCode.AI_SERVER_ERROR));
 
 				verify(analysisService, never()).markSubAnalysisProcessing(any());
+			}
+		}
+	}
+
+	// ════════════════════════════════════════════════════════════════════════
+	// 5. Multipart 업로드 완료 (completeMultipartUpload)
+	// ════════════════════════════════════════════════════════════════════════
+
+	@Nested
+	@DisplayName("Multipart 업로드 완료 (completeMultipartUpload)")
+	class CompleteMultipartUpload {
+
+		private static final String UPLOAD_ID = "mock-upload-id";
+
+		private VideoMultipartCompleteRequest buildRequest() {
+			return new VideoMultipartCompleteRequest(
+				UPLOAD_ID,
+				TOTAL_S3_KEY,
+				TOTAL_BUCKET,
+				List.of(
+					new VideoMultipartCompleteRequest.PartETag(1, "\"etag-part1\""),
+					new VideoMultipartCompleteRequest.PartETag(2, "\"etag-part2\"")
+				)
+			);
+		}
+
+		@Nested
+		@DisplayName("정상 케이스")
+		class Success {
+
+			@Test
+			@DisplayName("S3 완료 처리 성공 → objectKey 반환, completed=true")
+			void completeMultipart_success() {
+				given(s3Client.completeMultipartUpload(any(CompleteMultipartUploadRequest.class)))
+					.willReturn(CompleteMultipartUploadResponse.builder().build());
+
+				VideoMultipartCompleteResponse response = videoService.completeMultipartUpload(buildRequest());
+
+				assertThat(response.objectKey()).isEqualTo(TOTAL_S3_KEY);
+				assertThat(response.completed()).isTrue();
+			}
+
+			@Test
+			@DisplayName("S3Client 에 올바른 bucket, key, uploadId, parts 가 전달된다")
+			void completeMultipart_correctS3Request() {
+				given(s3Client.completeMultipartUpload(any(CompleteMultipartUploadRequest.class)))
+					.willReturn(CompleteMultipartUploadResponse.builder().build());
+
+				videoService.completeMultipartUpload(buildRequest());
+
+				ArgumentCaptor<CompleteMultipartUploadRequest> captor =
+					ArgumentCaptor.forClass(CompleteMultipartUploadRequest.class);
+				verify(s3Client).completeMultipartUpload(captor.capture());
+
+				assertThat(captor.getValue().bucket()).isEqualTo(TOTAL_BUCKET);
+				assertThat(captor.getValue().key()).isEqualTo(TOTAL_S3_KEY);
+				assertThat(captor.getValue().uploadId()).isEqualTo(UPLOAD_ID);
+				assertThat(captor.getValue().multipartUpload().parts()).hasSize(2);
+				assertThat(captor.getValue().multipartUpload().parts().get(0).partNumber()).isEqualTo(1);
+				assertThat(captor.getValue().multipartUpload().parts().get(0).eTag()).isEqualTo("\"etag-part1\"");
+			}
+		}
+
+		@Nested
+		@DisplayName("예외 케이스")
+		class Failure {
+
+			@Test
+			@DisplayName("S3 완료 처리 실패 → S3_PRESIGN_FAILED")
+			void completeMultipart_s3Failed() {
+				given(s3Client.completeMultipartUpload(any(CompleteMultipartUploadRequest.class)))
+					.willThrow(new RuntimeException("S3 complete error"));
+
+				assertThatThrownBy(() -> videoService.completeMultipartUpload(buildRequest()))
+					.isInstanceOf(BusinessException.class)
+					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
+						.isEqualTo(ErrorCode.S3_PRESIGN_FAILED));
 			}
 		}
 	}
