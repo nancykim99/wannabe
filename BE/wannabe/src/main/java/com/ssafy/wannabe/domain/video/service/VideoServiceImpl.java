@@ -65,7 +65,7 @@ import software.amazon.awssdk.services.s3.presigner.model.UploadPartPresignReque
 public class VideoServiceImpl implements VideoService {
 
 	private static final String CONTENT_TYPE = "video/mp4";
-	private static final Duration PRESIGN_DURATION = Duration.ofSeconds(300);
+	private static final Duration PRESIGN_DURATION = Duration.ofSeconds(3600);
 
 	private final UserRepository userRepository;
 	private final WannabeRepository wannabeRepository;
