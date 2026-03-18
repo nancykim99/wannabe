@@ -19,10 +19,22 @@ try:
 except ModuleNotFoundError:  # pragma: no cover - exercised at runtime environment.
     tf = None  # type: ignore[assignment]
 
+try:
+    import onnxruntime as ort
+except ModuleNotFoundError:  # pragma: no cover - exercised at runtime environment.
+    ort = None  # type: ignore[assignment]
+
 
 EXCLUDED_KEYPOINTS = ("left_eye", "right_eye", "left_ear", "right_ear")
 CLASS_INDEX_SERVE = 3
 EXPECTED_FEATURE_LENGTH = 26
+YOLO_INPUT_SIZE = 640
+YOLO_PERSON_CLASS_ID = 0
+YOLO_CONFIDENCE_THRESHOLD = 0.25
+YOLO_NMS_THRESHOLD = 0.45
+ROI_PADDING_RATIO = 0.30
+ROI_MIN_COVERAGE_RATIO = 0.40
+CropBox = tuple[int, int, int, int]
 
 
 def _require_runtime_dependencies() -> None:
@@ -36,6 +48,11 @@ def _require_runtime_dependencies() -> None:
             "tensorflow-cpu is required to run MoveNet and tennis_rnn.h5. "
             "Install dependencies from AI/requirements-serve-pose.txt."
         )
+    if ort is None:
+        raise RuntimeError(
+            "onnxruntime is required to run YOLO person detection. "
+            "Install dependencies from AI/requirements-serve-pose.txt."
+        )
 
 
 @dataclass(frozen=True)
@@ -44,93 +61,348 @@ class ServeEvent:
     serve_probability: float
 
 
-class RoI:
-    """Track a square region-of-interest around player keypoints."""
+@dataclass(frozen=True)
+class PersonDetection:
+    box: CropBox
+    confidence: float
 
-    def __init__(self, shape: tuple[int, int, int]) -> None:
-        self.frame_width = shape[1]
-        self.frame_height = shape[0]
-        self.width = self.frame_width
-        self.height = self.frame_height
-        self.center_x = shape[1] // 2
-        self.center_y = shape[0] // 2
 
-    def extract_subframe(self, frame: np.ndarray) -> np.ndarray:
-        top = max(0, self.center_y - self.height // 2)
-        bottom = min(self.frame_height, self.center_y + self.height // 2)
-        left = max(0, self.center_x - self.width // 2)
-        right = min(self.frame_width, self.center_x + self.width // 2)
-        return frame[top:bottom, left:right]
+@dataclass(frozen=True)
+class ResizePadMeta:
+    source_width: int
+    source_height: int
+    target_width: int
+    target_height: int
+    scale: float
+    pad_x: float
+    pad_y: float
 
-    def transform_to_subframe_coordinates(self, keypoints_from_tf: np.ndarray) -> np.ndarray:
-        keypoints_pixels = np.squeeze(
-            np.multiply(keypoints_from_tf, [self.width, self.width, 1])
-        ) - np.array([(self.width - self.height) // 2, 0, 0])
-        return keypoints_pixels
 
-    def transform_to_frame_coordinates(self, keypoints_from_tf: np.ndarray) -> np.ndarray:
-        keypoints_pixels_subframe = self.transform_to_subframe_coordinates(keypoints_from_tf)
-        keypoints_pixels_frame = keypoints_pixels_subframe.copy()
-        keypoints_pixels_frame[:, 0] += self.center_y - self.height // 2
-        keypoints_pixels_frame[:, 1] += self.center_x - self.width // 2
-        return keypoints_pixels_frame
+def _sanitize_crop_box(
+    box: CropBox,
+    *,
+    frame_width: int,
+    frame_height: int,
+) -> CropBox:
+    left, top, right, bottom = box
+    left = max(0, min(int(left), max(frame_width - 1, 0)))
+    top = max(0, min(int(top), max(frame_height - 1, 0)))
+    right = max(left + 1, min(int(right), frame_width))
+    bottom = max(top + 1, min(int(bottom), frame_height))
+    return (left, top, right, bottom)
 
-    def update(self, keypoints_pixels: np.ndarray) -> None:
-        visible_keypoints = keypoints_pixels[keypoints_pixels[:, 2] > 0]
-        if visible_keypoints.size == 0:
-            self.reset()
-            return
 
-        min_x = int(np.min(visible_keypoints[:, 1]))
-        min_y = int(np.min(visible_keypoints[:, 0]))
-        max_x = int(np.max(visible_keypoints[:, 1]))
-        max_y = int(np.max(visible_keypoints[:, 0]))
+def _expand_crop_box(
+    box: CropBox,
+    *,
+    frame_width: int,
+    frame_height: int,
+    padding_ratio: float,
+    min_coverage_ratio: float,
+) -> CropBox:
+    left, top, right, bottom = _sanitize_crop_box(
+        box,
+        frame_width=frame_width,
+        frame_height=frame_height,
+    )
+    width = max(right - left, 1)
+    height = max(bottom - top, 1)
+    center_x = (left + right) / 2.0
+    center_y = (top + bottom) / 2.0
+    target_width = max(width * (1.0 + 2.0 * padding_ratio), frame_width * min_coverage_ratio)
+    target_height = max(
+        height * (1.0 + 2.0 * padding_ratio), frame_height * min_coverage_ratio
+    )
+    expanded = (
+        int(round(center_x - target_width / 2.0)),
+        int(round(center_y - target_height / 2.0)),
+        int(round(center_x + target_width / 2.0)),
+        int(round(center_y + target_height / 2.0)),
+    )
+    return _sanitize_crop_box(
+        expanded,
+        frame_width=frame_width,
+        frame_height=frame_height,
+    )
 
-        prob_mean = float(np.mean(visible_keypoints[:, 2]))
-        if self.width != self.frame_width and prob_mean < 0.3:
-            self.reset()
-            return
 
-        next_width = int((max_x - min_x) * 1.3)
-        next_height = int((max_y - min_y) * 1.3)
+def _pose_crop_from_person_box(
+    person_box: CropBox,
+    *,
+    frame_width: int,
+    frame_height: int,
+) -> CropBox:
+    return _expand_crop_box(
+        person_box,
+        frame_width=frame_width,
+        frame_height=frame_height,
+        padding_ratio=ROI_PADDING_RATIO,
+        min_coverage_ratio=ROI_MIN_COVERAGE_RATIO,
+    )
 
-        if next_height < 150 or next_width < 10:
-            self.reset()
-            return
 
-        next_square = max(next_width, next_height)
-        next_square = max(2, next_square)
+def _select_lowest_person_box(detections: list[PersonDetection]) -> CropBox:
+    selected = max(
+        detections,
+        key=lambda item: (
+            (item.box[1] + item.box[3]) / 2.0,
+            item.confidence,
+            item.box[3] - item.box[1],
+        ),
+    )
+    return selected.box
 
-        center_x = (min_x + max_x) // 2
-        center_y = (min_y + max_y) // 2
 
-        half = next_square // 2
-        if center_x + half >= self.frame_width:
-            center_x = self.frame_width - half - 1
-        if center_x - half < 0:
-            center_x = half + 1
-        if center_y + half >= self.frame_height:
-            center_y = self.frame_height - half - 1
-        if center_y - half < 0:
-            center_y = half + 1
+def _resolve_yolo_input_size(input_shape: list[Any]) -> int:
+    if len(input_shape) >= 4:
+        height = input_shape[-2]
+        width = input_shape[-1]
+        if isinstance(height, int) and height > 0 and isinstance(width, int) and width > 0:
+            return int(max(height, width))
 
-        if center_x + half >= self.frame_width or center_y + half >= self.frame_height:
-            self.reset()
-            return
-        if center_x - half < 0 or center_y - half < 0:
-            self.reset()
-            return
+    for dim in reversed(input_shape):
+        if isinstance(dim, int) and dim >= 32:
+            return int(dim)
+    return YOLO_INPUT_SIZE
 
-        self.center_x = center_x
-        self.center_y = center_y
-        self.width = next_square
-        self.height = next_square
 
-    def reset(self) -> None:
-        self.width = self.frame_width
-        self.height = self.frame_height
-        self.center_x = self.frame_width // 2
-        self.center_y = self.frame_height // 2
+def _prepare_yolo_input(
+    image_bgr: np.ndarray,
+    *,
+    input_size: int,
+) -> tuple[np.ndarray, float, int, int]:
+    if cv2 is None:  # pragma: no cover - exercised only at runtime.
+        raise RuntimeError("OpenCV is not available.")
+
+    image_height, image_width = image_bgr.shape[:2]
+    if image_height <= 0 or image_width <= 0:
+        raise RuntimeError("Invalid image shape for YOLO input.")
+
+    scale = min(input_size / image_width, input_size / image_height)
+    resized_width = max(1, int(round(image_width * scale)))
+    resized_height = max(1, int(round(image_height * scale)))
+    resized = cv2.resize(
+        image_bgr,
+        (resized_width, resized_height),
+        interpolation=cv2.INTER_LINEAR,
+    )
+
+    canvas = np.full((input_size, input_size, 3), 114, dtype=np.uint8)
+    pad_x = (input_size - resized_width) // 2
+    pad_y = (input_size - resized_height) // 2
+    canvas[pad_y : pad_y + resized_height, pad_x : pad_x + resized_width] = resized
+
+    rgb = cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB)
+    tensor = rgb.astype(np.float32) / 255.0
+    tensor = np.transpose(tensor, (2, 0, 1))[None, ...]
+    return tensor, scale, pad_x, pad_y
+
+
+def _flatten_nms_indices(indices: Any) -> list[int]:
+    if indices is None:
+        return []
+    if isinstance(indices, tuple):
+        if not indices:
+            return []
+        indices = indices[0]
+    if hasattr(indices, "flatten"):
+        return [int(index) for index in indices.flatten().tolist()]
+    return [int(index) for index in indices]
+
+
+def _decode_yolo_predictions(
+    prediction: Any,
+    *,
+    scale: float,
+    pad_x: int,
+    pad_y: int,
+    image_width: int,
+    image_height: int,
+) -> list[PersonDetection]:
+    if cv2 is None:  # pragma: no cover - exercised only at runtime.
+        raise RuntimeError("OpenCV is not available.")
+
+    raw = np.array(prediction)
+    squeezed = np.squeeze(raw)
+    if squeezed.ndim == 1:
+        return []
+
+    if squeezed.ndim == 2:
+        rows = squeezed
+    elif squeezed.ndim == 3:
+        rows = squeezed[0]
+    else:
+        return []
+
+    if rows.ndim != 2:
+        return []
+    if rows.shape[0] < rows.shape[1] and rows.shape[0] in (6, 7, 84, 85):
+        rows = rows.T
+    if rows.shape[1] < 6:
+        return []
+
+    candidate_boxes_xyxy: list[CropBox] = []
+    candidate_boxes_xywh: list[list[int]] = []
+    candidate_confidences: list[float] = []
+    for row in rows:
+        class_id = -1
+        confidence = 0.0
+        if rows.shape[1] == 6:
+            x1, y1, x2, y2, confidence, class_id_raw = row[:6]
+            class_id = int(class_id_raw)
+            box_x1 = float(x1)
+            box_y1 = float(y1)
+            box_x2 = float(x2)
+            box_y2 = float(y2)
+        elif rows.shape[1] >= 85:
+            center_x, center_y, box_width, box_height, objectness = row[:5]
+            class_scores = row[5:]
+            class_id = int(np.argmax(class_scores))
+            confidence = float(objectness) * float(class_scores[class_id])
+            box_x1 = float(center_x - box_width / 2.0)
+            box_y1 = float(center_y - box_height / 2.0)
+            box_x2 = float(center_x + box_width / 2.0)
+            box_y2 = float(center_y + box_height / 2.0)
+        else:
+            center_x, center_y, box_width, box_height = row[:4]
+            class_scores = row[4:]
+            class_id = int(np.argmax(class_scores))
+            confidence = float(class_scores[class_id])
+            box_x1 = float(center_x - box_width / 2.0)
+            box_y1 = float(center_y - box_height / 2.0)
+            box_x2 = float(center_x + box_width / 2.0)
+            box_y2 = float(center_y + box_height / 2.0)
+
+        if class_id != YOLO_PERSON_CLASS_ID or confidence < YOLO_CONFIDENCE_THRESHOLD:
+            continue
+
+        mapped_x1 = int(round((box_x1 - pad_x) / scale))
+        mapped_y1 = int(round((box_y1 - pad_y) / scale))
+        mapped_x2 = int(round((box_x2 - pad_x) / scale))
+        mapped_y2 = int(round((box_y2 - pad_y) / scale))
+        mapped_box = _sanitize_crop_box(
+            (mapped_x1, mapped_y1, mapped_x2, mapped_y2),
+            frame_width=image_width,
+            frame_height=image_height,
+        )
+        box_left, box_top, box_right, box_bottom = mapped_box
+        box_width = max(box_right - box_left, 1)
+        box_height = max(box_bottom - box_top, 1)
+        candidate_boxes_xyxy.append(mapped_box)
+        candidate_boxes_xywh.append([box_left, box_top, box_width, box_height])
+        candidate_confidences.append(float(confidence))
+
+    if not candidate_boxes_xyxy:
+        return []
+
+    nms_indices = cv2.dnn.NMSBoxes(
+        candidate_boxes_xywh,
+        candidate_confidences,
+        YOLO_CONFIDENCE_THRESHOLD,
+        YOLO_NMS_THRESHOLD,
+    )
+    selected_indices = _flatten_nms_indices(nms_indices)
+    if not selected_indices:
+        return []
+
+    return [
+        PersonDetection(
+            box=candidate_boxes_xyxy[index],
+            confidence=candidate_confidences[index],
+        )
+        for index in selected_indices
+        if 0 <= index < len(candidate_boxes_xyxy)
+    ]
+
+
+class YoloPersonDetector:
+    def __init__(self, model_path: Path) -> None:
+        _require_runtime_dependencies()
+        if ort is None:  # pragma: no cover - guarded by dependency check.
+            raise RuntimeError("onnxruntime is not available.")
+
+        self.model_path = model_path.resolve()
+        self.session = ort.InferenceSession(
+            str(self.model_path), providers=["CPUExecutionProvider"]
+        )
+        input_meta = self.session.get_inputs()[0]
+        self.input_name = str(input_meta.name)
+        self.input_size = _resolve_yolo_input_size(list(input_meta.shape))
+
+    def detect(self, image_bgr: np.ndarray) -> list[PersonDetection]:
+        tensor, scale, pad_x, pad_y = _prepare_yolo_input(
+            image_bgr, input_size=self.input_size
+        )
+        outputs = self.session.run(None, {self.input_name: tensor})
+        if not outputs:
+            return []
+        image_height, image_width = image_bgr.shape[:2]
+        return _decode_yolo_predictions(
+            outputs[0],
+            scale=scale,
+            pad_x=pad_x,
+            pad_y=pad_y,
+            image_width=image_width,
+            image_height=image_height,
+        )
+
+
+def _detect_person_boxes_in_region(
+    frame: np.ndarray,
+    *,
+    detect_person: Callable[[np.ndarray], list[PersonDetection]],
+    region: CropBox,
+) -> list[PersonDetection]:
+    frame_height, frame_width = frame.shape[:2]
+    region = _sanitize_crop_box(region, frame_width=frame_width, frame_height=frame_height)
+    left, top, right, bottom = region
+    roi = frame[top:bottom, left:right]
+    if roi.size == 0:
+        return []
+
+    mapped: list[PersonDetection] = []
+    for detection in detect_person(roi):
+        box_left, box_top, box_right, box_bottom = detection.box
+        mapped_box = _sanitize_crop_box(
+            (
+                left + box_left,
+                top + box_top,
+                left + box_right,
+                top + box_bottom,
+            ),
+            frame_width=frame_width,
+            frame_height=frame_height,
+        )
+        mapped.append(PersonDetection(box=mapped_box, confidence=detection.confidence))
+    return mapped
+
+
+def _select_person_box_with_fallback(
+    frame: np.ndarray,
+    *,
+    detect_person: Callable[[np.ndarray], list[PersonDetection]],
+    last_person_box: CropBox | None,
+) -> tuple[CropBox | None, str]:
+    frame_height, frame_width = frame.shape[:2]
+    full_frame = (0, 0, frame_width, frame_height)
+
+    if last_person_box is not None:
+        tracked = _detect_person_boxes_in_region(
+            frame,
+            detect_person=detect_person,
+            region=last_person_box,
+        )
+        if tracked:
+            return _select_lowest_person_box(tracked), "tracked"
+
+    full = _detect_person_boxes_in_region(
+        frame,
+        detect_person=detect_person,
+        region=full_frame,
+    )
+    if full:
+        return _select_lowest_person_box(full), "full"
+    return None, "miss"
 
 
 class MoveNetPoseExtractor:
@@ -180,7 +452,6 @@ class MoveNetPoseExtractor:
     def __init__(
         self,
         model_path: Path,
-        frame_shape: tuple[int, int, int],
         input_scale: str = "auto",
     ) -> None:
         _require_runtime_dependencies()
@@ -204,26 +475,35 @@ class MoveNetPoseExtractor:
         self.input_height = int(input_shape[1])
         self.input_width = int(input_shape[2])
 
-        self.roi = RoI(frame_shape)
         self.keypoints_with_scores = np.zeros((1, 1, 17, 3), dtype=np.float32)
         self.keypoints_pixels_frame = np.zeros((17, 3), dtype=np.float32)
+        self.last_pose_crop_box: CropBox | None = None
 
-    def extract(self, frame: np.ndarray) -> None:
+    def extract(self, frame: np.ndarray, *, crop_box: CropBox) -> None:
         if tf is None:  # pragma: no cover - guarded by _require_runtime_dependencies.
             raise RuntimeError("TensorFlow is not available.")
 
-        subframe = self.roi.extract_subframe(frame)
+        frame_height, frame_width = frame.shape[:2]
+        crop_box = _sanitize_crop_box(
+            crop_box,
+            frame_width=frame_width,
+            frame_height=frame_height,
+        )
+        left, top, right, bottom = crop_box
+        subframe = frame[top:bottom, left:right]
         if subframe.size == 0:
-            self.roi.reset()
-            subframe = self.roi.extract_subframe(frame)
-        input_image = self._prepare_input(subframe)
+            raise RuntimeError("MoveNet crop is empty after sanitization.")
+        input_image, resize_meta = self._prepare_input(subframe)
 
         self.interpreter.set_tensor(self.input_index, input_image)
         self.interpreter.invoke()
         self.keypoints_with_scores = self.interpreter.get_tensor(self.output_index)
-        self.keypoints_pixels_frame = self.roi.transform_to_frame_coordinates(
-            self.keypoints_with_scores
+        self.keypoints_pixels_frame = self._transform_to_frame_coordinates(
+            self.keypoints_with_scores,
+            crop_box=crop_box,
+            resize_meta=resize_meta,
         )
+        self.last_pose_crop_box = crop_box
 
     def discard(self, keypoints: tuple[str, ...]) -> None:
         for keypoint in keypoints:
@@ -231,10 +511,11 @@ class MoveNetPoseExtractor:
             self.keypoints_with_scores[0, 0, idx, 2] = 0.0
             self.keypoints_pixels_frame[idx, 2] = 0.0
 
-    def _prepare_input(self, subframe: np.ndarray) -> np.ndarray:
+    def _prepare_input(self, subframe: np.ndarray) -> tuple[np.ndarray, ResizePadMeta]:
         if tf is None:  # pragma: no cover - guarded by _require_runtime_dependencies.
             raise RuntimeError("TensorFlow is not available.")
 
+        source_height, source_width = subframe.shape[:2]
         resized = tf.image.resize_with_pad(
             np.expand_dims(subframe, axis=0), self.input_height, self.input_width
         )
@@ -251,8 +532,51 @@ class MoveNetPoseExtractor:
             prepared = resized_np.astype(np.float32) / 255.0
         else:
             raise ValueError(f"Unsupported input_scale: {self.input_scale}")
+        scale = min(self.input_width / source_width, self.input_height / source_height)
+        resized_width = max(1, int(round(source_width * scale)))
+        resized_height = max(1, int(round(source_height * scale)))
+        pad_x = (self.input_width - resized_width) / 2.0
+        pad_y = (self.input_height - resized_height) / 2.0
+        resize_meta = ResizePadMeta(
+            source_width=source_width,
+            source_height=source_height,
+            target_width=self.input_width,
+            target_height=self.input_height,
+            scale=scale,
+            pad_x=pad_x,
+            pad_y=pad_y,
+        )
 
-        return prepared.astype(self.input_dtype)
+        return prepared.astype(self.input_dtype), resize_meta
+
+    def _transform_to_frame_coordinates(
+        self,
+        keypoints_from_tf: np.ndarray,
+        *,
+        crop_box: CropBox,
+        resize_meta: ResizePadMeta,
+    ) -> np.ndarray:
+        points = np.squeeze(keypoints_from_tf).astype(np.float32)
+        if points.shape != (17, 3):
+            raise ValueError(f"Unexpected keypoint shape from MoveNet: {points.shape}")
+
+        ys = points[:, 0] * resize_meta.target_height
+        xs = points[:, 1] * resize_meta.target_width
+        ys = (ys - resize_meta.pad_y) / resize_meta.scale
+        xs = (xs - resize_meta.pad_x) / resize_meta.scale
+        ys = np.clip(ys, 0.0, max(resize_meta.source_height - 1, 0))
+        xs = np.clip(xs, 0.0, max(resize_meta.source_width - 1, 0))
+
+        left, top, _, _ = crop_box
+        frame_points = np.stack(
+            [
+                ys + float(top),
+                xs + float(left),
+                points[:, 2],
+            ],
+            axis=1,
+        )
+        return frame_points
 
 
 def build_feature_vector(
@@ -420,16 +744,40 @@ def _draw_edges(
             )
 
 
-def _draw_roi(frame: np.ndarray, roi: RoI) -> None:
+def _draw_box(
+    frame: np.ndarray,
+    box: CropBox | None,
+    *,
+    color: tuple[int, int, int],
+    label: str,
+) -> None:
     if cv2 is None:  # pragma: no cover - exercised only at runtime.
         return
-    top_left = (roi.center_x - roi.width // 2, roi.center_y - roi.height // 2)
-    bottom_right = (roi.center_x + roi.width // 2, roi.center_y + roi.height // 2)
-    cv2.rectangle(frame, top_left, bottom_right, (0, 255, 255), 2)
+    if box is None:
+        return
+    left, top, right, bottom = box
+    top_left = (left, top)
+    bottom_right = (right, bottom)
+    cv2.rectangle(frame, top_left, bottom_right, color, 2)
+    cv2.putText(
+        frame,
+        label,
+        (left, max(15, top - 8)),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.55,
+        color,
+        2,
+    )
 
 
 def _draw_debug_overlay(
-    frame: np.ndarray, frame_id: int, detector: ServeDetector, roi: RoI
+    frame: np.ndarray,
+    frame_id: int,
+    detector: ServeDetector,
+    *,
+    yolo_mode: str,
+    yolo_box: CropBox | None,
+    pose_crop_box: CropBox | None,
 ) -> None:
     if cv2 is None:  # pragma: no cover - exercised only at runtime.
         return
@@ -466,11 +814,23 @@ def _draw_debug_overlay(
         (0, 165, 255),
         2,
     )
+    cv2.putText(
+        frame,
+        f"YOLO mode: {yolo_mode}",
+        (20, 150),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.7,
+        (0, 165, 255) if yolo_mode != "miss" else (0, 0, 255),
+        2,
+    )
+    _draw_box(frame, yolo_box, color=(0, 255, 255), label="yolo_person")
+    _draw_box(frame, pose_crop_box, color=(255, 200, 0), label="pose_crop")
+
     if is_event:
         cv2.putText(
             frame,
             "SERVE EVENT",
-            (roi.center_x - 70, max(20, roi.center_y - roi.height // 2 - 10)),
+            (20, 180),
             cv2.FONT_HERSHEY_SIMPLEX,
             0.7,
             event_color,
@@ -524,8 +884,14 @@ def _load_rnn_model(rnn_path: Path) -> Any:
 
 def parse_args() -> argparse.Namespace:
     base_dir = Path(__file__).resolve().parent
+    ai_dir = Path(__file__).resolve().parents[2]
     parser = argparse.ArgumentParser(description="Detect tennis serve events from a video.")
     parser.add_argument("--video", required=True, help="Path to input video file.")
+    parser.add_argument(
+        "--yolo",
+        default=str((ai_dir / "weights" / "yolo11n.onnx").resolve()),
+        help="Path to YOLO ONNX model used for person detection.",
+    )
     parser.add_argument(
         "--movenet",
         default=str(base_dir / "movenet.tflite"),
@@ -576,6 +942,7 @@ def run_detection(args: argparse.Namespace) -> dict[str, Any]:
     _require_runtime_dependencies()
 
     video_path = Path(args.video).resolve()
+    yolo_path = Path(args.yolo).resolve()
     movenet_path = Path(args.movenet).resolve()
     rnn_path = Path(args.rnn).resolve()
     json_out = Path(args.json_out).resolve()
@@ -583,15 +950,18 @@ def run_detection(args: argparse.Namespace) -> dict[str, Any]:
 
     if not video_path.exists():
         raise FileNotFoundError(f"Video file not found: {video_path}")
+    if not yolo_path.exists():
+        raise FileNotFoundError(f"YOLO model not found: {yolo_path}")
     if not movenet_path.exists():
         raise FileNotFoundError(f"MoveNet model not found: {movenet_path}")
     if not rnn_path.exists():
         raise FileNotFoundError(f"RNN model not found: {rnn_path}")
 
-    if tf is None or cv2 is None:  # pragma: no cover - guarded by dependency check.
+    if tf is None or cv2 is None or ort is None:  # pragma: no cover - guarded by dependency check.
         raise RuntimeError("Required runtime dependencies are missing.")
 
     model = _load_rnn_model(rnn_path)
+    yolo_detector = YoloPersonDetector(yolo_path)
     detector = ServeDetector(
         _build_predictor(model),
         window_size=args.window_size,
@@ -605,6 +975,9 @@ def run_detection(args: argparse.Namespace) -> dict[str, Any]:
     debug_writer = _create_debug_writer(cap, debug_video_out) if debug_video_out else None
 
     frame_count = 0
+    yolo_detected_frames = 0
+    yolo_missed_frames = 0
+    last_person_box: CropBox | None = None
     extractor: MoveNetPoseExtractor | None = None
     try:
         while cap.isOpened():
@@ -615,25 +988,50 @@ def run_detection(args: argparse.Namespace) -> dict[str, Any]:
             frame_count += 1
             if extractor is None:
                 extractor = MoveNetPoseExtractor(
-                    model_path=movenet_path, frame_shape=frame.shape, input_scale=args.input_scale
+                    model_path=movenet_path,
+                    input_scale=args.input_scale,
                 )
 
-            extractor.extract(frame)
-            extractor.discard(EXCLUDED_KEYPOINTS)
-            feature_vector = build_feature_vector(
-                extractor.keypoints_with_scores, left_handed=args.left_handed
+            selected_person_box, yolo_mode = _select_person_box_with_fallback(
+                frame,
+                detect_person=yolo_detector.detect,
+                last_person_box=last_person_box,
             )
+            pose_crop_box: CropBox | None = None
+            feature_vector: np.ndarray | None = None
+            if selected_person_box is not None:
+                last_person_box = selected_person_box
+                yolo_detected_frames += 1
+                frame_height, frame_width = frame.shape[:2]
+                pose_crop_box = _pose_crop_from_person_box(
+                    selected_person_box,
+                    frame_width=frame_width,
+                    frame_height=frame_height,
+                )
+                extractor.extract(frame, crop_box=pose_crop_box)
+                extractor.discard(EXCLUDED_KEYPOINTS)
+                feature_vector = build_feature_vector(
+                    extractor.keypoints_with_scores, left_handed=args.left_handed
+                )
+            else:
+                yolo_missed_frames += 1
+
             detector.update(frame_id=frame_count, feature_vector=feature_vector)
 
             if debug_writer is not None:
                 debug_frame = frame.copy()
-                _draw_edges(debug_frame, extractor.keypoints_pixels_frame)
-                _draw_keypoints(debug_frame, extractor.keypoints_pixels_frame)
-                _draw_roi(debug_frame, extractor.roi)
-                _draw_debug_overlay(debug_frame, frame_count, detector, extractor.roi)
+                if selected_person_box is not None:
+                    _draw_edges(debug_frame, extractor.keypoints_pixels_frame)
+                    _draw_keypoints(debug_frame, extractor.keypoints_pixels_frame)
+                _draw_debug_overlay(
+                    debug_frame,
+                    frame_count,
+                    detector,
+                    yolo_mode=yolo_mode,
+                    yolo_box=selected_person_box,
+                    pose_crop_box=pose_crop_box,
+                )
                 debug_writer.write(debug_frame)
-
-            extractor.roi.update(extractor.keypoints_pixels_frame)
     finally:
         cap.release()
         if debug_writer is not None:
@@ -650,6 +1048,10 @@ def run_detection(args: argparse.Namespace) -> dict[str, Any]:
         result["insufficient_data"] = True
         result["insufficient_reason"] = "No readable frames found in video."
         result["serve_detected"] = False
+
+    result["yolo_model_path"] = str(yolo_path)
+    result["yolo_detected_frames"] = yolo_detected_frames
+    result["yolo_missed_frames"] = yolo_missed_frames
     result["debug_video_out"] = str(debug_video_out) if debug_video_out else ""
 
     json_out.parent.mkdir(parents=True, exist_ok=True)
@@ -674,6 +1076,14 @@ def _print_summary(result: dict[str, Any], json_out: Path) -> None:
             frame_count=result["frame_count"],
             valid_frame_count=result["valid_frame_count"],
             window_count=result["window_count"],
+        )
+    )
+    print(
+        (
+            "yolo_detected_frames={detected}, yolo_missed_frames={missed}"
+        ).format(
+            detected=result.get("yolo_detected_frames", 0),
+            missed=result.get("yolo_missed_frames", 0),
         )
     )
     if result["insufficient_data"]:
