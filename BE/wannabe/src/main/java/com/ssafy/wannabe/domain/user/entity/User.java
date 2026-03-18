@@ -38,14 +38,11 @@ public class User extends BaseEntity implements Persistable<UUID> {
 	@Column(nullable = false)
 	private String providerId;
 
-@Column(nullable = false, unique = true)
+	@Column(nullable = false, unique = true)
 	private String email;
 
 	@Column(length = 100)
 	private String nickname;
-
-	@Column(columnDefinition = "TEXT")
-	private String profileImageUrl;
 
 	@Enumerated(EnumType.STRING)
 	@Column(nullable = false, length = 20)
@@ -60,13 +57,12 @@ public class User extends BaseEntity implements Persistable<UUID> {
 
 	@Builder
 	public User(UUID id, String provider, String providerId,
-				String email, String nickname, String profileImageUrl) {
+				String email, String nickname) {
 		this.id = id;
 		this.provider = provider;
 		this.providerId = providerId;
 		this.email = email;
 		this.nickname = nickname;
-		this.profileImageUrl = profileImageUrl;
 		this.role = Role.USER;
 		this.status = UserStatus.ACTIVE;
 		this.isNew = true;
@@ -77,9 +73,8 @@ public class User extends BaseEntity implements Persistable<UUID> {
 		return isNew;
 	}
 
-	public void updateProfile(String nickname, String profileImageUrl) {
+	public void updateProfile(String nickname) {
 		this.nickname = nickname;
-		this.profileImageUrl = profileImageUrl;
 	}
 
 	public void updateStatus(UserStatus status) {
