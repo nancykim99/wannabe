@@ -64,9 +64,7 @@ export default function AnalysisDetailPage() {
         setPhases(subAnalysisResult.timeline?.phases ?? []);
 
         // 5. 타입 에러 해결: Optional Chaining(?.) 적용
-        if (subAnalysisResult.resultJson?.pose_2d?.frames) {
-          setMotionFrames(subAnalysisResult.resultJson.pose_2d.frames);
-        }
+        setMotionFrames(subAnalysisResult.resultJson?.pose_2d?.frames ?? []);
 
         if (subAnalysisResult.errorMessage) {
           setErrorMessage(subAnalysisResult.errorMessage);

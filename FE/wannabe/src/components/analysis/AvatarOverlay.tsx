@@ -3,14 +3,7 @@ import { View, LayoutChangeEvent } from 'react-native';
 import { styles } from '@/components/analysis/AvatarOverlay.styles';
 import NeonSkeletonSkia from '@/components/analysis/NeonSkeletonSkia';
 import type { Landmark } from '@/components/analysis/NeonSkeletonSkia';
-
-// JSON 데이터 구조에 맞게 타입 정의
-// TS 에러 픽스: [id].tsx에서도 이 타입을 쓸 수 있도록 export 키워드를 추가했습니다.
-export interface MotionFrame {
-  time_sec: number;
-  landmarks: Landmark[];
-  [key: string]: unknown; // 기타 알 수 없는 속성 허용
-}
+import type { MotionFrame } from '@/types/analysis';
 
 // interface MotionDataFormat {
 //   pose_2d?: { frames: MotionFrame[] };
@@ -36,12 +29,19 @@ export default function AvatarOverlay({
   // 4. 추가: 전체 재생 시간 계산 (의존성을 motionArray에서 motionFrames로 변경)
   const totalTime = motionFrames.length > 0 ? motionFrames[motionFrames.length - 1].time_sec : 1;
 
+  //방어 변수 safeTotalTime을 사용하여 0으로 나눌때 발생하는 오류를 방지
+  const safeTotalTime = totalTime > 0 ? totalTime : 1;
+
   useEffect(() => {
-    // 5. 모션 데이터 배열을 원본 배열(motionArray)이 아닌 Props(motionFrames)로 모두 변경
-    if (motionFrames.length === 0) return;
+    // 5. 모션 데이터 배열을 원본 배열(motionArray)이 아닌 Props(motionFrames)로 모두 변경\
+    //이전 currentLandmarks를 방어
+    if (motionFrames.length === 0) {
+      setCurrentLandmarks([]);
+      return;
+    }
     if (!isPlaying) return;
 
-    const elapsed = currentTime % totalTime;
+    const elapsed = currentTime % safeTotalTime;
 
     let idx = 0;
     while (idx < motionFrames.length - 1 && motionFrames[idx + 1].time_sec <= elapsed) {

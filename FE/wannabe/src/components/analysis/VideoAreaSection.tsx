@@ -77,8 +77,16 @@ export default function VideoAreaSection({
 
   useEventListener(player, 'timeUpdate', ({ currentTime: nextCurrentTime }) => {
     setCurrentTime(nextCurrentTime);
-    //onTimeUpdate?.(nextCurrentTime);
-    const videoDurationSec = typeof player?.duration === 'number' ? player.duration : null;
+    //정상적인 아닌 값일때 onTimeUpdate 콜백 수행
+    if (Number.isFinite(nextCurrentTime)) {
+      onTimeUpdate?.(nextCurrentTime);
+    }
+    const videoDurationSec =
+      typeof player?.duration === 'number' &&
+      Number.isFinite(player.duration) &&
+      player.duration > 0
+        ? player.duration
+        : null;
     const syncedTimeForAvatar = mapVideoTimeToTimelineTimeSec(
       nextCurrentTime,
       videoDurationSec,
@@ -101,7 +109,12 @@ export default function VideoAreaSection({
 
   // - 실제 영상 재생 시간을 timeline 시간으로 정규화
   const syncedTimelineTime = useMemo(() => {
-    const videoDurationSec = typeof player?.duration === 'number' ? player.duration : null;
+    const videoDurationSec =
+      typeof player?.duration === 'number' &&
+      Number.isFinite(player.duration) &&
+      player.duration > 0
+        ? player.duration
+        : null;
 
     return mapVideoTimeToTimelineTimeSec(currentTime, videoDurationSec, timelineDurationMs);
   }, [currentTime, player?.duration, timelineDurationMs]);

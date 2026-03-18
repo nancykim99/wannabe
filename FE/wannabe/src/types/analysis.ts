@@ -123,3 +123,17 @@ export type SubAnalysisDetailDataDto = {
 };
 
 export type SubAnalysisDetailResponseDto = ApiResponse<SubAnalysisDetailDataDto>;
+
+export interface Landmark {
+  x: number;
+  y: number;
+  z: number;
+}
+
+// JSON 데이터 구조에 맞게 타입 정의
+// TS 에러 픽스: [id].tsx에서도 이 타입을 쓸 수 있도록 export 키워드를 추가했습니다.
+export interface MotionFrame {
+  time_sec: number;
+  landmarks: Landmark[];
+  [key: string]: unknown; // 기타 알 수 없는 속성 허용
+}
