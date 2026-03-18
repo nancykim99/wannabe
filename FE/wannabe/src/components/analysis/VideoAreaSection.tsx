@@ -8,14 +8,28 @@ import { PhaseKey } from '@/constants/ServePhase';
 import type { AnalysisPhaseDto, AnalysisTimelineDto } from '@/types/analysis';
 import {
   getCurrentServePhaseFromPhases,
+  getSeekTimeByPhase,
+  getServeTimelineProgressFromPhases,
   getTimelineDurationMs,
+  getTimelineStartMs,
   mapTimelineTimeToVideoTimeSec,
   mapVideoTimeToTimelineTimeSec,
-  getServeTimelineProgressFromPhases,
-  getSeekTimeByPhase,
 } from '@/utils/serveTimeline';
 
 import { styles } from './VideoAreaSection.styles';
+
+function PlaybackIndicator({ isPlaying }: { isPlaying: boolean }) {
+  if (isPlaying) {
+    return (
+      <View style={styles.pauseIcon}>
+        <View style={styles.pauseBar} />
+        <View style={styles.pauseBar} />
+      </View>
+    );
+  }
+
+  return <View style={styles.playIcon} />;
+}
 
 type Props = {
   isPlaying: boolean;
@@ -40,7 +54,13 @@ export default function VideoAreaSection({
 }: Props) {
   const [showIndicator, setShowIndicator] = useState(true);
   const [currentTime, setCurrentTime] = useState(0);
+  const [pendingSeek, setPendingSeek] = useState<{
+    phase: PhaseKey;
+    targetVideoTime: number;
+    requestedAt: number;
+  } | null>(null);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingSeekRef = useRef<typeof pendingSeek>(null);
 
   const player = useVideoPlayer(
     videoUrl
@@ -68,6 +88,10 @@ export default function VideoAreaSection({
   }, [isPlaying, player]);
 
   useEffect(() => {
+    pendingSeekRef.current = pendingSeek;
+  }, [pendingSeek]);
+
+  useEffect(() => {
     return () => {
       if (timeoutRef.current) {
         clearTimeout(timeoutRef.current);
@@ -76,12 +100,37 @@ export default function VideoAreaSection({
   }, []);
 
   useEventListener(player, 'timeUpdate', ({ currentTime: nextCurrentTime }) => {
+    const activePendingSeek = pendingSeekRef.current;
+
+    if (activePendingSeek) {
+      // seek 직후에는 예전 위치 기준 timeUpdate가 늦게 도착할 수 있다.
+      // 목표 지점 근처 이벤트가 오기 전까지는 중간 값으로 상태를 덮어쓰지 않는다.
+      const isNearSeekTarget =
+        Math.abs(nextCurrentTime - activePendingSeek.targetVideoTime) <= 0.15;
+      const isSeekStalled = Date.now() - activePendingSeek.requestedAt > 1200;
+
+      if (!isNearSeekTarget && !isSeekStalled) {
+        return;
+      }
+
+      // stalled가 났더라도 예전 위치 이벤트는 currentTime에 반영하지 않음
+      if (!isNearSeekTarget) {
+        setPendingSeek(null);
+        setCurrentTime(activePendingSeek.targetVideoTime);
+        onTimeUpdate?.(activePendingSeek.targetVideoTime);
+        return;
+      }
+
+      // 일정 시간 안에 정확한 위치 이벤트가 오지 않더라도, UI가 무한정 잠기지 않게 해제한다.
+      setPendingSeek(null);
+    }
+
     setCurrentTime(nextCurrentTime);
     onTimeUpdate?.(nextCurrentTime);
   });
 
-  // - timeline.total_duration_ms 우선 사용
-  // - 없으면 phase 구간으로 duration 계산
+  // 가능하면 서버가 준 total_duration_ms를 우선 사용하고,
+  // 없으면 phase 구간 길이로 전체 timeline 길이를 계산한다.
   const timelineDurationMs = useMemo(() => {
     if (timeline?.total_duration_ms && timeline.total_duration_ms > 0) {
       return timeline.total_duration_ms;
@@ -90,20 +139,27 @@ export default function VideoAreaSection({
     return getTimelineDurationMs(phases);
   }, [timeline, phases]);
 
-  // - 실제 영상 재생 시간을 timeline 시간으로 정규화
+  const timelineStartMs = useMemo(() => getTimelineStartMs(phases), [phases]);
+
+  // player.currentTime은 영상 0초 기준이다.
+  // phase 데이터(start_ms, end_ms)는 timeline 기준이므로 같은 축으로 변환해서 비교한다.
   const syncedTimelineTime = useMemo(() => {
     const videoDurationSec = typeof player?.duration === 'number' ? player.duration : null;
 
-    return mapVideoTimeToTimelineTimeSec(currentTime, videoDurationSec, timelineDurationMs);
-  }, [currentTime, player?.duration, timelineDurationMs]);
+    return mapVideoTimeToTimelineTimeSec(
+      currentTime,
+      videoDurationSec,
+      timelineDurationMs,
+      timelineStartMs,
+    );
+  }, [currentTime, player?.duration, timelineDurationMs, timelineStartMs]);
 
   const handlePress = () => {
     if (!player || !videoUrl) {
       return;
     }
 
-    // 여기서는 부모 state만 토글한다.
-    // 실제 player 제어는 effect에서만 처리한다.
+    // 실제 player 제어는 useEffect에서 처리하고 여기서는 재생 상태만 토글한다.
     onTogglePlay();
     setShowIndicator(true);
 
@@ -121,7 +177,7 @@ export default function VideoAreaSection({
   }, [syncedTimelineTime, phases]);
 
   const progress = useMemo(() => {
-    // - progress bar도 synced timeline 시간 기준으로 계산
+    // progress bar도 현재 phase 판정과 같은 timeline 기준값으로 계산한다.
     return getServeTimelineProgressFromPhases(syncedTimelineTime, phases);
   }, [syncedTimelineTime, phases]);
 
@@ -132,13 +188,24 @@ export default function VideoAreaSection({
 
     const targetTimelineTime = getSeekTimeByPhase(phase, phases);
     const videoDurationSec = typeof player.duration === 'number' ? player.duration : null;
-    // - timeline 구간 시작점을 실제 영상 seek 시간으로 역변환
+
+    // phase 시작 시각은 timeline 기준값이므로 player.currentTime 기준값으로 다시 변환한다.
     const targetVideoTime = mapTimelineTimeToVideoTimeSec(
       targetTimelineTime,
       videoDurationSec,
       timelineDurationMs,
+      timelineStartMs,
     );
 
+    // 버튼 강조는 즉시 바꾸고, 실제 seek 반영은 timeUpdate가 안정화될 때까지 잠깐 고정한다.
+    const nextPendingSeek = {
+      phase,
+      targetVideoTime,
+      requestedAt: Date.now(),
+    };
+
+    pendingSeekRef.current = nextPendingSeek;
+    setPendingSeek(nextPendingSeek);
     player.currentTime = targetVideoTime;
     setCurrentTime(targetVideoTime);
     onTimeUpdate?.(targetVideoTime);
@@ -150,7 +217,7 @@ export default function VideoAreaSection({
         <View style={styles.videoCard}>
           <View style={[styles.video, { alignItems: 'center', justifyContent: 'center' }]}>
             <ActivityIndicator />
-            <Text style={{ marginTop: 8, color: '#fff' }}>영상을 불러오는 중...</Text>
+            <Text style={{ marginTop: 8, color: '#fff' }}>영상을 불러오는 중..</Text>
           </View>
         </View>
       </View>
@@ -177,15 +244,14 @@ export default function VideoAreaSection({
           style={styles.video}
           nativeControls={false}
           contentFit="contain"
-          // Android 기본 surfaceView는 AvatarOverlay 같은 상위 오버레이와 함께 쓰면
-          // 영상 프레임이 갱신되지 않거나 보이지 않는 경우가 있어 textureView로 고정
+          // Android 기본 surfaceView는 상단 오버레이와 함께 쓸 때 갱신 이슈가 있어 textureView로 고정한다.
           surfaceType="textureView"
         />
 
         <Pressable style={styles.overlay} onPress={handlePress}>
           {showIndicator && (
             <View style={styles.centerIndicator}>
-              <Text style={styles.indicatorText}>{isPlaying ? 'Ⅱ' : '▶'}</Text>
+              <PlaybackIndicator isPlaying={isPlaying} />
             </View>
           )}
         </Pressable>
@@ -193,7 +259,7 @@ export default function VideoAreaSection({
         <View style={styles.phaseTabsOverlay}>
           <ServePhaseTimeline
             progress={progress}
-            currentPhase={currentPhase}
+            currentPhase={pendingSeek?.phase ?? currentPhase}
             phases={phases}
             onPressPhase={handlePressPhase}
           />
