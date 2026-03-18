@@ -4,7 +4,7 @@ import type {
   AnalysisPhaseDto,
   AnalysisTimelineDto,
   SubAnalysisDetailResponseDto,
-} from '@/types/analysis';
+} from '@/entities/analysis/model/analysis';
 
 type FetchSubAnalysisDetailOptions = {
   userId?: string;

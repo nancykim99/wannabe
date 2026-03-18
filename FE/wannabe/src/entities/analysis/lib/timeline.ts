@@ -1,5 +1,5 @@
-import type { PhaseKey } from '@/constants/ServePhase';
-import type { AnalysisPhaseDto } from '@/types/analysis';
+import type { PhaseKey } from '@/entities/analysis/model/ServePhase';
+import type { AnalysisPhaseDto } from '@/entities/analysis/model/analysis';
 
 type ServePhaseRatio = {
   key: PhaseKey;
