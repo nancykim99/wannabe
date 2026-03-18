@@ -838,6 +838,93 @@ def _draw_debug_overlay(
         )
 
 
+def _zoom_keypoints_to_crop_canvas(
+    keypoints_pixels_frame: np.ndarray,
+    *,
+    crop_box: CropBox,
+    canvas_width: int,
+    canvas_height: int,
+) -> np.ndarray:
+    left, top, right, bottom = crop_box
+    crop_width = max(right - left, 1)
+    crop_height = max(bottom - top, 1)
+
+    zoomed = keypoints_pixels_frame.astype(np.float32).copy()
+    zoomed[:, 1] = ((zoomed[:, 1] - float(left)) / float(crop_width)) * float(canvas_width)
+    zoomed[:, 0] = ((zoomed[:, 0] - float(top)) / float(crop_height)) * float(canvas_height)
+    zoomed[:, 1] = np.clip(zoomed[:, 1], 0.0, float(max(canvas_width - 1, 0)))
+    zoomed[:, 0] = np.clip(zoomed[:, 0], 0.0, float(max(canvas_height - 1, 0)))
+    return zoomed
+
+
+def _render_pose_crop_debug_frame(
+    frame: np.ndarray,
+    *,
+    frame_id: int,
+    detector: ServeDetector,
+    pose_crop_box: CropBox | None,
+    keypoints_pixels_frame: np.ndarray | None,
+    yolo_mode: str,
+) -> np.ndarray:
+    if cv2 is None:  # pragma: no cover - exercised only at runtime.
+        return frame.copy()
+
+    frame_height, frame_width = frame.shape[:2]
+    canvas = np.zeros_like(frame)
+    has_pose_crop = False
+
+    if pose_crop_box is not None:
+        crop_box = _sanitize_crop_box(
+            pose_crop_box,
+            frame_width=frame_width,
+            frame_height=frame_height,
+        )
+        left, top, right, bottom = crop_box
+        crop = frame[top:bottom, left:right]
+        if crop.size > 0:
+            has_pose_crop = True
+            canvas = cv2.resize(crop, (frame_width, frame_height), interpolation=cv2.INTER_LINEAR)
+            if keypoints_pixels_frame is not None:
+                zoomed_keypoints = _zoom_keypoints_to_crop_canvas(
+                    keypoints_pixels_frame,
+                    crop_box=crop_box,
+                    canvas_width=frame_width,
+                    canvas_height=frame_height,
+                )
+                _draw_edges(canvas, zoomed_keypoints)
+                _draw_keypoints(canvas, zoomed_keypoints)
+            cv2.putText(
+                canvas,
+                "Zoom: pose_crop",
+                (20, frame_height - 20),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.7,
+                (255, 200, 0),
+                2,
+            )
+
+    if not has_pose_crop:
+        cv2.putText(
+            canvas,
+            "YOLO miss (no pose crop)",
+            (20, max(frame_height // 2, 40)),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.9,
+            (0, 0, 255),
+            2,
+        )
+
+    _draw_debug_overlay(
+        canvas,
+        frame_id,
+        detector,
+        yolo_mode=yolo_mode,
+        yolo_box=None,
+        pose_crop_box=None,
+    )
+    return canvas
+
+
 def _create_debug_writer(cap: Any, output_path: Path) -> Any:
     if cv2 is None:  # pragma: no cover - exercised only at runtime.
         raise RuntimeError("OpenCV is not available.")
@@ -935,6 +1022,11 @@ def parse_args() -> argparse.Namespace:
         default="",
         help="Optional output path for debug overlay video (.mp4).",
     )
+    parser.add_argument(
+        "--debug-crop-video-out",
+        default="",
+        help="Optional output path for zoomed pose-crop debug video (.mp4).",
+    )
     return parser.parse_args()
 
 
@@ -947,6 +1039,14 @@ def run_detection(args: argparse.Namespace) -> dict[str, Any]:
     rnn_path = Path(args.rnn).resolve()
     json_out = Path(args.json_out).resolve()
     debug_video_out = Path(args.debug_video_out).resolve() if args.debug_video_out else None
+    debug_crop_video_out = (
+        Path(args.debug_crop_video_out).resolve() if args.debug_crop_video_out else None
+    )
+    if debug_video_out is not None and debug_crop_video_out is None:
+        suffix = debug_video_out.suffix if debug_video_out.suffix else ".mp4"
+        debug_crop_video_out = debug_video_out.with_name(
+            f"{debug_video_out.stem}_pose_crop{suffix}"
+        )
 
     if not video_path.exists():
         raise FileNotFoundError(f"Video file not found: {video_path}")
@@ -973,6 +1073,9 @@ def run_detection(args: argparse.Namespace) -> dict[str, Any]:
     if not cap.isOpened():
         raise RuntimeError(f"Failed to open video: {video_path}")
     debug_writer = _create_debug_writer(cap, debug_video_out) if debug_video_out else None
+    debug_crop_writer = (
+        _create_debug_writer(cap, debug_crop_video_out) if debug_crop_video_out else None
+    )
 
     frame_count = 0
     yolo_detected_frames = 0
@@ -1032,10 +1135,27 @@ def run_detection(args: argparse.Namespace) -> dict[str, Any]:
                     pose_crop_box=pose_crop_box,
                 )
                 debug_writer.write(debug_frame)
+
+            if debug_crop_writer is not None:
+                crop_debug_frame = _render_pose_crop_debug_frame(
+                    frame,
+                    frame_id=frame_count,
+                    detector=detector,
+                    pose_crop_box=pose_crop_box,
+                    keypoints_pixels_frame=(
+                        extractor.keypoints_pixels_frame
+                        if selected_person_box is not None
+                        else None
+                    ),
+                    yolo_mode=yolo_mode,
+                )
+                debug_crop_writer.write(crop_debug_frame)
     finally:
         cap.release()
         if debug_writer is not None:
             debug_writer.release()
+        if debug_crop_writer is not None:
+            debug_crop_writer.release()
 
     result = detector.to_result(
         video_path=video_path,
@@ -1053,6 +1173,7 @@ def run_detection(args: argparse.Namespace) -> dict[str, Any]:
     result["yolo_detected_frames"] = yolo_detected_frames
     result["yolo_missed_frames"] = yolo_missed_frames
     result["debug_video_out"] = str(debug_video_out) if debug_video_out else ""
+    result["debug_crop_video_out"] = str(debug_crop_video_out) if debug_crop_video_out else ""
 
     json_out.parent.mkdir(parents=True, exist_ok=True)
     json_out.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
