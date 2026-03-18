@@ -32,8 +32,6 @@ YOLO_INPUT_SIZE = 640
 YOLO_PERSON_CLASS_ID = 0
 YOLO_CONFIDENCE_THRESHOLD = 0.25
 YOLO_NMS_THRESHOLD = 0.45
-ROI_PADDING_RATIO = 0.30
-ROI_MIN_COVERAGE_RATIO = 0.40
 CropBox = tuple[int, int, int, int]
 
 
@@ -90,55 +88,6 @@ def _sanitize_crop_box(
     right = max(left + 1, min(int(right), frame_width))
     bottom = max(top + 1, min(int(bottom), frame_height))
     return (left, top, right, bottom)
-
-
-def _expand_crop_box(
-    box: CropBox,
-    *,
-    frame_width: int,
-    frame_height: int,
-    padding_ratio: float,
-    min_coverage_ratio: float,
-) -> CropBox:
-    left, top, right, bottom = _sanitize_crop_box(
-        box,
-        frame_width=frame_width,
-        frame_height=frame_height,
-    )
-    width = max(right - left, 1)
-    height = max(bottom - top, 1)
-    center_x = (left + right) / 2.0
-    center_y = (top + bottom) / 2.0
-    target_width = max(width * (1.0 + 2.0 * padding_ratio), frame_width * min_coverage_ratio)
-    target_height = max(
-        height * (1.0 + 2.0 * padding_ratio), frame_height * min_coverage_ratio
-    )
-    expanded = (
-        int(round(center_x - target_width / 2.0)),
-        int(round(center_y - target_height / 2.0)),
-        int(round(center_x + target_width / 2.0)),
-        int(round(center_y + target_height / 2.0)),
-    )
-    return _sanitize_crop_box(
-        expanded,
-        frame_width=frame_width,
-        frame_height=frame_height,
-    )
-
-
-def _pose_crop_from_person_box(
-    person_box: CropBox,
-    *,
-    frame_width: int,
-    frame_height: int,
-) -> CropBox:
-    return _expand_crop_box(
-        person_box,
-        frame_width=frame_width,
-        frame_height=frame_height,
-        padding_ratio=ROI_PADDING_RATIO,
-        min_coverage_ratio=ROI_MIN_COVERAGE_RATIO,
-    )
 
 
 def _select_lowest_person_box(detections: list[PersonDetection]) -> CropBox:
@@ -1105,12 +1054,7 @@ def run_detection(args: argparse.Namespace) -> dict[str, Any]:
             if selected_person_box is not None:
                 last_person_box = selected_person_box
                 yolo_detected_frames += 1
-                frame_height, frame_width = frame.shape[:2]
-                pose_crop_box = _pose_crop_from_person_box(
-                    selected_person_box,
-                    frame_width=frame_width,
-                    frame_height=frame_height,
-                )
+                pose_crop_box = selected_person_box
                 extractor.extract(frame, crop_box=pose_crop_box)
                 extractor.discard(EXCLUDED_KEYPOINTS)
                 feature_vector = build_feature_vector(
