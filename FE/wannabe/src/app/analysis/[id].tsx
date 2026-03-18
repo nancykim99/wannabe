@@ -4,6 +4,8 @@ import { useLocalSearchParams } from 'expo-router';
 
 import VideoAreaSection from '@/components/analysis/VideoAreaSection';
 import AvatarOverlay from '@/components/analysis/AvatarOverlay';
+// TS 에러 픽스: AvatarOverlay에서 export한 MotionFrame 타입을 가져왔습니다.
+import type { MotionFrame } from '@/components/analysis/AvatarOverlay';
 import OverlayHeader from '@/components/common/header/OverlayHeader';
 import { fetchSubAnalysisDetail } from '@/services/api/analysis';
 import type { AnalysisPhaseDto, AnalysisTimelineDto } from '@/types/analysis';
@@ -22,6 +24,8 @@ export default function AnalysisDetailPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [currentTime, setCurrentTime] = useState(0);
+  //프레임 상태 추가
+  const [motionFrames, setMotionFrames] = useState<MotionFrame[]>([]);
 
   const handleTogglePlay = () => {
     setIsPlaying((prev) => !prev);
@@ -56,17 +60,15 @@ export default function AnalysisDetailPage() {
         }
 
         setVideoUrl(subAnalysisResult.presignedUrl);
-        // - resultJson 전체는 API 레이어에 두고
-        // - 화면은 timeline/phases만 분리해서 사용
         setTimeline(subAnalysisResult.timeline);
         setPhases(subAnalysisResult.timeline?.phases ?? []);
 
-        console.log('AnalysisDetailPage timeline:', subAnalysisResult.timeline);
+        // 5. 타입 에러 해결: Optional Chaining(?.) 적용
+        setMotionFrames(subAnalysisResult.resultJson?.pose_2d?.frames ?? []);
 
         if (subAnalysisResult.errorMessage) {
           setErrorMessage(subAnalysisResult.errorMessage);
         }
-
         // 전체 analysis API는 잠시 비활성화
         // fetchAnalysisDetail(id)
         //   .then((analysisResult) => {
@@ -117,6 +119,8 @@ export default function AnalysisDetailPage() {
       />
 
       <AvatarOverlay isPlaying={isPlaying} currentTime={currentTime} />
+
+      <AvatarOverlay isPlaying={isPlaying} currentTime={currentTime} motionFrames={motionFrames} />
       <OverlayHeader title="경기 분석" />
       <View style={styles.phaseTabsOverlay} />
     </View>

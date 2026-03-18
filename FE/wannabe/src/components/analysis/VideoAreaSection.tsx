@@ -126,7 +126,24 @@ export default function VideoAreaSection({
     }
 
     setCurrentTime(nextCurrentTime);
-    onTimeUpdate?.(nextCurrentTime);
+    //정상적인 아닌 값일때 onTimeUpdate 콜백 수행
+    if (Number.isFinite(nextCurrentTime)) {
+      onTimeUpdate?.(nextCurrentTime);
+    }
+    const videoDurationSec =
+      typeof player?.duration === 'number' &&
+      Number.isFinite(player.duration) &&
+      player.duration > 0
+        ? player.duration
+        : null;
+    const syncedTimeForAvatar = mapVideoTimeToTimelineTimeSec(
+      nextCurrentTime,
+      videoDurationSec,
+      timelineDurationMs,
+    );
+
+    // 정규화된 진짜 싱크 시간을 올려줍니다!
+    onTimeUpdate?.(syncedTimeForAvatar);
   });
 
   // 가능하면 서버가 준 total_duration_ms를 우선 사용하고,
@@ -144,7 +161,12 @@ export default function VideoAreaSection({
   // player.currentTime은 영상 0초 기준이다.
   // phase 데이터(start_ms, end_ms)는 timeline 기준이므로 같은 축으로 변환해서 비교한다.
   const syncedTimelineTime = useMemo(() => {
-    const videoDurationSec = typeof player?.duration === 'number' ? player.duration : null;
+    const videoDurationSec =
+      typeof player?.duration === 'number' &&
+      Number.isFinite(player.duration) &&
+      player.duration > 0
+        ? player.duration
+        : null;
 
     return mapVideoTimeToTimelineTimeSec(
       currentTime,

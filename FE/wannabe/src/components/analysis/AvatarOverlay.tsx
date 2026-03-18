@@ -3,66 +3,71 @@ import { View, LayoutChangeEvent } from 'react-native';
 import { styles } from '@/components/analysis/AvatarOverlay.styles';
 import NeonSkeletonSkia from '@/components/analysis/NeonSkeletonSkia';
 import type { Landmark } from '@/components/analysis/NeonSkeletonSkia';
+import type { MotionFrame } from '@/types/analysis';
 
-// 에셋에서 추출한 정적 JSON 모션 데이터 (경로는 프로젝트 트리에 맞게 확실히 지정하세요)
-const MOTION_DATA = require('../../../assets/motion/02.json');
+// interface MotionDataFormat {
+//   pose_2d?: { frames: MotionFrame[] };
+//   data?: MotionFrame[];
+//   default?: MotionFrame[];
+// }
 
 interface OverlayProps {
   isPlaying: boolean;
   currentTime?: number; // 비디오의 실제 재생시간 (부모로부터 주입받음)
+  motionFrames?: MotionFrame[]; // 백엔드에서 받은 실제 프레임 데이터를 받을 Prop
 }
 
-export default function AvatarOverlay({ isPlaying, currentTime = 0 }: OverlayProps) {
+// Props에 기본값으로 빈 배열을 주어 undefined 에러 방지
+export default function AvatarOverlay({
+  isPlaying,
+  currentTime = 0,
+  motionFrames = [],
+}: OverlayProps) {
   const [currentLandmarks, setCurrentLandmarks] = useState<Landmark[]>([]);
-
-  // 캔버스 크기를 동적으로 받아 비율 찌그러짐 원천 차단
   const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
 
-  useEffect(() => {
-    // 백엔드 연동 이슈로 주석처리
-    //if (!MOTION_DATA || MOTION_DATA.length === 0) return;
+  // 4. 추가: 전체 재생 시간 계산 (의존성을 motionArray에서 motionFrames로 변경)
+  const totalTime = motionFrames.length > 0 ? motionFrames[motionFrames.length - 1].time_sec : 1;
 
-    // 0.변경할 코드 (에러 방어 로직 강화):
-    // 1. 배열인지 명확히 확인
-    // 2. 내부 구조가 { data: [...] } 처럼 감싸져있는 JSON일 경우를 대비해 실제 배열을 타겟팅
-    const motionArray = Array.isArray(MOTION_DATA)
-      ? MOTION_DATA
-      : (MOTION_DATA?.pose_2d?.frames || MOTION_DATA?.data || MOTION_DATA?.default || []);
-    if (!motionArray || motionArray.length === 0) {
-      console.warn("AvatarOverlay: 모션 데이터가 없습니다. 렌더링을 대기합니다.");
+  //방어 변수 safeTotalTime을 사용하여 0으로 나눌때 발생하는 오류를 방지
+  const safeTotalTime = totalTime > 0 ? totalTime : 1;
+
+  useEffect(() => {
+    // 5. 모션 데이터 배열을 원본 배열(motionArray)이 아닌 Props(motionFrames)로 모두 변경\
+    //이전 currentLandmarks를 방어
+    if (motionFrames.length === 0) {
+      setCurrentLandmarks([]);
       return;
     }
-    //MotionData대신 motioArray 사용
-    const totalTime = motionArray[motionArray.length - 1].time_sec;
-    let elapsed = currentTime % totalTime; // 비디오가 루프할 때 시간도 리셋
+    if (!isPlaying) return;
 
-    // 현재 비디오 시간에 가장 근접한 프레임(방향) 찾기
+    const elapsed = currentTime % safeTotalTime;
+
     let idx = 0;
-    while (idx < motionArray.length - 1 && motionArray[idx + 1].time_sec <= elapsed) {
+    while (idx < motionFrames.length - 1 && motionFrames[idx + 1].time_sec <= elapsed) {
       idx++;
     }
 
-    // 모바일 프레임 드랍 완화용 보간(Lerp) 로직
-    if (idx < motionArray.length - 1) {
-      const currentFrame = motionArray[idx];
-      const nextFrame = motionArray[idx + 1];
-      const timeDiff = nextFrame.time_sec - currentFrame.time_sec;
-      const progress = timeDiff > 0 ? (elapsed - currentFrame.time_sec) / timeDiff : 0;
+    if (idx < motionFrames.length - 1) {
+      const curr = motionFrames[idx];
+      const next = motionFrames[idx + 1];
+      const timeDiff = next.time_sec - curr.time_sec;
+      const t = timeDiff > 0 ? (elapsed - curr.time_sec) / timeDiff : 0;
 
-      const lerped = currentFrame.landmarks.map((lm: Landmark, i: number) => {
-        const nextLm = nextFrame.landmarks[i];
-        if (!nextLm) return lm;
+      const lerped = curr.landmarks.map((lm: Landmark, i: number) => {
+        const nl = next.landmarks[i];
+        if (!nl) return lm;
         return {
-          x: lm.x + (nextLm.x - lm.x) * progress,
-          y: lm.y + (nextLm.y - lm.y) * progress,
-          z: lm.z + (nextLm.z - lm.z) * progress,
+          x: lm.x + (nl.x - lm.x) * t,
+          y: lm.y + (nl.y - lm.y) * t,
+          z: lm.z + (nl.z - lm.z) * t,
         };
       });
       setCurrentLandmarks(lerped);
     } else {
-      setCurrentLandmarks(motionArray[idx].landmarks);
+      setCurrentLandmarks(motionFrames[idx].landmarks);
     }
-  }, [currentTime, isPlaying]);
+  }, [currentTime, isPlaying, motionFrames, totalTime]); // 의존성 배열에 motionFrames, totalTime 추가
 
   const onLayout = (e: LayoutChangeEvent) => {
     setContainerSize({
