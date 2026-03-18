@@ -282,6 +282,7 @@ public class VideoServiceImpl implements VideoService {
 		// DB status → CANCELLED
 		analysisService.cancelByS3Key(request.objectKey());
 	}
+
 	// ── 다운로드 Presigned URL ────────────────────────────────────────
 
 	@Override
@@ -341,6 +342,16 @@ public class VideoServiceImpl implements VideoService {
 
 	// ── 업로드 완료 통보 (FE / AI 공통) ──────────────────────────────
 
+	/**
+	 * FE 또는 AI 가 MinIO 업로드를 마친 뒤 BE 에 완료를 통보한다.
+	 * 처리 흐름:
+	 * ① s3Key 로 분석 레코드 조회 + 중복 요청(PROCESSING 이상) 검증
+	 * ② MinIO headObject 로 파일 실재 확인 → 없으면 404
+	 * ③ status → UPLOADED
+	 * ④ Presigned GET URL 생성 (AI 다운로드용)
+	 * ⑤ AI 서버에 분석 시작 동기 호출 (202 응답 확인)
+	 * ⑥ status → PROCESSING
+	 */
 	@Override
 	@Transactional
 	public VideoUploadCompleteResponse notifyUploadComplete(UUID userId, VideoUploadCompleteRequest request) {
@@ -352,23 +363,29 @@ public class VideoServiceImpl implements VideoService {
 	}
 
 	private VideoUploadCompleteResponse handleTotalUploadComplete(String s3Key) {
+		// ① 레코드 조회 + 상태 검증
 		TotalAnalysisUploadInfo info = analysisService.getTotalAnalysisByS3Key(s3Key);
 
+		// ② MinIO 파일 실재 확인
 		if (!s3PresignService.exists(info.s3Bucket(), info.s3Key())) {
 			log.warn("[VideoService] MinIO 파일 미존재 bucket={}, key={}", info.s3Bucket(), info.s3Key());
 			throw new BusinessException(ErrorCode.FILE_NOT_UPLOADED);
 		}
 
+		// ③ status → UPLOADED
 		analysisService.markTotalAnalysisUploaded(info.id());
 
+		// ④ Presigned GET URL 생성
 		String presignedGetUrl = s3PresignService.generateGetPresignedUrl(info.s3Bucket(), info.s3Key());
 
+		// ⑤ AI 서버 동기 호출
 		aiClient.startTotalAnalysis(new AiTotalStartRequest(
 			info.id(), info.s3Bucket(), info.s3Key(), presignedGetUrl,
 			info.playerInfo(), info.wannabeId(), info.wannabeName(),
 			info.wannabeHandedness(), callbackBaseUrl
 		));
 
+		// ⑥ status → PROCESSING
 		analysisService.markTotalAnalysisProcessing(info.id());
 
 		log.info("[VideoService] 전체 분석 시작 완료 totalAnalysisId={}", info.id());
@@ -376,23 +393,29 @@ public class VideoServiceImpl implements VideoService {
 	}
 
 	private VideoUploadCompleteResponse handleSubUploadComplete(String s3Key) {
+		// ① 레코드 조회 + 상태 검증
 		SubAnalysisUploadInfo info = analysisService.getSubAnalysisByS3Key(s3Key);
 
+		// ② MinIO 파일 실재 확인
 		if (!s3PresignService.exists(info.s3Bucket(), info.s3Key())) {
 			log.warn("[VideoService] MinIO 파일 미존재 bucket={}, key={}", info.s3Bucket(), info.s3Key());
 			throw new BusinessException(ErrorCode.FILE_NOT_UPLOADED);
 		}
 
+		// ③ status → UPLOADED
 		analysisService.markSubAnalysisUploaded(info.id());
 
+		// ④ Presigned GET URL 생성
 		String presignedGetUrl = s3PresignService.generateGetPresignedUrl(info.s3Bucket(), info.s3Key());
 
+		// ⑤ AI 서버 동기 호출
 		aiClient.startSubAnalysis(info.id(), new AiSubStartRequest(
 			info.id(), info.totalAnalysisId(), info.s3Bucket(), info.s3Key(),
 			presignedGetUrl, info.bestWorst(), info.wannabeId(),
 			info.wannabeName(), info.wannabeHandedness(), callbackBaseUrl
 		));
 
+		// ⑥ status → PROCESSING
 		analysisService.markSubAnalysisProcessing(info.id());
 
 		log.info("[VideoService] 클립 분석 시작 완료 subAnalysisId={}", info.id());
