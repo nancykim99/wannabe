@@ -144,6 +144,5 @@ gradle-app.setting
 
 ### Spring Boot 민감 정보 ###
 application-local.yml
-application-prod.yml
 
 # End of https://www.toptal.com/developers/gitignore/api/intellij+all,java,gradle
