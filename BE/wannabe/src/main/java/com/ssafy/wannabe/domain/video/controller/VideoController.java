@@ -240,17 +240,6 @@ public class VideoController {
 			| FE | `X-User-Id` | `TOTAL` | `total_analyses` | `POST /analyses/total/start` |
 			| AI | `X-AI-Key`  | `SUB`   | `sub_analyses`   | `POST /analyses/sub/{id}/start` |
 			"""
-		/**
-		 * FE 또는 AI 가 MinIO 업로드를 마친 뒤 BE 에 완료를 통보한다.
-		 * 처리 흐름:
-		 * ① s3Key 로 분석 레코드 조회 + 중복 요청(PROCESSING 이상) 검증
-		 * ② MinIO headObject 로 파일 실재 확인 → 없으면 404
-		 * ③ status → UPLOADED
-		 * ④ Presigned GET URL 생성 (AI 다운로드용)
-		 * ⑤ AI 서버에 분석 시작 동기 호출 (202 응답 확인)
-		 * ⑥ status → PROCESSING
-		*/
-
 	)
 	@ApiResponses({
 		@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "분석 요청 완료 (status: PROCESSING)", content = @Content(schema = @Schema(implementation = VideoUploadCompleteResponse.class))),
