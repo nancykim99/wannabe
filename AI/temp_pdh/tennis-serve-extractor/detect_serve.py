@@ -155,6 +155,27 @@ class MoveNetPoseExtractor:
         "left_ankle": 15,
         "right_ankle": 16,
     }
+    EDGES = {
+        (0, 1): "m",
+        (0, 2): "c",
+        (1, 3): "m",
+        (2, 4): "c",
+        (0, 5): "m",
+        (0, 6): "c",
+        (5, 7): "m",
+        (7, 9): "m",
+        (6, 8): "c",
+        (8, 10): "c",
+        (5, 6): "y",
+        (5, 11): "m",
+        (6, 12): "c",
+        (11, 12): "y",
+        (11, 13): "m",
+        (13, 15): "m",
+        (12, 14): "c",
+        (14, 16): "c",
+    }
+    COLORS = {"c": (255, 255, 0), "m": (255, 0, 255), "y": (0, 255, 255)}
 
     def __init__(
         self,
@@ -273,6 +294,7 @@ class ServeDetector:
         self.valid_frame_count = 0
         self.window_count = 0
         self.max_serve_probability = 0.0
+        self.last_serve_probability = 0.0
         self.frames_since_last_event = cooldown_frames
         self.serve_events: list[ServeEvent] = []
 
@@ -297,6 +319,7 @@ class ServeDetector:
                 self.window_count += 1
                 serve_prob = float(probs[CLASS_INDEX_SERVE])
                 self.max_serve_probability = max(self.max_serve_probability, serve_prob)
+                self.last_serve_probability = serve_prob
 
                 if (
                     serve_prob >= self.threshold
@@ -369,6 +392,111 @@ def _build_predictor(model: Any) -> Callable[[np.ndarray], np.ndarray]:
     return predict
 
 
+def _draw_keypoints(
+    frame: np.ndarray, keypoints_pixels: np.ndarray, confidence_threshold: float = 0.01
+) -> None:
+    if cv2 is None:  # pragma: no cover - exercised only at runtime.
+        return
+    for ky, kx, kp_conf in keypoints_pixels:
+        if kp_conf > confidence_threshold:
+            cv2.circle(frame, (int(kx), int(ky)), 3, (0, 255, 0), -1)
+
+
+def _draw_edges(
+    frame: np.ndarray, keypoints_pixels: np.ndarray, confidence_threshold: float = 0.01
+) -> None:
+    if cv2 is None:  # pragma: no cover - exercised only at runtime.
+        return
+    for (p1, p2), color in MoveNetPoseExtractor.EDGES.items():
+        y1, x1, c1 = keypoints_pixels[p1]
+        y2, x2, c2 = keypoints_pixels[p2]
+        if c1 > confidence_threshold and c2 > confidence_threshold:
+            cv2.line(
+                frame,
+                (int(x1), int(y1)),
+                (int(x2), int(y2)),
+                MoveNetPoseExtractor.COLORS[color],
+                2,
+            )
+
+
+def _draw_roi(frame: np.ndarray, roi: RoI) -> None:
+    if cv2 is None:  # pragma: no cover - exercised only at runtime.
+        return
+    top_left = (roi.center_x - roi.width // 2, roi.center_y - roi.height // 2)
+    bottom_right = (roi.center_x + roi.width // 2, roi.center_y + roi.height // 2)
+    cv2.rectangle(frame, top_left, bottom_right, (0, 255, 255), 2)
+
+
+def _draw_debug_overlay(
+    frame: np.ndarray, frame_id: int, detector: ServeDetector, roi: RoI
+) -> None:
+    if cv2 is None:  # pragma: no cover - exercised only at runtime.
+        return
+    is_event = bool(detector.serve_events and detector.serve_events[-1].frame_id == frame_id)
+    event_color = (0, 255, 0) if is_event else (0, 0, 255)
+
+    cv2.putText(
+        frame, f"Frame: {frame_id}", (20, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 165, 255), 2
+    )
+    cv2.putText(
+        frame,
+        f"ServeProb(last): {detector.last_serve_probability:.4f}",
+        (20, 60),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.7,
+        (0, 165, 255),
+        2,
+    )
+    cv2.putText(
+        frame,
+        f"ServeCount: {len(detector.serve_events)}",
+        (20, 90),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.7,
+        event_color,
+        2,
+    )
+    cv2.putText(
+        frame,
+        f"ValidFrames: {detector.valid_frame_count} / Window: {detector.window_size}",
+        (20, 120),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.7,
+        (0, 165, 255),
+        2,
+    )
+    if is_event:
+        cv2.putText(
+            frame,
+            "SERVE EVENT",
+            (roi.center_x - 70, max(20, roi.center_y - roi.height // 2 - 10)),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.7,
+            event_color,
+            2,
+        )
+
+
+def _create_debug_writer(cap: Any, output_path: Path) -> Any:
+    if cv2 is None:  # pragma: no cover - exercised only at runtime.
+        raise RuntimeError("OpenCV is not available.")
+
+    width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+    height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    fps = float(cap.get(cv2.CAP_PROP_FPS))
+    if (not np.isfinite(fps)) or fps <= 0:
+        fps = 30.0
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    writer = cv2.VideoWriter(
+        str(output_path), cv2.VideoWriter_fourcc(*"mp4v"), fps, (width, height)
+    )
+    if not writer.isOpened():
+        raise RuntimeError(f"Failed to open debug video writer: {output_path}")
+    return writer
+
+
 def _load_rnn_model(rnn_path: Path) -> Any:
     if tf is None:  # pragma: no cover - guarded by dependency check.
         raise RuntimeError("TensorFlow is not available.")
@@ -436,6 +564,11 @@ def parse_args() -> argparse.Namespace:
         default="auto",
         help="MoveNet input scaling mode.",
     )
+    parser.add_argument(
+        "--debug-video-out",
+        default="",
+        help="Optional output path for debug overlay video (.mp4).",
+    )
     return parser.parse_args()
 
 
@@ -446,6 +579,7 @@ def run_detection(args: argparse.Namespace) -> dict[str, Any]:
     movenet_path = Path(args.movenet).resolve()
     rnn_path = Path(args.rnn).resolve()
     json_out = Path(args.json_out).resolve()
+    debug_video_out = Path(args.debug_video_out).resolve() if args.debug_video_out else None
 
     if not video_path.exists():
         raise FileNotFoundError(f"Video file not found: {video_path}")
@@ -468,6 +602,7 @@ def run_detection(args: argparse.Namespace) -> dict[str, Any]:
     cap = cv2.VideoCapture(str(video_path))
     if not cap.isOpened():
         raise RuntimeError(f"Failed to open video: {video_path}")
+    debug_writer = _create_debug_writer(cap, debug_video_out) if debug_video_out else None
 
     frame_count = 0
     extractor: MoveNetPoseExtractor | None = None
@@ -489,9 +624,20 @@ def run_detection(args: argparse.Namespace) -> dict[str, Any]:
                 extractor.keypoints_with_scores, left_handed=args.left_handed
             )
             detector.update(frame_id=frame_count, feature_vector=feature_vector)
+
+            if debug_writer is not None:
+                debug_frame = frame.copy()
+                _draw_edges(debug_frame, extractor.keypoints_pixels_frame)
+                _draw_keypoints(debug_frame, extractor.keypoints_pixels_frame)
+                _draw_roi(debug_frame, extractor.roi)
+                _draw_debug_overlay(debug_frame, frame_count, detector, extractor.roi)
+                debug_writer.write(debug_frame)
+
             extractor.roi.update(extractor.keypoints_pixels_frame)
     finally:
         cap.release()
+        if debug_writer is not None:
+            debug_writer.release()
 
     result = detector.to_result(
         video_path=video_path,
@@ -504,6 +650,7 @@ def run_detection(args: argparse.Namespace) -> dict[str, Any]:
         result["insufficient_data"] = True
         result["insufficient_reason"] = "No readable frames found in video."
         result["serve_detected"] = False
+    result["debug_video_out"] = str(debug_video_out) if debug_video_out else ""
 
     json_out.parent.mkdir(parents=True, exist_ok=True)
     json_out.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
