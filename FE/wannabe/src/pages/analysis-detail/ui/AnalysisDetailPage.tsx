@@ -1,0 +1,58 @@
+import { useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { useLocalSearchParams } from 'expo-router';
+
+import AnalysisVideoSection from '@/widgets/analysis-video/ui/AnalysisVideoSection';
+import AnalysisAvatarOverlay from '@/widgets/analysis-avatar/ui/AnalysisAvatarOverlay';
+import OverlayHeader from '@/components/common/header/OverlayHeader';
+import { useAnalysisDetailPage } from '../model/useAnalysisDetailPage';
+
+export default function AnalysisDetailPage() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const [isPlaying, setIsPlaying] = useState(true);
+  const [currentTime, setCurrentTime] = useState(0);
+  const handleTogglePlay = () => setIsPlaying((prev) => !prev);
+
+  const { videoUrl, timeline, phases, motionFrames, isLoading, errorMessage } =
+    useAnalysisDetailPage({ analysisId: id });
+
+  return (
+    <View style={styles.container}>
+      <AnalysisVideoSection
+        isPlaying={isPlaying}
+        onTogglePlay={handleTogglePlay}
+        onVideoTimeUpdate={setCurrentTime}
+        videoUrl={videoUrl}
+        isLoading={isLoading}
+        errorMessage={errorMessage}
+        timeline={timeline}
+        phases={timeline?.phases ?? phases}
+      />
+
+      <AnalysisAvatarOverlay isPlaying={isPlaying} currentTime={currentTime} />
+
+      <AnalysisAvatarOverlay
+        isPlaying={isPlaying}
+        currentTime={currentTime}
+        motionFrames={motionFrames}
+      />
+      <OverlayHeader title="경기 분석" />
+      <View style={styles.phaseTabsOverlay} />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    position: 'relative',
+    backgroundColor: '#0F172A',
+  },
+  phaseTabsOverlay: {
+    position: 'absolute',
+    bottom: 40,
+    left: 0,
+    right: 0,
+    zIndex: 30,
+  },
+});

@@ -3,7 +3,7 @@ import { View, LayoutChangeEvent } from 'react-native';
 import { styles } from '@/components/analysis/AvatarOverlay.styles';
 import NeonSkeletonSkia from '@/components/analysis/NeonSkeletonSkia';
 import type { Landmark } from '@/components/analysis/NeonSkeletonSkia';
-import type { MotionFrame } from '@/types/analysis';
+import type { MotionFrame } from '@/entities/analysis/model/analysis';
 
 // interface MotionDataFormat {
 //   pose_2d?: { frames: MotionFrame[] };
