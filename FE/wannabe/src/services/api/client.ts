@@ -1,5 +1,5 @@
 import axios, { InternalAxiosRequestConfig } from 'axios';
-import { getUserId } from '@/utils/userId';
+import { getUserId } from '@/entities/user/lib/userId';
 
 // NOTE:
 // 실제 백엔드 주소를 .env에 EXPO_PUBLIC_API_BASE_URL로 넣어두고 사용

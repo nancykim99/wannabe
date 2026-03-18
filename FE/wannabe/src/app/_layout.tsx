@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { Stack } from 'expo-router';
-import { registerUser } from '@/services/api/user';
+import { registerUser } from '@/entities/user/api/user';
 
 export default function RootLayout() {
   useEffect(() => {
