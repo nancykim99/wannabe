@@ -1,0 +1,77 @@
+spring:
+  # PostgreSQL
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 5
+      connection-timeout: 30000
+
+  # JPA
+  jpa:
+    hibernate:
+      ddl-auto: ${JPA_DDL_AUTO}
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: false
+
+  # Redis
+  data:
+    redis:
+      host: ${REDIS_HOST}
+      port: 6379
+      password: ${REDIS_PASSWORD}
+
+  # RabbitMQ
+  rabbitmq:
+    host: ${RABBITMQ_HOST}
+    port: 5672
+    username: ${RABBITMQ_USER}
+
+# MinIO
+cloud:
+  aws:
+    s3:
+      endpoint: ${MINIO_ENDPOINT}
+      bucket:
+        wannabes: ${MINIO_BUCKET_WANNABES}
+        total: ${MINIO_BUCKET_TOTAL}
+        sub: ${MINIO_BUCKET_SUB}
+    credentials:
+      access-key: ${MINIO_ACCESS_KEY}
+      secret-key: ${MINIO_SECRET_KEY}
+    region:
+      static: us-east-1
+
+# JWT
+jwt:
+  secret: ${JWT_SECRET}
+  access-expiration: ${JWT_ACCESS_EXPIRATION}
+  refresh-expiration: ${JWT_REFRESH_EXPIRATION}
+
+# FastAPI
+ai:
+  base-url: ${FASTAPI_BASE_URL}
+  api-key: ${AI_API_KEY}
+
+# BE 콜백 주소
+server:
+  callback-base-url: ${SERVER_CALLBACK_BASE_URL}
+
+# Swagger 운영에서는 끄기
+springdoc:
+  swagger-ui:
+    enabled: false
+  api-docs:
+    enabled: false
+
+# 로깅
+logging:
+  level:
+    com.ssafy.wannabe: DEBUG
+    org.hibernate.SQL: DEBUG
+    org.springframework: DEBUG
