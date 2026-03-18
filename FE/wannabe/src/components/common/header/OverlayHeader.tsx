@@ -1,7 +1,7 @@
 import { Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { styles } from './OverlayHeader.styles';
+import { styles } from '@/components/common/header/OverlayHeader.styles';
 
 type Props = {
   title: string;
