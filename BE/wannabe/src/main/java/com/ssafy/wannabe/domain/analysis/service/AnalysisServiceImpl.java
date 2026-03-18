@@ -193,6 +193,25 @@ public class AnalysisServiceImpl implements AnalysisService {
 
 	@Override
 	@Transactional
+	public void cancelByS3Key(String s3Key) {
+		// 1. TotalAnalyses 먼저 조회 시도
+		if (totalAnalysisRepository.findByS3KeyWithWannabe(s3Key).isPresent()) {
+			TotalAnalyses totalAnalysis = totalAnalysisRepository.findByS3KeyWithWannabe(s3Key)
+				.orElseThrow(() -> new BusinessException(ErrorCode.TOTAL_ANALYSIS_NOT_FOUND));
+			totalAnalysis.cancel();
+			log.info("[AnalysisService] 전체 분석 CANCELLED 전이 s3Key={}", s3Key);
+			return;
+		}
+
+		// 2. SubAnalyses 조회 시도
+		SubAnalyses subAnalysis = subAnalysisRepository.findByS3KeyWithTotalAndWannabe(s3Key)
+			.orElseThrow(() -> new BusinessException(ErrorCode.SUB_ANALYSIS_NOT_FOUND));
+		subAnalysis.cancel();
+		log.info("[AnalysisService] 클립 분석 CANCELLED 전이 s3Key={}", s3Key);
+	}
+
+	@Override
+	@Transactional
 	public void markTotalAnalysisProcessing(UUID id) {
 		TotalAnalyses totalAnalysis = totalAnalysisRepository.findById(id)
 			.orElseThrow(() -> new BusinessException(ErrorCode.TOTAL_ANALYSIS_NOT_FOUND));
