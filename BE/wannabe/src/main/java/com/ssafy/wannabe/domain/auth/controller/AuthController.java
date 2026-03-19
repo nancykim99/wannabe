@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.ssafy.wannabe.domain.auth.dto.request.OAuthLoginRequest;
 import com.ssafy.wannabe.domain.auth.dto.response.TokenResponse;
 import com.ssafy.wannabe.domain.auth.service.AuthService;
+import com.ssafy.wannabe.domain.user.entity.enums.OAuthProvider;
 
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -26,7 +27,8 @@ public class AuthController {
             @PathVariable String provider,
             @RequestBody @Valid OAuthLoginRequest request
     ) {
-        TokenResponse tokenResponse = authService.login(provider, request);
+        OAuthProvider oAuthProvider = OAuthProvider.from(provider);
+        TokenResponse tokenResponse = authService.login(oAuthProvider.name().toLowerCase(), request);
         return ResponseEntity.ok(tokenResponse);
     }
 }
