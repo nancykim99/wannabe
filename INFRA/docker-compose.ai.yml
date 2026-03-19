@@ -8,7 +8,7 @@ services:
         REQUIREMENTS: requirements-serve-pose.txt
     container_name: serve-pose-api
     ports:
-      - "8001:8000"
+      - "127.0.0.1:8001:8000"
     volumes:
       - ../AI/data:/app/data
       - ../AI/weights:/app/weights
@@ -34,7 +34,7 @@ services:
         REQUIREMENTS: requirements-score.txt
     container_name: score-tracking-api
     ports:
-      - "8002:8000"
+      - "127.0.0.1:8002:8000"
     volumes:
       - ../AI/data:/app/data
       - ../AI/weights:/app/weights
@@ -50,7 +50,7 @@ services:
     restart: unless-stopped
     command: >
       uvicorn ai.apps.score_tracking.main:app
-      --host 0.0.0.0 --port 8000 --reload
+      --host 0.0.0.0 --port 8000
 
 networks:
   cmn_network:
