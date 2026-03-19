@@ -28,7 +28,7 @@ public class AuthController {
             @RequestBody @Valid OAuthLoginRequest request
     ) {
         OAuthProvider oAuthProvider = OAuthProvider.from(provider);
-        TokenResponse tokenResponse = authService.login(oAuthProvider.name().toLowerCase(), request);
+        TokenResponse tokenResponse = authService.login(oAuthProvider, request);
         return ResponseEntity.ok(tokenResponse);
     }
 }

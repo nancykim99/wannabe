@@ -12,6 +12,7 @@ import com.ssafy.wannabe.domain.auth.dto.request.OAuthLoginRequest;
 import com.ssafy.wannabe.domain.auth.dto.response.TokenResponse;
 import com.ssafy.wannabe.domain.user.dto.response.GoogleUserInfo;
 import com.ssafy.wannabe.domain.user.entity.User;
+import com.ssafy.wannabe.domain.user.entity.enums.OAuthProvider;
 import com.ssafy.wannabe.domain.user.service.UserService;
 
 import lombok.RequiredArgsConstructor;
@@ -29,7 +30,7 @@ public class AuthServiceImpl implements AuthService {
     private long refreshExpiration;
 
     @Override
-    public TokenResponse login(String provider, OAuthLoginRequest request) {
+    public TokenResponse login(OAuthProvider provider, OAuthLoginRequest request) {
         GoogleUserInfo userInfo = googleOAuthClient.getUserInfo(request.code());
 
         User user = userService.findOrCreateUser(provider, userInfo);

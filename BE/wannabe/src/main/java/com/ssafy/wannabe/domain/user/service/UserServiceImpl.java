@@ -7,6 +7,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.ssafy.wannabe.domain.user.dto.response.GoogleUserInfo;
 import com.ssafy.wannabe.domain.user.entity.User;
+import com.ssafy.wannabe.domain.user.entity.enums.OAuthProvider;
 import com.ssafy.wannabe.domain.user.repository.UserRepository;
 
 import lombok.RequiredArgsConstructor;
@@ -20,7 +21,7 @@ public class UserServiceImpl implements UserService {
 
     @Override
     @Transactional
-    public User findOrCreateUser(String provider, GoogleUserInfo userInfo) {
+    public User findOrCreateUser(OAuthProvider provider, GoogleUserInfo userInfo) {
         return userRepository.findByProviderAndProviderId(provider, userInfo.providerId())
                 .orElseGet(() -> {
                     User newUser = User.builder()

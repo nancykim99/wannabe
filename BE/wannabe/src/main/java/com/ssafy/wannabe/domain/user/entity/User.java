@@ -6,6 +6,7 @@ import org.hibernate.annotations.SQLRestriction;
 import org.springframework.data.domain.Persistable;
 
 import com.ssafy.wannabe.common.BaseEntity;
+import com.ssafy.wannabe.domain.user.entity.enums.OAuthProvider;
 import com.ssafy.wannabe.domain.user.entity.enums.Role;
 import com.ssafy.wannabe.domain.user.entity.enums.UserStatus;
 
@@ -32,8 +33,9 @@ public class User extends BaseEntity implements Persistable<UUID> {
 	@Column(columnDefinition = "uuid", updatable = false)
 	private UUID id;
 
+	@Enumerated(EnumType.STRING)
 	@Column(nullable = false, length = 20)
-	private String provider;
+	private OAuthProvider provider;
 
 	@Column(nullable = false)
 	private String providerId;
@@ -56,7 +58,7 @@ public class User extends BaseEntity implements Persistable<UUID> {
 	private boolean isNew = false;
 
 	@Builder
-	public User(UUID id, String provider, String providerId,
+	public User(UUID id, OAuthProvider provider, String providerId,
 				String email, String nickname) {
 		this.id = id;
 		this.provider = provider;
