@@ -1,6 +1,8 @@
 package com.ssafy.wannabe.domain.auth.service;
 
 import java.util.UUID;
+
+import io.jsonwebtoken.Claims;
 import java.util.concurrent.TimeUnit;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -59,9 +61,9 @@ public class AuthServiceImpl implements AuthService {
     public AccessTokenResponse refresh(RefreshRequest request) {
         String refreshToken = request.refreshToken();
 
-        jwtService.validateRefreshToken(refreshToken);
+        Claims claims = jwtService.parseRefreshToken(refreshToken);
 
-        UUID userId = jwtService.getUserId(refreshToken);
+        UUID userId = UUID.fromString(claims.getSubject());
 
         String stored = redisTemplate.opsForValue().get("refresh:" + userId);
         if (stored == null || !stored.equals(refreshToken)) {
