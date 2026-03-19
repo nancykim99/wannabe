@@ -1,4 +1,4 @@
-import client from '../../../services/api/client';
+import client from '../../../shared/lib/client';
 import { getOrCreateUserId } from '@/entities/user/lib/userId';
 
 export type UserStatus = 'ACTIVE' | 'INACTIVE' | 'SUSPENDED';

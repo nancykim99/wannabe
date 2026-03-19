@@ -1,8 +1,8 @@
 import { useMemo } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
-import { PhaseKey, SERVE_PHASE_LABELS } from '@/entities/analysis/model/ServePhase';
-import type { AnalysisPhaseDto } from '@/entities/analysis/model/analysis';
+import { PhaseKey, SERVE_PHASE_LABELS } from '@/entities/analysis/types/ServePhase';
+import type { AnalysisPhaseDto } from '@/entities/analysis/types/analysis';
 import { getServePhaseRatios } from '@/entities/analysis/lib/timeline';
 
 import { styles } from './ServePhaseTimeline.styles';

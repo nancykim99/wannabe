@@ -1,10 +1,10 @@
-import client from '@/services/api/client';
+import client from '@/shared/lib/client';
 import type {
   AnalysisDetailResponseDto,
   AnalysisPhaseDto,
   AnalysisTimelineDto,
   SubAnalysisDetailResponseDto,
-} from '@/entities/analysis/model/analysis';
+} from '@/entities/analysis/types/analysis';
 
 type FetchSubAnalysisDetailOptions = {
   userId?: string;
