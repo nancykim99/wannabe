@@ -8,13 +8,13 @@ import OverlayHeader from '@/components/common/header/OverlayHeader';
 import { useAnalysisDetailPage } from '../model/useAnalysisDetailPage';
 
 export default function AnalysisDetailPage() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { analysisId } = useLocalSearchParams<{ analysisId: string }>();
   const [isPlaying, setIsPlaying] = useState(true);
   const [currentTime, setCurrentTime] = useState(0);
   const handleTogglePlay = () => setIsPlaying((prev) => !prev);
 
   const { videoUrl, timeline, phases, motionFrames, isLoading, errorMessage } =
-    useAnalysisDetailPage({ analysisId: id });
+    useAnalysisDetailPage({ analysisId });
 
   return (
     <View style={styles.container}>
@@ -36,7 +36,7 @@ export default function AnalysisDetailPage() {
         currentTime={currentTime}
         motionFrames={motionFrames}
       />
-      <OverlayHeader title="경기 분석" />
+      <OverlayHeader title="분석 상세" />
       <View style={styles.phaseTabsOverlay} />
     </View>
   );
