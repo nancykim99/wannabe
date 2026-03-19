@@ -1,14 +1,11 @@
 package com.ssafy.wannabe.domain.user.service;
 
-import org.springframework.http.HttpStatus;
-
-import com.ssafy.wannabe.domain.user.dto.request.RegisterUserRequest;
-import com.ssafy.wannabe.domain.user.dto.response.RegisterUserResponse;
+import com.ssafy.wannabe.domain.user.dto.response.GoogleUserInfo;
+import com.ssafy.wannabe.domain.user.entity.User;
+import com.ssafy.wannabe.domain.user.entity.enums.OAuthProvider;
 
 public interface UserService {
 
-	RegisterResult register(RegisterUserRequest request);
+    User findOrCreateUser(OAuthProvider provider, GoogleUserInfo userInfo);
 
-	record RegisterResult(RegisterUserResponse response, HttpStatus httpStatus) {
-	}
 }
