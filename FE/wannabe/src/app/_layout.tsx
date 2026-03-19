@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { Stack } from 'expo-router';
-import { registerUser } from '@/services/api/user';
+import { registerUser } from '@/entities/user/api/user';
 
 export default function RootLayout() {
   useEffect(() => {
@@ -24,7 +24,7 @@ export default function RootLayout() {
   return (
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen name="index" />
-      <Stack.Screen name="analysis/[id]" />
+      <Stack.Screen name="analysis/[analysisId]" />
     </Stack>
   );
 }
