@@ -4,6 +4,8 @@ public record AccessTokenResponse(
 
         String accessToken,
 
+        String refreshToken,
+
         long expiresIn
 
 ) {

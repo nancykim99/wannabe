@@ -74,7 +74,15 @@ public class AuthServiceImpl implements AuthService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
 
         String newAccessToken = jwtService.generateAccessToken(user.getId(), user.getRole());
+        String newRefreshToken = jwtService.generateRefreshToken(user.getId());
 
-        return new AccessTokenResponse(newAccessToken, jwtService.getAccessExpirationSeconds());
+        redisTemplate.opsForValue().set(
+                "refresh:" + user.getId(),
+                newRefreshToken,
+                refreshExpiration,
+                TimeUnit.MILLISECONDS
+        );
+
+        return new AccessTokenResponse(newAccessToken, newRefreshToken, jwtService.getAccessExpirationSeconds());
     }
 }
