@@ -1,11 +1,11 @@
 import { View } from 'react-native';
-import { styles } from '@/widgets/analysis-video/ui/AnalysisVideoSection.styles';
+import { styles } from '@/features/video-play-pause/ui/PlayPauseButton.styles';
 
 type Props = {
   isPlaying: boolean;
 };
 
-export default function PlaybackIndicator({ isPlaying }: Props) {
+export default function PlayPauseButton({ isPlaying }: Props) {
   if (isPlaying) {
     return (
       <View style={styles.pauseIcon}>

@@ -3,10 +3,10 @@ import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { useEventListener } from 'expo';
 import { useVideoPlayer, VideoView } from 'expo-video';
 
-import PlaybackIndicator from '@/features/video-play-pause/ui/PlaybackIndicator';
+import PlayPauseButton from '@/features/video-play-pause/ui/PlayPauseButton';
 import ServePhaseTimeline from '@/features/serve-phase-seek/ui/ServePhaseTimeline';
-import { useServePhaseSeek } from '@/features/serve-phase-seek/model/useServePhaseSeek';
-import type { AnalysisPhaseDto, AnalysisTimelineDto } from '@/entities/analysis/model/analysis';
+import { useServePhaseSeek } from '@/features/serve-phase-seek/hooks/useServePhaseSeek';
+import type { AnalysisPhaseDto, AnalysisTimelineDto } from '@/entities/analysis/types/analysis';
 import {
   getCurrentServePhaseFromPhases,
   getServeTimelineProgressFromPhases,
@@ -226,7 +226,7 @@ export default function AnalysisVideoSection({
         <Pressable style={styles.overlay} onPress={handlePress}>
           {showIndicator && (
             <View style={styles.centerIndicator}>
-              <PlaybackIndicator isPlaying={isPlaying} />
+              <PlayPauseButton isPlaying={isPlaying} />
             </View>
           )}
         </Pressable>

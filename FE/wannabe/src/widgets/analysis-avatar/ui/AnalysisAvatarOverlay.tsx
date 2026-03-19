@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { LayoutChangeEvent, View } from 'react-native';
 
-import NeonSkeletonSkia from '@/components/analysis/NeonSkeletonSkia';
-import type { Landmark } from '@/components/analysis/NeonSkeletonSkia';
-import type { MotionFrame } from '@/entities/analysis/model/analysis';
+import NeonSkeletonSkia from '@/widgets/analysis-video/ui/NeonSkeletonSkia';
+import type { Landmark } from '@/widgets/analysis-video/ui/NeonSkeletonSkia';
+import type { MotionFrame } from '@/entities/analysis/types/analysis';
 import { styles } from '@/widgets/analysis-avatar/ui/AnalysisAvatarOverlay.styles';
 
 interface OverlayProps {
