@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 
-import OverlayHeader from '@/components/common/header/OverlayHeader';
-import { useAnalysisDetailPage } from '../model/useAnalysisDetailPage';
+import OverlayHeader from '@/shared/ui/header/OverlayHeader';
+import { useAnalysisDetailPage } from '../../../features/analysis-detail/hooks/useAnalysisDetail';
 import AnalysisAvatarOverlay from '@/widgets/analysis-avatar/ui/AnalysisAvatarOverlay';
 import AnalysisVideoSection from '@/widgets/analysis-video/ui/AnalysisVideoSection';
 
