@@ -89,12 +89,13 @@ public class JwtService {
         return accessExpiration / 1000;
     }
 
-    public void validateRefreshToken(String token) {
+    public Claims parseRefreshToken(String token) {
         try {
-            Jwts.parser()
+            return Jwts.parser()
                     .verifyWith(secretKey)
                     .build()
-                    .parseSignedClaims(token);
+                    .parseSignedClaims(token)
+                    .getPayload();
         } catch (ExpiredJwtException e) {
             throw new BusinessException(ErrorCode.EXPIRED_REFRESH_TOKEN);
         } catch (JwtException | IllegalArgumentException e) {
