@@ -10,7 +10,11 @@ import org.springframework.stereotype.Component;
 
 import com.ssafy.wannabe.domain.user.entity.enums.Role;
 
+import com.ssafy.wannabe.common.exception.BusinessException;
+import com.ssafy.wannabe.common.exception.ErrorCode;
+
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.ExpiredJwtException;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
@@ -79,5 +83,22 @@ public class JwtService {
                 .parseSignedClaims(token)
                 .getPayload();
         return Role.valueOf(claims.get("role", String.class));
+    }
+
+    public long getAccessExpirationSeconds() {
+        return accessExpiration / 1000;
+    }
+
+    public void validateRefreshToken(String token) {
+        try {
+            Jwts.parser()
+                    .verifyWith(secretKey)
+                    .build()
+                    .parseSignedClaims(token);
+        } catch (ExpiredJwtException e) {
+            throw new BusinessException(ErrorCode.EXPIRED_REFRESH_TOKEN);
+        } catch (JwtException | IllegalArgumentException e) {
+            throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
+        }
     }
 }
