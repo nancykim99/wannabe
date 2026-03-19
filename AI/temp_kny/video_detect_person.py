@@ -26,6 +26,22 @@ def _iou(a: dict, b: dict) -> float:
     return inter / (area_a + area_b - inter)
 
 
+def _write_crop_frame(writer: cv2.VideoWriter, frame: np.ndarray, user: dict, crop_size: tuple) -> None:
+    """user bbox 기준으로 크롭하여 VideoWriter에 한 프레임 저장한다."""
+    px1 = int(user["x1"]); py1 = int(user["y1"])
+    px2 = int(user["x2"]); py2 = int(user["y2"])
+    person_w  = px2 - px1
+    person_h  = py2 - py1
+    left_margin = person_w // 4
+    crop_h_src  = person_h * 2
+    crop_w_src  = int(crop_h_src * 9 / 20)
+    crop_x      = px1 - left_margin
+    crop_y      = py1 - person_h // 2
+    crop_w, crop_h = crop_size
+    crop = _extract_crop(frame, crop_x, crop_y, crop_w_src, crop_h_src)
+    writer.write(cv2.resize(crop, (crop_w, crop_h)))
+
+
 def _extract_crop(frame: np.ndarray, x: int, y: int, cw: int, ch: int) -> np.ndarray:
     """
     프레임에서 (x, y) 기준 cw×ch 크기로 잘라낸다.
@@ -60,10 +76,11 @@ def detect_person_from_slow(
     슬로우 영상의 매 프레임에서 YOLO 트래킹으로 사용자를 인식하고 추적한다.
 
     흐름:
-        1. FE 타임스탬프 프레임으로 이동 → FE bbox와 겹치는 사람의 bbox를 저장한다.
-        2. 프레임 0으로 돌아와 model.track(persist=True)으로 트래킹을 시작한다.
-        3. 타임스탬프 프레임 도달 시 저장해둔 bbox와 겹치는 트랙을 찾아 user_track_id를 확정한다.
-        4. 이후 모든 프레임에서 user_track_id로 사용자를 추적한다.
+        1. 프레임 0부터 model.track(persist=True)으로 트래킹을 시작한다.
+           타임스탬프 이전 프레임은 버퍼에 임시 저장한다.
+        2. 타임스탬프 프레임 도달 시 FE bbox와 겹치는 트랙을 찾아 user_track_id를 확정한다.
+           확정 즉시 버퍼의 이전 프레임을 소급 처리해 크롭 영상에 저장한다.
+        3. 이후 모든 프레임에서 user_track_id로 사용자를 추적한다.
 
     Args:
         video_path      : 슬로우 영상 경로 (video_slow.py 출력물)
@@ -111,36 +128,9 @@ def detect_person_from_slow(
         os.makedirs(save_dir, exist_ok=True)
         print(f"[INFO] 어노테이션 이미지 저장 폴더: {save_dir}")
 
-    # ── Step 1. FE 타임스탬프 프레임에서 사용자 bbox 추출 ────────────────────
-    print(f"[INFO] FE 타임스탬프({fe_timestamp_ms}ms) 프레임으로 이동해 사용자 bbox 탐색...")
-    cap.set(cv2.CAP_PROP_POS_MSEC, fe_timestamp_ms)
-    ret, ts_frame = cap.read()
-    if not ret:
-        print("[ERROR] 타임스탬프 프레임을 읽을 수 없습니다.")
-        sys.exit(1)
-
-    ts_result    = model(ts_frame, classes=[PERSON_CLASS_ID], conf=conf_threshold, verbose=False)[0]
-    fe_user_bbox = None
-    for box in ts_result.boxes:
-        x1, y1, x2, y2 = box.xyxy[0].tolist()
-        candidate = {"x1": x1, "y1": y1, "x2": x2, "y2": y2}
-        if _intersects(candidate, fe):
-            fe_user_bbox = candidate
-            break
-
-    if fe_user_bbox is None:
-        print("[ERROR] FE 타임스탬프 프레임에서 FE bbox와 겹치는 사람을 찾지 못했습니다.")
-        sys.exit(1)
-
-    print(f"[INFO] 사용자 bbox 확인: x1={fe_user_bbox['x1']:.0f}, y1={fe_user_bbox['y1']:.0f}, "
-          f"x2={fe_user_bbox['x2']:.0f}, y2={fe_user_bbox['y2']:.0f}")
-
-    # ── Step 2. 프레임 0으로 돌아와 트래킹 시작 ──────────────────────────────
-    print("[INFO] 프레임 0으로 돌아와 트래킹 시작...")
-    cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
-
     # 타임스탬프에 해당하는 프레임 번호 계산
     ts_frame_idx = int(fe_timestamp_ms / 1000 * fps)
+    print(f"[INFO] 트래킹 시작 (frame 0 →) | 사용자 확정 예정 프레임: {ts_frame_idx} ({fe_timestamp_ms}ms)")
 
     # ── 크롭 영상 VideoWriter 초기화 ─────────────────────────────────────────
     crop_w, crop_h = crop_size
@@ -153,6 +143,7 @@ def detect_person_from_slow(
     user_track_id  = None   # 사용자로 확정된 트랙 ID
     last_user_bbox = None   # 직전 프레임의 사용자 bbox (재매칭용)
     REMATCH_IOU_THRESHOLD = 0.3  # 재매칭 허용 최소 IoU
+    frame_buffer   = []     # user_track_id 확정 전 프레임 임시 저장 [(frame, all_persons, timestamp_ms, frame_idx)]
 
     while True:
         ret, frame = cap.read()
@@ -184,14 +175,41 @@ def detect_person_from_slow(
                     "conf":     round(float(box.conf[0]), 4),
                 })
 
+        # ── user_track_id 미확정 + ts_frame_idx 이전 → 버퍼에 저장 후 스킵 ──
+        if user_track_id is None and frame_idx < ts_frame_idx:
+            frame_buffer.append((frame.copy(), all_persons, timestamp_ms, frame_idx))
+            frame_idx += 1
+            continue
+
         # ── Step 3. 타임스탬프 프레임 도달 시 user_track_id 확정 ─────────────
         if user_track_id is None and frame_idx == ts_frame_idx:
-            matched = [p for p in all_persons if _intersects(p, fe_user_bbox)]
+            matched = [p for p in all_persons if _intersects(p, fe)]
             if matched:
                 user_track_id = matched[0]["track_id"]
                 print(f"[INFO] 사용자 track_id 확정 → {user_track_id} (frame={frame_idx})")
+
+                # ★ 버퍼 flush: ts_frame_idx 이전 프레임 소급 처리
+                for buf_frame, buf_persons, buf_ts, buf_idx in frame_buffer:
+                    buf_user = next(
+                        (p for p in buf_persons if p["track_id"] == user_track_id), None
+                    )
+                    if buf_user is not None:
+                        last_user_bbox = buf_user
+                        _write_crop_frame(crop_writer, buf_frame, buf_user, crop_size)
+                    results_all.append({
+                        "frame":            buf_idx,
+                        "timestamp_ms":     buf_ts,
+                        "user_detected":    buf_user is not None,
+                        "user_track_id":    user_track_id,
+                        "user":             buf_user,
+                        "all_person_count": len(buf_persons),
+                        "all_persons":      buf_persons,
+                    })
+                    print(f"  [BUF] frame={buf_idx}  {buf_ts}ms  user_detected={buf_user is not None}  track_id={user_track_id}")
+                frame_buffer.clear()
             else:
                 print(f"[WARN] 타임스탬프 프레임({frame_idx})에서 사용자 트랙을 찾지 못했습니다.")
+                frame_buffer.clear()
 
         # ── Step 4. 이후 모든 프레임: track_id로 사용자 추적 + 재매칭 ─────────
         user = None
@@ -231,27 +249,8 @@ def detect_person_from_slow(
         })
 
         # ── 크롭 영상 저장 ───────────────────────────────────────────────
-        # 레이아웃:
-        #   - 세로: 사람이 4등분 중 가운데 2칸 → crop_h_src = person_h * 2
-        #           crop 상단 = py1 - person_h/2
-        #   - 가로: 정확히 Galaxy 9:20 비율로 고정 → crop_w_src = crop_h_src * 9/20
-        #           crop_x = px1 - left_margin (사람을 왼쪽에 배치, 오른쪽은 남은 여백)
-        #           crop_w_src를 고정하므로 resize 시 왜곡 없음
         if user is not None:
-            px1 = int(user["x1"]); py1 = int(user["y1"])
-            px2 = int(user["x2"]); py2 = int(user["y2"])
-            person_w = px2 - px1
-            person_h = py2 - py1
-
-            left_margin = person_w // 4    # 왼쪽 여백: person_w의 25%
-
-            crop_h_src = person_h * 2
-            crop_w_src = int(crop_h_src * 9 / 20)  # 정확히 9:20 비율 유지
-            crop_x     = px1 - left_margin
-            crop_y     = py1 - person_h // 2
-
-            crop = _extract_crop(frame, crop_x, crop_y, crop_w_src, crop_h_src)
-            crop_writer.write(cv2.resize(crop, (crop_w, crop_h)))
+            _write_crop_frame(crop_writer, frame, user, crop_size)
 
         # ── 어노테이션 이미지 저장 ────────────────────────────────────────
         if save_annotated:
