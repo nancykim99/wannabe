@@ -25,6 +25,7 @@ export default function RootLayout() {
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen name="index" />
       <Stack.Screen name="analysis/[analysisId]" />
+      <Stack.Screen name="wannabe-select/index" />
     </Stack>
   );
 }
