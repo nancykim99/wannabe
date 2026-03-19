@@ -62,23 +62,36 @@ def test_build_complete_callback_url_uses_fixed_path() -> None:
     ) == _complete_callback_url()
 
 
-def test_complete_callback_response_validator_requires_non_empty_file_url() -> None:
+def test_complete_callback_response_validator_matches_new_schema() -> None:
     valid_response = SimpleNamespace(
-        json=lambda: {"status": "OK", "code": 200, "data": "s3://bucket/result.json"},
+        json=lambda: {
+            "status": "OK",
+            "code": 200,
+            "message": "클립 분석 결과가 저장되었습니다.",
+            "data": None,
+        },
     )
-    invalid_data_response = SimpleNamespace(
-        json=lambda: {"status": "OK", "code": 200, "data": "   "},
+    invalid_status_response = SimpleNamespace(
+        json=lambda: {"status": "FAILED", "code": 200, "message": "x", "data": None},
     )
-    invalid_schema_response = SimpleNamespace(
-        json=lambda: {"status": "OK", "code": 200, "data": None},
+    invalid_code_response = SimpleNamespace(
+        json=lambda: {"status": "OK", "code": 500, "message": "x", "data": None},
+    )
+    invalid_message_type_response = SimpleNamespace(
+        json=lambda: {"status": "OK", "code": 200, "message": None, "data": None},
+    )
+    invalid_data_type_response = SimpleNamespace(
+        json=lambda: {"status": "OK", "code": 200, "message": "x", "data": "not-null"},
     )
     invalid_json_response = SimpleNamespace(
         json=lambda: (_ for _ in ()).throw(ValueError("invalid json")),
     )
 
     assert service._is_complete_callback_response_valid(valid_response) is True
-    assert service._is_complete_callback_response_valid(invalid_data_response) is False
-    assert service._is_complete_callback_response_valid(invalid_schema_response) is False
+    assert service._is_complete_callback_response_valid(invalid_status_response) is False
+    assert service._is_complete_callback_response_valid(invalid_code_response) is False
+    assert service._is_complete_callback_response_valid(invalid_message_type_response) is False
+    assert service._is_complete_callback_response_valid(invalid_data_type_response) is False
     assert service._is_complete_callback_response_valid(invalid_json_response) is False
 
 
