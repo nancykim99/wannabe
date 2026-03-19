@@ -8,9 +8,8 @@ import org.springframework.web.client.RestClient;
 
 import com.ssafy.wannabe.common.exception.BusinessException;
 import com.ssafy.wannabe.common.exception.ErrorCode;
+import com.ssafy.wannabe.domain.auth.dto.response.GoogleTokenResponse;
 import com.ssafy.wannabe.domain.user.dto.response.GoogleUserInfo;
-
-import java.util.Map;
 
 @Component
 public class GoogleOAuthClient {
@@ -46,17 +45,16 @@ public class GoogleOAuthClient {
         params.add("redirect_uri", redirectUri);
         params.add("grant_type", "authorization_code");
 
-        Map<?, ?> response = restClient.post()
+        GoogleTokenResponse response = restClient.post()
                 .uri(TOKEN_URL)
                 .body(params)
                 .retrieve()
-                .body(Map.class);
+                .body(GoogleTokenResponse.class);
 
-        String accessToken = (String) response.get("access_token");
-        if (accessToken == null) {
+        if (response == null || response.accessToken() == null) {
             throw new BusinessException(ErrorCode.INVALID_OAUTH_CODE);
         }
-        return accessToken;
+        return response.accessToken();
     }
 
     private GoogleUserInfo fetchUserInfo(String accessToken) {
