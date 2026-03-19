@@ -8,6 +8,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.ssafy.wannabe.domain.auth.dto.request.OAuthLoginRequest;
+import com.ssafy.wannabe.domain.auth.dto.request.RefreshRequest;
+import com.ssafy.wannabe.domain.auth.dto.response.AccessTokenResponse;
 import com.ssafy.wannabe.domain.auth.dto.response.TokenResponse;
 import com.ssafy.wannabe.domain.auth.service.AuthService;
 import com.ssafy.wannabe.domain.user.entity.enums.OAuthProvider;
@@ -30,5 +32,13 @@ public class AuthController {
         OAuthProvider oAuthProvider = OAuthProvider.from(provider);
         TokenResponse tokenResponse = authService.login(oAuthProvider, request);
         return ResponseEntity.ok(tokenResponse);
+    }
+
+    @PostMapping("/refresh")
+    public ResponseEntity<AccessTokenResponse> refresh(
+            @RequestBody @Valid RefreshRequest request
+    ) {
+        AccessTokenResponse response = authService.refresh(request);
+        return ResponseEntity.ok(response);
     }
 }
