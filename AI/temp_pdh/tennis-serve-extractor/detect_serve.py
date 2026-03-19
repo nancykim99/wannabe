@@ -91,6 +91,55 @@ class ServeClipRecord:
 
 
 @dataclass(frozen=True)
+class DetectionPaths:
+    video_path: Path
+    yolo_path: Path
+    movenet_path: Path
+    rnn_path: Path
+    json_out: Path
+    serve_clips_dir: Path | None
+    debug_video_out: Path | None
+    debug_crop_video_out: Path | None
+
+
+@dataclass
+class DetectionCounters:
+    frame_count: int = 0
+    yolo_detected_frames: int = 0
+    yolo_missed_frames: int = 0
+    bbox_rejected_frames: int = 0
+    hold_used_frames: int = 0
+    pose_rejected_frames: int = 0
+
+
+@dataclass
+class TrackingState:
+    last_person_box: CropBox | None = None
+    last_good_yolo_box: CropBox | None = None
+    hold_remaining: int = 0
+    extractor: MoveNetPoseExtractor | None = None
+
+
+@dataclass
+class FrameStepOutput:
+    feature_vector: np.ndarray | None
+    selected_person_box: CropBox | None
+    pose_crop_box: CropBox | None
+    debug_keypoints: np.ndarray | None
+    yolo_mode: str
+    box_status: str
+
+
+@dataclass
+class DetectionRuntime:
+    detector: ServeDetector
+    yolo_detector: YoloPersonDetector
+    cap: Any
+    debug_writer: Any | None
+    debug_crop_writer: Any | None
+
+
+@dataclass(frozen=True)
 class PersonDetection:
     box: CropBox
     confidence: float
@@ -308,6 +357,86 @@ def _flatten_nms_indices(indices: Any) -> list[int]:
     return [int(index) for index in indices]
 
 
+def _normalize_yolo_rows(prediction: Any) -> np.ndarray | None:
+    raw = np.array(prediction)
+    squeezed = np.squeeze(raw)
+    if squeezed.ndim == 1:
+        return None
+    if squeezed.ndim == 2:
+        rows = squeezed
+    elif squeezed.ndim == 3:
+        rows = squeezed[0]
+    else:
+        return None
+    if rows.ndim != 2:
+        return None
+    if rows.shape[0] < rows.shape[1] and rows.shape[0] in (6, 7, 84, 85):
+        rows = rows.T
+    if rows.shape[1] < 6:
+        return None
+    return rows
+
+
+def _parse_yolo_row(
+    row: np.ndarray,
+    *,
+    row_width: int,
+) -> tuple[int, float, float, float, float, float]:
+    if row_width == 6:
+        x1, y1, x2, y2, confidence, class_id_raw = row[:6]
+        return int(class_id_raw), float(confidence), float(x1), float(y1), float(x2), float(y2)
+
+    if row_width >= 85:
+        center_x, center_y, box_width, box_height, objectness = row[:5]
+        class_scores = row[5:]
+        class_id = int(np.argmax(class_scores))
+        confidence = float(objectness) * float(class_scores[class_id])
+        return (
+            class_id,
+            confidence,
+            float(center_x - box_width / 2.0),
+            float(center_y - box_height / 2.0),
+            float(center_x + box_width / 2.0),
+            float(center_y + box_height / 2.0),
+        )
+
+    center_x, center_y, box_width, box_height = row[:4]
+    class_scores = row[4:]
+    class_id = int(np.argmax(class_scores))
+    confidence = float(class_scores[class_id])
+    return (
+        class_id,
+        confidence,
+        float(center_x - box_width / 2.0),
+        float(center_y - box_height / 2.0),
+        float(center_x + box_width / 2.0),
+        float(center_y + box_height / 2.0),
+    )
+
+
+def _map_candidate_box_to_frame(
+    *,
+    box_x1: float,
+    box_y1: float,
+    box_x2: float,
+    box_y2: float,
+    scale: float,
+    pad_x: int,
+    pad_y: int,
+    image_width: int,
+    image_height: int,
+) -> CropBox:
+    mapped_x1 = int(round((box_x1 - pad_x) / scale))
+    mapped_y1 = int(round((box_y1 - pad_y) / scale))
+    mapped_x2 = int(round((box_x2 - pad_x) / scale))
+    mapped_y2 = int(round((box_y2 - pad_y) / scale))
+    return _sanitize_crop_box(
+        (mapped_x1, mapped_y1, mapped_x2, mapped_y2),
+        frame_width=image_width,
+        frame_height=image_height,
+    )
+
+
 def _decode_yolo_predictions(
     prediction: Any,
     *,
@@ -320,68 +449,33 @@ def _decode_yolo_predictions(
     if cv2 is None:  # pragma: no cover - exercised only at runtime.
         raise RuntimeError("OpenCV is not available.")
 
-    raw = np.array(prediction)
-    squeezed = np.squeeze(raw)
-    if squeezed.ndim == 1:
+    rows = _normalize_yolo_rows(prediction)
+    if rows is None:
         return []
-
-    if squeezed.ndim == 2:
-        rows = squeezed
-    elif squeezed.ndim == 3:
-        rows = squeezed[0]
-    else:
-        return []
-
-    if rows.ndim != 2:
-        return []
-    if rows.shape[0] < rows.shape[1] and rows.shape[0] in (6, 7, 84, 85):
-        rows = rows.T
-    if rows.shape[1] < 6:
-        return []
+    row_width = int(rows.shape[1])
 
     candidate_boxes_xyxy: list[CropBox] = []
     candidate_boxes_xywh: list[list[int]] = []
     candidate_confidences: list[float] = []
     for row in rows:
-        class_id = -1
-        confidence = 0.0
-        if rows.shape[1] == 6:
-            x1, y1, x2, y2, confidence, class_id_raw = row[:6]
-            class_id = int(class_id_raw)
-            box_x1 = float(x1)
-            box_y1 = float(y1)
-            box_x2 = float(x2)
-            box_y2 = float(y2)
-        elif rows.shape[1] >= 85:
-            center_x, center_y, box_width, box_height, objectness = row[:5]
-            class_scores = row[5:]
-            class_id = int(np.argmax(class_scores))
-            confidence = float(objectness) * float(class_scores[class_id])
-            box_x1 = float(center_x - box_width / 2.0)
-            box_y1 = float(center_y - box_height / 2.0)
-            box_x2 = float(center_x + box_width / 2.0)
-            box_y2 = float(center_y + box_height / 2.0)
-        else:
-            center_x, center_y, box_width, box_height = row[:4]
-            class_scores = row[4:]
-            class_id = int(np.argmax(class_scores))
-            confidence = float(class_scores[class_id])
-            box_x1 = float(center_x - box_width / 2.0)
-            box_y1 = float(center_y - box_height / 2.0)
-            box_x2 = float(center_x + box_width / 2.0)
-            box_y2 = float(center_y + box_height / 2.0)
+        class_id, confidence, box_x1, box_y1, box_x2, box_y2 = _parse_yolo_row(
+            np.asarray(row),
+            row_width=row_width,
+        )
 
         if class_id != YOLO_PERSON_CLASS_ID or confidence < YOLO_CONFIDENCE_THRESHOLD:
             continue
 
-        mapped_x1 = int(round((box_x1 - pad_x) / scale))
-        mapped_y1 = int(round((box_y1 - pad_y) / scale))
-        mapped_x2 = int(round((box_x2 - pad_x) / scale))
-        mapped_y2 = int(round((box_y2 - pad_y) / scale))
-        mapped_box = _sanitize_crop_box(
-            (mapped_x1, mapped_y1, mapped_x2, mapped_y2),
-            frame_width=image_width,
-            frame_height=image_height,
+        mapped_box = _map_candidate_box_to_frame(
+            box_x1=box_x1,
+            box_y1=box_y1,
+            box_x2=box_x2,
+            box_y2=box_y2,
+            scale=scale,
+            pad_x=pad_x,
+            pad_y=pad_y,
+            image_width=image_width,
+            image_height=image_height,
         )
         box_left, box_top, box_right, box_bottom = mapped_box
         box_width = max(box_right - box_left, 1)
@@ -819,6 +913,30 @@ def _warn_serve_clip_skip(*, index: int, event_frame_id: int, reason: str) -> No
     )
 
 
+def _mark_clip_skipped(
+    record: ServeClipRecord,
+    *,
+    index: int,
+    reason: str,
+) -> None:
+    record.skipped_reason = reason
+    _warn_serve_clip_skip(
+        index=index,
+        event_frame_id=record.event_frame_id,
+        reason=record.skipped_reason,
+    )
+
+
+def _mark_all_clips_skipped(
+    clip_records: list[ServeClipRecord],
+    *,
+    reason: str,
+) -> None:
+    for index, record in enumerate(clip_records, start=1):
+        skip_reason = record.skipped_reason if record.skipped_reason else reason
+        _mark_clip_skipped(record, index=index, reason=skip_reason)
+
+
 def _build_serve_clip_records(
     serve_events: list[ServeEvent],
     *,
@@ -849,6 +967,67 @@ def _build_serve_clip_records(
     return records
 
 
+def _write_single_serve_clip(
+    *,
+    cap: Any,
+    serve_clips_dir: Path,
+    index: int,
+    record: ServeClipRecord,
+    width: int,
+    height: int,
+    fps: float,
+) -> None:
+    if cv2 is None:  # pragma: no cover - exercised only at runtime.
+        raise RuntimeError("OpenCV is not available.")
+    if record.skipped_reason:
+        _warn_serve_clip_skip(
+            index=index,
+            event_frame_id=record.event_frame_id,
+            reason=record.skipped_reason,
+        )
+        return
+
+    start = int(record.clip_start_frame)
+    end = int(record.clip_end_frame)
+    expected_frames = max(end - start + 1, 0)
+    output_path = serve_clips_dir / f"serve_{index}_{start}_{end}.mp4"
+    cap.set(cv2.CAP_PROP_POS_FRAMES, float(max(start - 1, 0)))
+
+    writer = cv2.VideoWriter(
+        str(output_path),
+        cv2.VideoWriter_fourcc(*"mp4v"),
+        fps,
+        (width, height),
+    )
+    if not writer.isOpened():
+        writer.release()
+        _mark_clip_skipped(record, index=index, reason=f"failed_to_open_writer:{output_path}")
+        return
+
+    written_frames = 0
+    try:
+        for _ in range(expected_frames):
+            ret, frame = cap.read()
+            if not ret or frame is None:
+                break
+            writer.write(frame)
+            written_frames += 1
+    finally:
+        writer.release()
+
+    if written_frames != expected_frames:
+        output_path.unlink(missing_ok=True)
+        _mark_clip_skipped(
+            record,
+            index=index,
+            reason=f"failed_to_read_full_range(written={written_frames}, expected={expected_frames})",
+        )
+        return
+
+    record.clip_path = str(output_path.resolve())
+    record.skipped_reason = ""
+
+
 def _export_serve_clips(
     *,
     video_path: Path,
@@ -863,16 +1042,11 @@ def _export_serve_clips(
     serve_clips_dir.mkdir(parents=True, exist_ok=True)
     cap = cv2.VideoCapture(str(video_path))
     if not cap.isOpened():
-        open_reason = f"failed_to_open_video:{video_path}"
         cap.release()
-        for index, record in enumerate(clip_records, start=1):
-            if not record.skipped_reason:
-                record.skipped_reason = open_reason
-            _warn_serve_clip_skip(
-                index=index,
-                event_frame_id=record.event_frame_id,
-                reason=record.skipped_reason,
-            )
+        _mark_all_clips_skipped(
+            clip_records,
+            reason=f"failed_to_open_video:{video_path}",
+        )
         return clip_records
 
     width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
@@ -882,76 +1056,24 @@ def _export_serve_clips(
         fps = 30.0
 
     if width <= 0 or height <= 0:
-        shape_reason = f"invalid_video_shape(width={width}, height={height})"
         cap.release()
-        for index, record in enumerate(clip_records, start=1):
-            if not record.skipped_reason:
-                record.skipped_reason = shape_reason
-            _warn_serve_clip_skip(
-                index=index,
-                event_frame_id=record.event_frame_id,
-                reason=record.skipped_reason,
-            )
+        _mark_all_clips_skipped(
+            clip_records,
+            reason=f"invalid_video_shape(width={width}, height={height})",
+        )
         return clip_records
 
     try:
         for index, record in enumerate(clip_records, start=1):
-            if record.skipped_reason:
-                _warn_serve_clip_skip(
-                    index=index,
-                    event_frame_id=record.event_frame_id,
-                    reason=record.skipped_reason,
-                )
-                continue
-
-            start = int(record.clip_start_frame)
-            end = int(record.clip_end_frame)
-            expected_frames = max(end - start + 1, 0)
-            output_path = serve_clips_dir / f"serve_{index}_{start}_{end}.mp4"
-            cap.set(cv2.CAP_PROP_POS_FRAMES, float(max(start - 1, 0)))
-
-            writer = cv2.VideoWriter(
-                str(output_path),
-                cv2.VideoWriter_fourcc(*"mp4v"),
-                fps,
-                (width, height),
+            _write_single_serve_clip(
+                cap=cap,
+                serve_clips_dir=serve_clips_dir,
+                index=index,
+                record=record,
+                width=width,
+                height=height,
+                fps=fps,
             )
-            if not writer.isOpened():
-                writer.release()
-                record.skipped_reason = f"failed_to_open_writer:{output_path}"
-                _warn_serve_clip_skip(
-                    index=index,
-                    event_frame_id=record.event_frame_id,
-                    reason=record.skipped_reason,
-                )
-                continue
-
-            written_frames = 0
-            try:
-                for _ in range(expected_frames):
-                    ret, frame = cap.read()
-                    if not ret or frame is None:
-                        break
-                    writer.write(frame)
-                    written_frames += 1
-            finally:
-                writer.release()
-
-            if written_frames != expected_frames:
-                output_path.unlink(missing_ok=True)
-                record.skipped_reason = (
-                    "failed_to_read_full_range("
-                    f"written={written_frames}, expected={expected_frames})"
-                )
-                _warn_serve_clip_skip(
-                    index=index,
-                    event_frame_id=record.event_frame_id,
-                    reason=record.skipped_reason,
-                )
-                continue
-
-            record.clip_path = str(output_path.resolve())
-            record.skipped_reason = ""
     finally:
         cap.release()
 
@@ -1307,15 +1429,7 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def run_detection(args: argparse.Namespace) -> dict[str, Any]:
-    _require_runtime_dependencies()
-
-    video_path = Path(args.video).resolve()
-    yolo_path = Path(args.yolo).resolve()
-    movenet_path = Path(args.movenet).resolve()
-    rnn_path = Path(args.rnn).resolve()
-    json_out = Path(args.json_out).resolve()
-    serve_clips_dir = Path(args.serve_clips_dir).resolve() if args.serve_clips_dir else None
+def _resolve_paths_and_outputs(args: argparse.Namespace) -> DetectionPaths:
     debug_video_out = Path(args.debug_video_out).resolve() if args.debug_video_out else None
     debug_crop_video_out = (
         Path(args.debug_crop_video_out).resolve() if args.debug_crop_video_out else None
@@ -1325,21 +1439,39 @@ def run_detection(args: argparse.Namespace) -> dict[str, Any]:
         debug_crop_video_out = debug_video_out.with_name(
             f"{debug_video_out.stem}_pose_crop{suffix}"
         )
+    return DetectionPaths(
+        video_path=Path(args.video).resolve(),
+        yolo_path=Path(args.yolo).resolve(),
+        movenet_path=Path(args.movenet).resolve(),
+        rnn_path=Path(args.rnn).resolve(),
+        json_out=Path(args.json_out).resolve(),
+        serve_clips_dir=Path(args.serve_clips_dir).resolve() if args.serve_clips_dir else None,
+        debug_video_out=debug_video_out,
+        debug_crop_video_out=debug_crop_video_out,
+    )
 
-    if not video_path.exists():
-        raise FileNotFoundError(f"Video file not found: {video_path}")
-    if not yolo_path.exists():
-        raise FileNotFoundError(f"YOLO model not found: {yolo_path}")
-    if not movenet_path.exists():
-        raise FileNotFoundError(f"MoveNet model not found: {movenet_path}")
-    if not rnn_path.exists():
-        raise FileNotFoundError(f"RNN model not found: {rnn_path}")
 
+def _validate_required_files(paths: DetectionPaths) -> None:
+    if not paths.video_path.exists():
+        raise FileNotFoundError(f"Video file not found: {paths.video_path}")
+    if not paths.yolo_path.exists():
+        raise FileNotFoundError(f"YOLO model not found: {paths.yolo_path}")
+    if not paths.movenet_path.exists():
+        raise FileNotFoundError(f"MoveNet model not found: {paths.movenet_path}")
+    if not paths.rnn_path.exists():
+        raise FileNotFoundError(f"RNN model not found: {paths.rnn_path}")
+
+
+def _init_runtime_components(
+    *,
+    paths: DetectionPaths,
+    args: argparse.Namespace,
+) -> DetectionRuntime:
     if tf is None or cv2 is None or ort is None:  # pragma: no cover - guarded by dependency check.
         raise RuntimeError("Required runtime dependencies are missing.")
 
-    model = _load_rnn_model(rnn_path)
-    yolo_detector = YoloPersonDetector(yolo_path)
+    model = _load_rnn_model(paths.rnn_path)
+    yolo_detector = YoloPersonDetector(paths.yolo_path)
     detector = ServeDetector(
         _build_predictor(model),
         window_size=args.window_size,
@@ -1347,173 +1479,256 @@ def run_detection(args: argparse.Namespace) -> dict[str, Any]:
         cooldown_frames=args.cooldown_frames,
     )
 
-    cap = cv2.VideoCapture(str(video_path))
+    cap = cv2.VideoCapture(str(paths.video_path))
     if not cap.isOpened():
-        raise RuntimeError(f"Failed to open video: {video_path}")
-    debug_writer = _create_debug_writer(cap, debug_video_out) if debug_video_out else None
+        raise RuntimeError(f"Failed to open video: {paths.video_path}")
+
+    debug_writer = _create_debug_writer(cap, paths.debug_video_out) if paths.debug_video_out else None
     debug_crop_writer = (
-        _create_debug_writer(cap, debug_crop_video_out) if debug_crop_video_out else None
+        _create_debug_writer(cap, paths.debug_crop_video_out) if paths.debug_crop_video_out else None
+    )
+    return DetectionRuntime(
+        detector=detector,
+        yolo_detector=yolo_detector,
+        cap=cap,
+        debug_writer=debug_writer,
+        debug_crop_writer=debug_crop_writer,
     )
 
-    frame_count = 0
-    yolo_detected_frames = 0
-    yolo_missed_frames = 0
-    bbox_rejected_frames = 0
-    hold_used_frames = 0
-    pose_rejected_frames = 0
-    last_person_box: CropBox | None = None
-    last_good_yolo_box: CropBox | None = None
-    hold_remaining = 0
-    extractor: MoveNetPoseExtractor | None = None
-    try:
-        while cap.isOpened():
-            ret, frame = cap.read()
-            if not ret:
-                break
 
-            frame_count += 1
-            if extractor is None:
-                extractor = MoveNetPoseExtractor(
-                    model_path=movenet_path,
-                    input_scale=args.input_scale,
-                )
+def _process_single_frame(
+    frame: np.ndarray,
+    *,
+    frame_id: int,
+    yolo_detector: YoloPersonDetector,
+    detector: ServeDetector,
+    tracking_state: TrackingState,
+    counters: DetectionCounters,
+    movenet_path: Path,
+    input_scale: str,
+    left_handed: bool,
+) -> FrameStepOutput:
+    if tracking_state.extractor is None:
+        tracking_state.extractor = MoveNetPoseExtractor(
+            model_path=movenet_path,
+            input_scale=input_scale,
+        )
+    extractor = tracking_state.extractor
+    if extractor is None:  # pragma: no cover - guarded by initialization above.
+        raise RuntimeError("MoveNet extractor initialization failed.")
 
-            selected_person_box, yolo_mode = _select_person_box_with_fallback(
-                frame,
-                detect_person=yolo_detector.detect,
-                last_person_box=last_person_box,
-            )
-            pose_crop_box: CropBox | None = None
-            feature_vector: np.ndarray | None = None
-            debug_keypoints: np.ndarray | None = None
-            box_status = "miss"
-            frame_height, frame_width = frame.shape[:2]
+    selected_person_box, yolo_mode = _select_person_box_with_fallback(
+        frame,
+        detect_person=yolo_detector.detect,
+        last_person_box=tracking_state.last_person_box,
+    )
+    pose_crop_box: CropBox | None = None
+    feature_vector: np.ndarray | None = None
+    debug_keypoints: np.ndarray | None = None
+    box_status = "miss"
+    frame_height, frame_width = frame.shape[:2]
 
-            if selected_person_box is not None:
-                yolo_detected_frames += 1
-                is_valid_box, reject_reason = _is_candidate_bbox_valid(
-                    selected_person_box,
-                    frame_width=frame_width,
-                    frame_height=frame_height,
-                    last_good_box=last_good_yolo_box,
-                    target_width=extractor.input_width,
-                    target_height=extractor.input_height,
-                )
-                if is_valid_box:
-                    pose_crop_box = selected_person_box
-                    last_person_box = selected_person_box
-                    box_status = "candidate"
-                else:
-                    bbox_rejected_frames += 1
-                    box_status = f"rejected:{reject_reason}"
-            else:
-                yolo_missed_frames += 1
+    if selected_person_box is not None:
+        counters.yolo_detected_frames += 1
+        is_valid_box, reject_reason = _is_candidate_bbox_valid(
+            selected_person_box,
+            frame_width=frame_width,
+            frame_height=frame_height,
+            last_good_box=tracking_state.last_good_yolo_box,
+            target_width=extractor.input_width,
+            target_height=extractor.input_height,
+        )
+        if is_valid_box:
+            pose_crop_box = selected_person_box
+            tracking_state.last_person_box = selected_person_box
+            box_status = "candidate"
+        else:
+            counters.bbox_rejected_frames += 1
+            box_status = f"rejected:{reject_reason}"
+    else:
+        counters.yolo_missed_frames += 1
 
-            if pose_crop_box is None and last_good_yolo_box is not None and hold_remaining > 0:
-                pose_crop_box = last_good_yolo_box
-                hold_remaining -= 1
-                hold_used_frames += 1
-                box_status = f"hold:{hold_remaining}"
+    if (
+        pose_crop_box is None
+        and tracking_state.last_good_yolo_box is not None
+        and tracking_state.hold_remaining > 0
+    ):
+        pose_crop_box = tracking_state.last_good_yolo_box
+        tracking_state.hold_remaining -= 1
+        counters.hold_used_frames += 1
+        box_status = f"hold:{tracking_state.hold_remaining}"
 
-            if pose_crop_box is not None:
+    if pose_crop_box is not None:
+        extractor.extract(frame, crop_box=pose_crop_box)
+        extractor.discard(EXCLUDED_KEYPOINTS)
+        debug_keypoints = extractor.keypoints_pixels_frame
+        is_valid_torso = _is_torso_pose_valid(extractor.keypoints_with_scores)
+
+        if box_status == "candidate" and not is_valid_torso:
+            counters.pose_rejected_frames += 1
+            box_status = "pose_reject"
+            pose_crop_box = None
+            debug_keypoints = None
+
+            if tracking_state.last_good_yolo_box is not None and tracking_state.hold_remaining > 0:
+                pose_crop_box = tracking_state.last_good_yolo_box
+                tracking_state.hold_remaining -= 1
+                counters.hold_used_frames += 1
+                box_status = f"pose_reject->hold:{tracking_state.hold_remaining}"
                 extractor.extract(frame, crop_box=pose_crop_box)
                 extractor.discard(EXCLUDED_KEYPOINTS)
                 debug_keypoints = extractor.keypoints_pixels_frame
                 is_valid_torso = _is_torso_pose_valid(extractor.keypoints_with_scores)
 
-                if box_status == "candidate" and not is_valid_torso:
-                    pose_rejected_frames += 1
-                    box_status = "pose_reject"
-                    pose_crop_box = None
-                    debug_keypoints = None
+        if pose_crop_box is not None and is_valid_torso:
+            if box_status == "candidate":
+                tracking_state.last_good_yolo_box = selected_person_box
+                tracking_state.hold_remaining = BBOX_HOLD_FRAMES
+            feature_vector = build_feature_vector(
+                extractor.keypoints_with_scores,
+                left_handed=left_handed,
+            )
+        elif pose_crop_box is not None and not is_valid_torso:
+            box_status = "hold_pose_invalid"
+            pose_crop_box = None
+            debug_keypoints = None
 
-                    if last_good_yolo_box is not None and hold_remaining > 0:
-                        pose_crop_box = last_good_yolo_box
-                        hold_remaining -= 1
-                        hold_used_frames += 1
-                        box_status = f"pose_reject->hold:{hold_remaining}"
-                        extractor.extract(frame, crop_box=pose_crop_box)
-                        extractor.discard(EXCLUDED_KEYPOINTS)
-                        debug_keypoints = extractor.keypoints_pixels_frame
-                        is_valid_torso = _is_torso_pose_valid(extractor.keypoints_with_scores)
-
-                if pose_crop_box is not None and is_valid_torso:
-                    if box_status == "candidate":
-                        last_good_yolo_box = selected_person_box
-                        hold_remaining = BBOX_HOLD_FRAMES
-                    feature_vector = build_feature_vector(
-                        extractor.keypoints_with_scores, left_handed=args.left_handed
-                    )
-                elif pose_crop_box is not None and not is_valid_torso:
-                    box_status = "hold_pose_invalid"
-                    pose_crop_box = None
-                    debug_keypoints = None
-
-            detector.update(frame_id=frame_count, feature_vector=feature_vector)
-
-            if debug_writer is not None:
-                debug_frame = frame.copy()
-                if debug_keypoints is not None:
-                    _draw_edges(debug_frame, debug_keypoints)
-                    _draw_keypoints(debug_frame, debug_keypoints)
-                _draw_debug_overlay(
-                    debug_frame,
-                    frame_count,
-                    detector,
-                    yolo_mode=yolo_mode,
-                    yolo_box=selected_person_box,
-                    pose_crop_box=pose_crop_box,
-                    box_status=box_status,
-                )
-                debug_writer.write(debug_frame)
-
-            if debug_crop_writer is not None:
-                crop_debug_frame = _render_pose_crop_debug_frame(
-                    frame,
-                    frame_id=frame_count,
-                    detector=detector,
-                    pose_crop_box=pose_crop_box,
-                    keypoints_pixels_frame=debug_keypoints,
-                    yolo_mode=yolo_mode,
-                    box_status=box_status,
-                )
-                debug_crop_writer.write(crop_debug_frame)
-    finally:
-        cap.release()
-        if debug_writer is not None:
-            debug_writer.release()
-        if debug_crop_writer is not None:
-            debug_crop_writer.release()
-
-    result = detector.to_result(
-        video_path=video_path,
-        frame_count=frame_count,
-        left_handed=args.left_handed,
-        input_scale=args.input_scale,
+    detector.update(frame_id=frame_id, feature_vector=feature_vector)
+    return FrameStepOutput(
+        feature_vector=feature_vector,
+        selected_person_box=selected_person_box,
+        pose_crop_box=pose_crop_box,
+        debug_keypoints=debug_keypoints,
+        yolo_mode=yolo_mode,
+        box_status=box_status,
     )
 
-    if frame_count == 0:
+
+def _write_debug_outputs(
+    frame: np.ndarray,
+    *,
+    frame_id: int,
+    detector: ServeDetector,
+    output: FrameStepOutput,
+    debug_writer: Any | None,
+    debug_crop_writer: Any | None,
+) -> None:
+    if debug_writer is not None:
+        debug_frame = frame.copy()
+        if output.debug_keypoints is not None:
+            _draw_edges(debug_frame, output.debug_keypoints)
+            _draw_keypoints(debug_frame, output.debug_keypoints)
+        _draw_debug_overlay(
+            debug_frame,
+            frame_id,
+            detector,
+            yolo_mode=output.yolo_mode,
+            yolo_box=output.selected_person_box,
+            pose_crop_box=output.pose_crop_box,
+            box_status=output.box_status,
+        )
+        debug_writer.write(debug_frame)
+
+    if debug_crop_writer is not None:
+        crop_debug_frame = _render_pose_crop_debug_frame(
+            frame,
+            frame_id=frame_id,
+            detector=detector,
+            pose_crop_box=output.pose_crop_box,
+            keypoints_pixels_frame=output.debug_keypoints,
+            yolo_mode=output.yolo_mode,
+            box_status=output.box_status,
+        )
+        debug_crop_writer.write(crop_debug_frame)
+
+
+def _build_final_result(
+    *,
+    detector: ServeDetector,
+    paths: DetectionPaths,
+    counters: DetectionCounters,
+    left_handed: bool,
+    input_scale: str,
+) -> dict[str, Any]:
+    result = detector.to_result(
+        video_path=paths.video_path,
+        frame_count=counters.frame_count,
+        left_handed=left_handed,
+        input_scale=input_scale,
+    )
+
+    if counters.frame_count == 0:
         result["insufficient_data"] = True
         result["insufficient_reason"] = "No readable frames found in video."
         result["serve_detected"] = False
 
-    result["yolo_model_path"] = str(yolo_path)
-    result["yolo_detected_frames"] = yolo_detected_frames
-    result["yolo_missed_frames"] = yolo_missed_frames
-    result["bbox_rejected_frames"] = bbox_rejected_frames
-    result["hold_used_frames"] = hold_used_frames
-    result["pose_rejected_frames"] = pose_rejected_frames
-    result["debug_video_out"] = str(debug_video_out) if debug_video_out else ""
-    result["debug_crop_video_out"] = str(debug_crop_video_out) if debug_crop_video_out else ""
+    result["yolo_model_path"] = str(paths.yolo_path)
+    result["yolo_detected_frames"] = counters.yolo_detected_frames
+    result["yolo_missed_frames"] = counters.yolo_missed_frames
+    result["bbox_rejected_frames"] = counters.bbox_rejected_frames
+    result["hold_used_frames"] = counters.hold_used_frames
+    result["pose_rejected_frames"] = counters.pose_rejected_frames
+    result["debug_video_out"] = str(paths.debug_video_out) if paths.debug_video_out else ""
+    result["debug_crop_video_out"] = str(paths.debug_crop_video_out) if paths.debug_crop_video_out else ""
     result["serve_clips"] = _collect_serve_clips(
-        video_path=video_path,
+        video_path=paths.video_path,
         serve_events=detector.serve_events,
-        frame_count=frame_count,
-        serve_clips_dir=serve_clips_dir,
+        frame_count=counters.frame_count,
+        serve_clips_dir=paths.serve_clips_dir,
     )
+    return result
 
-    json_out.parent.mkdir(parents=True, exist_ok=True)
-    json_out.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+
+def run_detection(args: argparse.Namespace) -> dict[str, Any]:
+    _require_runtime_dependencies()
+    paths = _resolve_paths_and_outputs(args)
+    _validate_required_files(paths)
+    runtime = _init_runtime_components(paths=paths, args=args)
+    counters = DetectionCounters()
+    tracking_state = TrackingState()
+
+    try:
+        while runtime.cap.isOpened():
+            ret, frame = runtime.cap.read()
+            if not ret:
+                break
+
+            counters.frame_count += 1
+            frame_output = _process_single_frame(
+                frame,
+                frame_id=counters.frame_count,
+                yolo_detector=runtime.yolo_detector,
+                detector=runtime.detector,
+                tracking_state=tracking_state,
+                counters=counters,
+                movenet_path=paths.movenet_path,
+                input_scale=args.input_scale,
+                left_handed=args.left_handed,
+            )
+            _write_debug_outputs(
+                frame,
+                frame_id=counters.frame_count,
+                detector=runtime.detector,
+                output=frame_output,
+                debug_writer=runtime.debug_writer,
+                debug_crop_writer=runtime.debug_crop_writer,
+            )
+    finally:
+        runtime.cap.release()
+        if runtime.debug_writer is not None:
+            runtime.debug_writer.release()
+        if runtime.debug_crop_writer is not None:
+            runtime.debug_crop_writer.release()
+
+    result = _build_final_result(
+        detector=runtime.detector,
+        paths=paths,
+        counters=counters,
+        left_handed=args.left_handed,
+        input_scale=args.input_scale,
+    )
+    paths.json_out.parent.mkdir(parents=True, exist_ok=True)
+    paths.json_out.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
 
     return result
 
