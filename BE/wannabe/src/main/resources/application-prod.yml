@@ -14,23 +14,23 @@ spring:
   jpa:
     hibernate:
       ddl-auto: ${JPA_DDL_AUTO}
-    show-sql: false
+    show-sql: true
     properties:
       hibernate:
-        format_sql: false
+        format_sql: true
 
   # Redis
   data:
     redis:
       host: ${REDIS_HOST}
-      port: 6379
-      password: ${REDIS_PASSWORD}
+      port: ${REDIS_PORT}
 
   # RabbitMQ
   rabbitmq:
     host: ${RABBITMQ_HOST}
-    port: 5672
+    port: ${RABBITMQ_PORT}
     username: ${RABBITMQ_USER}
+    password: ${RABBITMQ_PASS}
 
 # MinIO
 cloud:
@@ -61,13 +61,17 @@ ai:
 # BE 콜백 주소
 server:
   callback-base-url: ${SERVER_CALLBACK_BASE_URL}
+  forward-headers-strategy: framework
 
 # Swagger 운영에서는 끄기
 springdoc:
   swagger-ui:
-    enabled: false
+    enabled: true
   api-docs:
-    enabled: false
+    enabled: true
+  servers:
+    - url: https://api.wannabe.p-e.kr/api/v1
+      description: Production Server
 
 # 로깅
 logging:
