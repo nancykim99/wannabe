@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import json
 from pathlib import Path
 from uuid import UUID
@@ -17,8 +18,6 @@ except ModuleNotFoundError:  # pragma: no cover - install-time dependency guard
     BotoConfig = None
     BotoCoreError = Exception
     ClientError = Exception
-
-import contextlib
 
 from ai.apps.serve_pose.pipeline.align import SLOW_DEBUG_NAME_SUFFIX, align_videos
 from ai.apps.serve_pose.pipeline.dtw import build_dtw_path
@@ -114,6 +113,7 @@ def _analyze_video(
     user_phases = serialize_phase_markers(user_phase_markers, user_timestamps)
     save_phase_json(reference_phases, workspace / "ref_phases.json")
     save_phase_json(user_phases, workspace / "user_phases.json")
+
     reference_phases_on_original_timeline = _convert_phase_timestamps_to_original_time(
         reference_phases,
         original_fps=reference_metadata.fps,
@@ -142,6 +142,7 @@ def _analyze_video(
             fps=slow_metadata.fps,
             name_suffix=SLOW_DEBUG_NAME_SUFFIX,
         )
+
     dtw_path = build_dtw_path(reference_pose_frames, user_pose_frames)
     similarity_report = run_scoring_analysis(
         reference_pose_frames,
@@ -180,6 +181,7 @@ def _convert_phase_timestamps_to_original_time(
 
 
 def _to_pipeline_handedness(wannabe_handedness: WannabeHandedness) -> str:
+    """요청 handedness를 파이프라인 내부 표현으로 변환한다."""
     if wannabe_handedness == WannabeHandedness.LEFT:
         return "left"
     return "right"
@@ -291,6 +293,32 @@ def _is_complete_callback_response_valid(response: httpx.Response) -> bool:
     )
 
 
+def _execute_sub_analysis(
+    *,
+    sub_analysis_id: UUID,
+    s3_bucket: str,
+    normalized_s3_key: str,
+    local_video_path: Path,
+    source_video_s3_uri: str,
+    wannabe_id: UUID,
+    wannabe_handedness: WannabeHandedness,
+) -> dict[str, object]:
+    """입력 다운로드와 분석 파이프라인 실행을 담당한다."""
+    _download_input_video_from_s3(
+        s3_bucket=s3_bucket,
+        s3_key=normalized_s3_key,
+        destination_path=local_video_path,
+    )
+    reference_video_path = get_reference_video_path(wannabe_id)
+    return _analyze_video(
+        local_video_path,
+        analysis_id=sub_analysis_id,
+        video_url=source_video_s3_uri,
+        reference_video_path=reference_video_path,
+        handedness=_to_pipeline_handedness(wannabe_handedness),
+    )
+
+
 async def run_analysis(
     sub_analysis_id: UUID,
     total_analysis_id: UUID,
@@ -312,26 +340,20 @@ async def run_analysis(
 
     callback_base_url = _get_required_callback_base_url()
     complete_callback_url = _build_complete_callback_url(callback_base_url, sub_analysis_id)
-
     workspace = ensure_analysis_workspace(sub_analysis_id)
     local_video_path = workspace / "input.mp4"
     normalized_s3_key = s3_key.lstrip("/")
     source_video_s3_uri = f"s3://{s3_bucket}/{normalized_s3_key}"
 
     try:
-        _download_input_video_from_s3(
+        result_json = _execute_sub_analysis(
+            sub_analysis_id=sub_analysis_id,
             s3_bucket=s3_bucket,
-            s3_key=normalized_s3_key,
-            destination_path=local_video_path,
-        )
-
-        reference_video_path = get_reference_video_path(wannabe_id)
-        result_json = _analyze_video(
-            local_video_path,
-            analysis_id=sub_analysis_id,
-            video_url=source_video_s3_uri,
-            reference_video_path=reference_video_path,
-            handedness=_to_pipeline_handedness(wannabe_handedness),
+            normalized_s3_key=normalized_s3_key,
+            local_video_path=local_video_path,
+            source_video_s3_uri=source_video_s3_uri,
+            wannabe_id=wannabe_id,
+            wannabe_handedness=wannabe_handedness,
         )
         logger.info(
             "serve-pose analysis completed: sub_analysis_id=%s local_video=%s workspace=%s",
