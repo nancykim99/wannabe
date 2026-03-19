@@ -32,6 +32,7 @@ public enum ErrorCode {
 	UNAUTHORIZED("UNAUTHORIZED", "인증이 필요합니다", HttpStatus.UNAUTHORIZED),
 	TOKEN_EXPIRED("TOKEN_EXPIRED", "토큰이 만료되었습니다", HttpStatus.UNAUTHORIZED),
 	INVALID_API_KEY("INVALID_API_KEY", "유효하지 않은 API Key 입니다", HttpStatus.UNAUTHORIZED),
+	INVALID_OAUTH_CODE("INVALID_OAUTH_CODE", "유효하지 않은 인증 코드입니다", HttpStatus.BAD_REQUEST),
 
 	// 워너비
 	WANNABE_NOT_FOUND("WANNABE_NOT_FOUND", "워너비를 찾을 수 없습니다", HttpStatus.NOT_FOUND),

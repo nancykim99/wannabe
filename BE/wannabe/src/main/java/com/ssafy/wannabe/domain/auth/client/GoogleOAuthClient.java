@@ -6,6 +6,8 @@ import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 
+import com.ssafy.wannabe.common.exception.BusinessException;
+import com.ssafy.wannabe.common.exception.ErrorCode;
 import com.ssafy.wannabe.domain.user.dto.response.GoogleUserInfo;
 
 import java.util.Map;
@@ -50,7 +52,11 @@ public class GoogleOAuthClient {
                 .retrieve()
                 .body(Map.class);
 
-        return (String) response.get("access_token");
+        String accessToken = (String) response.get("access_token");
+        if (accessToken == null) {
+            throw new BusinessException(ErrorCode.INVALID_OAUTH_CODE);
+        }
+        return accessToken;
     }
 
     private GoogleUserInfo fetchUserInfo(String accessToken) {
