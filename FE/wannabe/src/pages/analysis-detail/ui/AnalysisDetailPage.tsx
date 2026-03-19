@@ -2,15 +2,16 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 
-import AnalysisVideoSection from '@/widgets/analysis-video/ui/AnalysisVideoSection';
-import AnalysisAvatarOverlay from '@/widgets/analysis-avatar/ui/AnalysisAvatarOverlay';
 import OverlayHeader from '@/components/common/header/OverlayHeader';
 import { useAnalysisDetailPage } from '../model/useAnalysisDetailPage';
+import AnalysisAvatarOverlay from '@/widgets/analysis-avatar/ui/AnalysisAvatarOverlay';
+import AnalysisVideoSection from '@/widgets/analysis-video/ui/AnalysisVideoSection';
 
 export default function AnalysisDetailPage() {
   const { analysisId } = useLocalSearchParams<{ analysisId: string }>();
   const [isPlaying, setIsPlaying] = useState(true);
-  const [currentTime, setCurrentTime] = useState(0);
+  const [currentVideoTime, setCurrentVideoTime] = useState(0);
+  const [currentTimelineTime, setCurrentTimelineTime] = useState(0);
   const handleTogglePlay = () => setIsPlaying((prev) => !prev);
 
   const { videoUrl, timeline, phases, motionFrames, isLoading, errorMessage } =
@@ -21,7 +22,8 @@ export default function AnalysisDetailPage() {
       <AnalysisVideoSection
         isPlaying={isPlaying}
         onTogglePlay={handleTogglePlay}
-        onVideoTimeUpdate={setCurrentTime}
+        onVideoTimeUpdate={setCurrentVideoTime}
+        onTimelineTimeUpdate={setCurrentTimelineTime}
         videoUrl={videoUrl}
         isLoading={isLoading}
         errorMessage={errorMessage}
@@ -29,13 +31,12 @@ export default function AnalysisDetailPage() {
         phases={timeline?.phases ?? phases}
       />
 
-      <AnalysisAvatarOverlay isPlaying={isPlaying} currentTime={currentTime} />
-
       <AnalysisAvatarOverlay
         isPlaying={isPlaying}
-        currentTime={currentTime}
+        currentTime={currentTimelineTime || currentVideoTime}
         motionFrames={motionFrames}
       />
+
       <OverlayHeader title="분석 상세" />
       <View style={styles.phaseTabsOverlay} />
     </View>

@@ -42,12 +42,13 @@ export default function AnalysisVideoSection({
 }: Props) {
   const [showIndicator, setShowIndicator] = useState(true);
   const [currentTime, setCurrentTime] = useState(0);
+  const [playbackError, setPlaybackError] = useState<string | null>(null);
+  const [isSourceLoaded, setIsSourceLoaded] = useState(false);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const player = useVideoPlayer(
     videoUrl
       ? {
-          // presigned URL을 expo-video source 형태로 전달한다.
           uri: videoUrl,
         }
       : null,
@@ -56,6 +57,12 @@ export default function AnalysisVideoSection({
       videoPlayer.timeUpdateEventInterval = 0.1;
     },
   );
+
+  useEffect(() => {
+    setPlaybackError(null);
+    setIsSourceLoaded(false);
+    setCurrentTime(0);
+  }, [videoUrl]);
 
   useEffect(() => {
     if (!player) {
@@ -125,12 +132,31 @@ export default function AnalysisVideoSection({
     handleTimeUpdate(nextCurrentTime);
   });
 
+  useEventListener(player, 'sourceLoad', () => {
+    setIsSourceLoaded(true);
+    setPlaybackError(null);
+
+    if (isPlaying) {
+      player.play();
+    }
+  });
+
+  useEventListener(player, 'statusChange', ({ status, error }) => {
+    if (status === 'error') {
+      setPlaybackError(error?.message?.trim() || '영상 소스를 불러오지 못했습니다.');
+      return;
+    }
+
+    if (status === 'readyToPlay') {
+      setPlaybackError(null);
+    }
+  });
+
   const handlePress = () => {
     if (!player || !videoUrl) {
       return;
     }
 
-    // 실제 player 제어는 useEffect에서 처리하고 여기서는 재생 상태만 토글한다.
     onTogglePlay();
     setShowIndicator(true);
 
@@ -149,19 +175,21 @@ export default function AnalysisVideoSection({
         <View style={styles.videoCard}>
           <View style={[styles.video, { alignItems: 'center', justifyContent: 'center' }]}>
             <ActivityIndicator />
-            <Text style={{ marginTop: 8, color: '#fff' }}>영상을 불러오는 중..</Text>
+            <Text style={{ marginTop: 8, color: '#fff' }}>영상 정보를 불러오는 중...</Text>
           </View>
         </View>
       </View>
     );
   }
 
-  if (errorMessage || !videoUrl || !player) {
+  if (errorMessage || playbackError || !videoUrl || !player) {
     return (
       <View style={styles.container}>
         <View style={styles.videoCard}>
           <View style={[styles.video, { alignItems: 'center', justifyContent: 'center' }]}>
-            <Text style={{ color: '#fff' }}>{errorMessage ?? '영상 URL이 없습니다.'}</Text>
+            <Text style={{ color: '#fff', textAlign: 'center', paddingHorizontal: 24 }}>
+              {errorMessage ?? playbackError ?? '영상 URL을 불러오지 못했습니다.'}
+            </Text>
           </View>
         </View>
       </View>
@@ -176,9 +204,24 @@ export default function AnalysisVideoSection({
           style={styles.video}
           nativeControls={false}
           contentFit="contain"
-          // Android 기본 surfaceView는 상단 오버레이와 함께 쓸 때 갱신 이슈가 있어 textureView로 고정한다.
           surfaceType="textureView"
         />
+
+        {!isSourceLoaded && (
+          <View
+            style={[
+              styles.video,
+              {
+                position: 'absolute',
+                alignItems: 'center',
+                justifyContent: 'center',
+              },
+            ]}
+          >
+            <ActivityIndicator />
+            <Text style={{ marginTop: 8, color: '#fff' }}>영상 로딩 중...</Text>
+          </View>
+        )}
 
         <Pressable style={styles.overlay} onPress={handlePress}>
           {showIndicator && (
