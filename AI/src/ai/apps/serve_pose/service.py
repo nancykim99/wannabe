@@ -284,12 +284,13 @@ def _is_complete_callback_response_valid(response: httpx.Response) -> bool:
     except ValueError:
         return False
 
+    message = payload.get("message")
     data = payload.get("data")
     return (
         payload.get("status") == "OK"
         and payload.get("code") == 200
-        and isinstance(data, str)
-        and bool(data.strip())
+        and isinstance(message, str)
+        and data is None
     )
 
 
