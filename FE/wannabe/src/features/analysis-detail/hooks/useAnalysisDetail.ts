@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { fetchSubAnalysisDetail } from '@/entities/analysis/api/analysis';
-import type { AnalysisPhaseDto, AnalysisTimelineDto } from '@/entities/analysis/model/analysis';
-import type { MotionFrame } from '@/entities/analysis/model/analysis';
+import type { AnalysisPhaseDto, AnalysisTimelineDto } from '@/entities/analysis/types/analysis';
+import type { MotionFrame } from '@/entities/analysis/types/analysis';
 
 type Params = {
   analysisId?: string;
