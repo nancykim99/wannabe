@@ -1,16 +1,22 @@
 package com.ssafy.wannabe.domain.auth.client;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.stereotype.Component;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ssafy.wannabe.common.exception.BusinessException;
 import com.ssafy.wannabe.common.exception.ErrorCode;
+import com.ssafy.wannabe.domain.auth.dto.response.GoogleErrorResponse;
 import com.ssafy.wannabe.domain.auth.dto.response.GoogleTokenResponse;
 import com.ssafy.wannabe.domain.user.dto.response.GoogleUserInfo;
 
+import lombok.extern.slf4j.Slf4j;
+
+@Slf4j
 @Component
 public class GoogleOAuthClient {
 
@@ -27,9 +33,11 @@ public class GoogleOAuthClient {
     private String redirectUri;
 
     private final RestClient restClient;
+    private final ObjectMapper objectMapper;
 
-    public GoogleOAuthClient() {
+    public GoogleOAuthClient(ObjectMapper objectMapper) {
         this.restClient = RestClient.create();
+        this.objectMapper = objectMapper;
     }
 
     public GoogleUserInfo getUserInfo(String code) {
@@ -49,6 +57,17 @@ public class GoogleOAuthClient {
                 .uri(TOKEN_URL)
                 .body(params)
                 .retrieve()
+                .onStatus(HttpStatusCode::isError, (request, res) -> {
+                    try {
+                        GoogleErrorResponse errorBody = objectMapper.readValue(
+                                res.getBody(), GoogleErrorResponse.class);
+                        log.warn("[Google OAuth Error] error={}, description={}",
+                                errorBody.error(), errorBody.errorDescription());
+                    } catch (Exception ignored) {
+                        log.warn("[Google OAuth Error] 에러 응답 파싱 실패");
+                    }
+                    throw new BusinessException(ErrorCode.INVALID_OAUTH_CODE);
+                })
                 .body(GoogleTokenResponse.class);
 
         if (response == null || response.accessToken() == null) {
