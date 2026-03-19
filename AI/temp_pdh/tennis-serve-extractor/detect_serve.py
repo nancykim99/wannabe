@@ -32,6 +32,17 @@ YOLO_INPUT_SIZE = 640
 YOLO_PERSON_CLASS_ID = 0
 YOLO_CONFIDENCE_THRESHOLD = 0.25
 YOLO_NMS_THRESHOLD = 0.45
+POSE_CROP_SIZE = 192
+BBOX_HOLD_FRAMES = 8
+BBOX_MIN_HEIGHT_RATIO = 0.08
+BBOX_MIN_AREA_RATIO = 0.004
+BBOX_MIN_ASPECT_RATIO = 0.18
+BBOX_MAX_ASPECT_RATIO = 1.35
+BBOX_MIN_HEIGHT_KEEP_RATIO = 0.55
+BBOX_MIN_WIDTH_KEEP_RATIO = 0.45
+BBOX_MAX_CENTER_SHIFT_RATIO = 0.60
+BBOX_MAX_TOP_DROP_RATIO = 0.35
+TORSO_CONFIDENCE_THRESHOLD = 0.20
 CropBox = tuple[int, int, int, int]
 
 
@@ -88,6 +99,124 @@ def _sanitize_crop_box(
     right = max(left + 1, min(int(right), frame_width))
     bottom = max(top + 1, min(int(bottom), frame_height))
     return (left, top, right, bottom)
+
+
+def _resized_width_after_height_resize(
+    *,
+    source_width: int,
+    source_height: int,
+    target_height: int,
+) -> int:
+    if source_width <= 0 or source_height <= 0 or target_height <= 0:
+        return 0
+    scale = float(target_height) / float(source_height)
+    return max(1, int(round(float(source_width) * scale)))
+
+
+def _is_candidate_bbox_valid(
+    candidate_box: CropBox,
+    *,
+    frame_width: int,
+    frame_height: int,
+    last_good_box: CropBox | None,
+    target_width: int = POSE_CROP_SIZE,
+    target_height: int = POSE_CROP_SIZE,
+) -> tuple[bool, str]:
+    left, top, right, bottom = candidate_box
+    width = max(right - left, 1)
+    height = max(bottom - top, 1)
+    area = width * height
+    frame_area = max(frame_width * frame_height, 1)
+    aspect_ratio = width / height
+
+    if height < frame_height * BBOX_MIN_HEIGHT_RATIO:
+        return False, "small_height"
+    if area < frame_area * BBOX_MIN_AREA_RATIO:
+        return False, "small_area"
+    if aspect_ratio < BBOX_MIN_ASPECT_RATIO or aspect_ratio > BBOX_MAX_ASPECT_RATIO:
+        return False, "bad_aspect"
+    resized_width = _resized_width_after_height_resize(
+        source_width=width,
+        source_height=height,
+        target_height=target_height,
+    )
+    if resized_width > target_width:
+        return False, "width_overflow_after_height_resize"
+
+    if last_good_box is None:
+        return True, "ok"
+
+    p_left, p_top, p_right, p_bottom = last_good_box
+    prev_width = max(p_right - p_left, 1)
+    prev_height = max(p_bottom - p_top, 1)
+
+    if height < prev_height * BBOX_MIN_HEIGHT_KEEP_RATIO:
+        return False, "shrink_height"
+    if width < prev_width * BBOX_MIN_WIDTH_KEEP_RATIO:
+        return False, "shrink_width"
+
+    prev_center_x = (p_left + p_right) / 2.0
+    prev_center_y = (p_top + p_bottom) / 2.0
+    center_x = (left + right) / 2.0
+    center_y = (top + bottom) / 2.0
+    center_shift = float(np.hypot(center_x - prev_center_x, center_y - prev_center_y))
+    prev_diag = float(np.hypot(prev_width, prev_height))
+    if center_shift > prev_diag * BBOX_MAX_CENTER_SHIFT_RATIO:
+        return False, "center_jump"
+
+    top_drop = top - p_top
+    if top_drop > prev_height * BBOX_MAX_TOP_DROP_RATIO:
+        return False, "top_drop"
+
+    return True, "ok"
+
+
+def _is_torso_pose_valid(
+    keypoints_with_scores: np.ndarray,
+    *,
+    min_confidence: float = TORSO_CONFIDENCE_THRESHOLD,
+) -> bool:
+    keypoints = keypoints_with_scores.reshape(17, 3)
+    confidences = keypoints[:, 2]
+    shoulders = int(confidences[5] >= min_confidence) + int(confidences[6] >= min_confidence)
+    hips = int(confidences[11] >= min_confidence) + int(confidences[12] >= min_confidence)
+    torso_visible = shoulders + hips
+    return shoulders >= 1 and hips >= 1 and torso_visible >= 3
+
+
+def _resize_subframe_by_height_with_center_pad(
+    subframe: np.ndarray,
+    *,
+    target_width: int,
+    target_height: int,
+) -> tuple[np.ndarray, int, int, int, int]:
+    if cv2 is None:  # pragma: no cover - exercised only at runtime.
+        raise RuntimeError("OpenCV is not available.")
+
+    source_height, source_width = subframe.shape[:2]
+    if source_height <= 0 or source_width <= 0:
+        raise ValueError("subframe must be non-empty")
+    if target_width <= 0 or target_height <= 0:
+        raise ValueError("target shape must be positive")
+
+    resized_width = _resized_width_after_height_resize(
+        source_width=source_width,
+        source_height=source_height,
+        target_height=target_height,
+    )
+    if resized_width > target_width:
+        raise ValueError("width_overflow_after_height_resize")
+
+    resized = cv2.resize(
+        subframe,
+        (resized_width, target_height),
+        interpolation=cv2.INTER_LINEAR,
+    )
+    canvas = np.zeros((target_height, target_width, 3), dtype=subframe.dtype)
+    pad_x = (target_width - resized_width) // 2
+    pad_y = 0
+    canvas[:, pad_x : pad_x + resized_width] = resized
+    return canvas, pad_x, pad_y, source_width, source_height
 
 
 def _select_lowest_person_box(detections: list[PersonDetection]) -> CropBox:
@@ -279,9 +408,7 @@ class YoloPersonDetector:
         self.input_size = _resolve_yolo_input_size(list(input_meta.shape))
 
     def detect(self, image_bgr: np.ndarray) -> list[PersonDetection]:
-        tensor, scale, pad_x, pad_y = _prepare_yolo_input(
-            image_bgr, input_size=self.input_size
-        )
+        tensor, scale, pad_x, pad_y = _prepare_yolo_input(image_bgr, input_size=self.input_size)
         outputs = self.session.run(None, {self.input_name: tensor})
         if not outputs:
             return []
@@ -464,36 +591,37 @@ class MoveNetPoseExtractor:
         if tf is None:  # pragma: no cover - guarded by _require_runtime_dependencies.
             raise RuntimeError("TensorFlow is not available.")
 
-        source_height, source_width = subframe.shape[:2]
-        resized = tf.image.resize_with_pad(
-            np.expand_dims(subframe, axis=0), self.input_height, self.input_width
+        padded, pad_x, pad_y, source_width, source_height = (
+            _resize_subframe_by_height_with_center_pad(
+                subframe,
+                target_width=self.input_width,
+                target_height=self.input_height,
+            )
         )
-        resized_np = np.asarray(resized)
+        prepared_np = np.expand_dims(padded, axis=0)
 
         if self.input_scale == "auto":
             if np.issubdtype(self.input_dtype, np.floating):
-                prepared = resized_np.astype(np.float32) / 255.0
+                prepared = prepared_np.astype(np.float32) / 255.0
             else:
-                prepared = resized_np
+                prepared = prepared_np
         elif self.input_scale == "0_255":
-            prepared = resized_np
+            prepared = prepared_np
         elif self.input_scale == "0_1":
-            prepared = resized_np.astype(np.float32) / 255.0
+            prepared = prepared_np.astype(np.float32) / 255.0
         else:
             raise ValueError(f"Unsupported input_scale: {self.input_scale}")
-        scale = min(self.input_width / source_width, self.input_height / source_height)
-        resized_width = max(1, int(round(source_width * scale)))
-        resized_height = max(1, int(round(source_height * scale)))
-        pad_x = (self.input_width - resized_width) / 2.0
-        pad_y = (self.input_height - resized_height) / 2.0
+
+        scale = float(self.input_height) / float(source_height)
+
         resize_meta = ResizePadMeta(
             source_width=source_width,
             source_height=source_height,
             target_width=self.input_width,
             target_height=self.input_height,
             scale=scale,
-            pad_x=pad_x,
-            pad_y=pad_y,
+            pad_x=float(pad_x),
+            pad_y=float(pad_y),
         )
 
         return prepared.astype(self.input_dtype), resize_meta
@@ -727,6 +855,7 @@ def _draw_debug_overlay(
     yolo_mode: str,
     yolo_box: CropBox | None,
     pose_crop_box: CropBox | None,
+    box_status: str,
 ) -> None:
     if cv2 is None:  # pragma: no cover - exercised only at runtime.
         return
@@ -773,13 +902,22 @@ def _draw_debug_overlay(
         2,
     )
     _draw_box(frame, yolo_box, color=(0, 255, 255), label="yolo_person")
-    _draw_box(frame, pose_crop_box, color=(255, 200, 0), label="pose_crop")
+    _draw_box(frame, pose_crop_box, color=(255, 200, 0), label="pose_source_box")
+    cv2.putText(
+        frame,
+        f"BBox: {box_status}",
+        (20, 180),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.7,
+        (255, 200, 0),
+        2,
+    )
 
     if is_event:
         cv2.putText(
             frame,
             "SERVE EVENT",
-            (20, 180),
+            (20, 210),
             cv2.FONT_HERSHEY_SIMPLEX,
             0.7,
             event_color,
@@ -814,6 +952,7 @@ def _render_pose_crop_debug_frame(
     pose_crop_box: CropBox | None,
     keypoints_pixels_frame: np.ndarray | None,
     yolo_mode: str,
+    box_status: str,
 ) -> np.ndarray:
     if cv2 is None:  # pragma: no cover - exercised only at runtime.
         return frame.copy()
@@ -844,7 +983,7 @@ def _render_pose_crop_debug_frame(
                 _draw_keypoints(canvas, zoomed_keypoints)
             cv2.putText(
                 canvas,
-                "Zoom: pose_crop",
+                "Zoom: pose_source_box",
                 (20, frame_height - 20),
                 cv2.FONT_HERSHEY_SIMPLEX,
                 0.7,
@@ -870,6 +1009,7 @@ def _render_pose_crop_debug_frame(
         yolo_mode=yolo_mode,
         yolo_box=None,
         pose_crop_box=None,
+        box_status=box_status,
     )
     return canvas
 
@@ -1029,7 +1169,12 @@ def run_detection(args: argparse.Namespace) -> dict[str, Any]:
     frame_count = 0
     yolo_detected_frames = 0
     yolo_missed_frames = 0
+    bbox_rejected_frames = 0
+    hold_used_frames = 0
+    pose_rejected_frames = 0
     last_person_box: CropBox | None = None
+    last_good_yolo_box: CropBox | None = None
+    hold_remaining = 0
     extractor: MoveNetPoseExtractor | None = None
     try:
         while cap.isOpened():
@@ -1051,25 +1196,77 @@ def run_detection(args: argparse.Namespace) -> dict[str, Any]:
             )
             pose_crop_box: CropBox | None = None
             feature_vector: np.ndarray | None = None
+            debug_keypoints: np.ndarray | None = None
+            box_status = "miss"
+            frame_height, frame_width = frame.shape[:2]
+
             if selected_person_box is not None:
-                last_person_box = selected_person_box
                 yolo_detected_frames += 1
-                pose_crop_box = selected_person_box
-                extractor.extract(frame, crop_box=pose_crop_box)
-                extractor.discard(EXCLUDED_KEYPOINTS)
-                feature_vector = build_feature_vector(
-                    extractor.keypoints_with_scores, left_handed=args.left_handed
+                is_valid_box, reject_reason = _is_candidate_bbox_valid(
+                    selected_person_box,
+                    frame_width=frame_width,
+                    frame_height=frame_height,
+                    last_good_box=last_good_yolo_box,
+                    target_width=extractor.input_width,
+                    target_height=extractor.input_height,
                 )
+                if is_valid_box:
+                    pose_crop_box = selected_person_box
+                    last_person_box = selected_person_box
+                    box_status = "candidate"
+                else:
+                    bbox_rejected_frames += 1
+                    box_status = f"rejected:{reject_reason}"
             else:
                 yolo_missed_frames += 1
+
+            if pose_crop_box is None and last_good_yolo_box is not None and hold_remaining > 0:
+                pose_crop_box = last_good_yolo_box
+                hold_remaining -= 1
+                hold_used_frames += 1
+                box_status = f"hold:{hold_remaining}"
+
+            if pose_crop_box is not None:
+                extractor.extract(frame, crop_box=pose_crop_box)
+                extractor.discard(EXCLUDED_KEYPOINTS)
+                debug_keypoints = extractor.keypoints_pixels_frame
+                is_valid_torso = _is_torso_pose_valid(extractor.keypoints_with_scores)
+
+                if box_status == "candidate" and not is_valid_torso:
+                    pose_rejected_frames += 1
+                    box_status = "pose_reject"
+                    pose_crop_box = None
+                    debug_keypoints = None
+
+                    if last_good_yolo_box is not None and hold_remaining > 0:
+                        pose_crop_box = last_good_yolo_box
+                        hold_remaining -= 1
+                        hold_used_frames += 1
+                        box_status = f"pose_reject->hold:{hold_remaining}"
+                        extractor.extract(frame, crop_box=pose_crop_box)
+                        extractor.discard(EXCLUDED_KEYPOINTS)
+                        debug_keypoints = extractor.keypoints_pixels_frame
+                        is_valid_torso = _is_torso_pose_valid(extractor.keypoints_with_scores)
+
+                if pose_crop_box is not None and is_valid_torso:
+                    if box_status == "candidate":
+                        last_good_yolo_box = selected_person_box
+                        hold_remaining = BBOX_HOLD_FRAMES
+                    feature_vector = build_feature_vector(
+                        extractor.keypoints_with_scores, left_handed=args.left_handed
+                    )
+                elif pose_crop_box is not None and not is_valid_torso:
+                    box_status = "hold_pose_invalid"
+                    pose_crop_box = None
+                    debug_keypoints = None
 
             detector.update(frame_id=frame_count, feature_vector=feature_vector)
 
             if debug_writer is not None:
                 debug_frame = frame.copy()
-                if selected_person_box is not None:
-                    _draw_edges(debug_frame, extractor.keypoints_pixels_frame)
-                    _draw_keypoints(debug_frame, extractor.keypoints_pixels_frame)
+                if debug_keypoints is not None:
+                    _draw_edges(debug_frame, debug_keypoints)
+                    _draw_keypoints(debug_frame, debug_keypoints)
                 _draw_debug_overlay(
                     debug_frame,
                     frame_count,
@@ -1077,6 +1274,7 @@ def run_detection(args: argparse.Namespace) -> dict[str, Any]:
                     yolo_mode=yolo_mode,
                     yolo_box=selected_person_box,
                     pose_crop_box=pose_crop_box,
+                    box_status=box_status,
                 )
                 debug_writer.write(debug_frame)
 
@@ -1086,12 +1284,9 @@ def run_detection(args: argparse.Namespace) -> dict[str, Any]:
                     frame_id=frame_count,
                     detector=detector,
                     pose_crop_box=pose_crop_box,
-                    keypoints_pixels_frame=(
-                        extractor.keypoints_pixels_frame
-                        if selected_person_box is not None
-                        else None
-                    ),
+                    keypoints_pixels_frame=debug_keypoints,
                     yolo_mode=yolo_mode,
+                    box_status=box_status,
                 )
                 debug_crop_writer.write(crop_debug_frame)
     finally:
@@ -1116,6 +1311,9 @@ def run_detection(args: argparse.Namespace) -> dict[str, Any]:
     result["yolo_model_path"] = str(yolo_path)
     result["yolo_detected_frames"] = yolo_detected_frames
     result["yolo_missed_frames"] = yolo_missed_frames
+    result["bbox_rejected_frames"] = bbox_rejected_frames
+    result["hold_used_frames"] = hold_used_frames
+    result["pose_rejected_frames"] = pose_rejected_frames
     result["debug_video_out"] = str(debug_video_out) if debug_video_out else ""
     result["debug_crop_video_out"] = str(debug_crop_video_out) if debug_crop_video_out else ""
 
@@ -1144,11 +1342,19 @@ def _print_summary(result: dict[str, Any], json_out: Path) -> None:
         )
     )
     print(
-        (
-            "yolo_detected_frames={detected}, yolo_missed_frames={missed}"
-        ).format(
+        ("yolo_detected_frames={detected}, yolo_missed_frames={missed}").format(
             detected=result.get("yolo_detected_frames", 0),
             missed=result.get("yolo_missed_frames", 0),
+        )
+    )
+    print(
+        (
+            "bbox_rejected_frames={bbox_rejected}, hold_used_frames={hold_used}, "
+            "pose_rejected_frames={pose_rejected}"
+        ).format(
+            bbox_rejected=result.get("bbox_rejected_frames", 0),
+            hold_used=result.get("hold_used_frames", 0),
+            pose_rejected=result.get("pose_rejected_frames", 0),
         )
     )
     if result["insufficient_data"]:
