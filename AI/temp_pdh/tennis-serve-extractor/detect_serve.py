@@ -1020,7 +1020,10 @@ def _write_single_serve_clip(
         _mark_clip_skipped(
             record,
             index=index,
-            reason=f"failed_to_read_full_range(written={written_frames}, expected={expected_frames})",
+            reason=(
+                "failed_to_read_full_range("
+                f"written={written_frames}, expected={expected_frames})"
+            ),
         )
         return
 
@@ -1483,9 +1486,13 @@ def _init_runtime_components(
     if not cap.isOpened():
         raise RuntimeError(f"Failed to open video: {paths.video_path}")
 
-    debug_writer = _create_debug_writer(cap, paths.debug_video_out) if paths.debug_video_out else None
+    debug_writer = (
+        _create_debug_writer(cap, paths.debug_video_out) if paths.debug_video_out else None
+    )
     debug_crop_writer = (
-        _create_debug_writer(cap, paths.debug_crop_video_out) if paths.debug_crop_video_out else None
+        _create_debug_writer(cap, paths.debug_crop_video_out)
+        if paths.debug_crop_video_out
+        else None
     )
     return DetectionRuntime(
         detector=detector,
@@ -1669,7 +1676,9 @@ def _build_final_result(
     result["hold_used_frames"] = counters.hold_used_frames
     result["pose_rejected_frames"] = counters.pose_rejected_frames
     result["debug_video_out"] = str(paths.debug_video_out) if paths.debug_video_out else ""
-    result["debug_crop_video_out"] = str(paths.debug_crop_video_out) if paths.debug_crop_video_out else ""
+    result["debug_crop_video_out"] = (
+        str(paths.debug_crop_video_out) if paths.debug_crop_video_out else ""
+    )
     result["serve_clips"] = _collect_serve_clips(
         video_path=paths.video_path,
         serve_events=detector.serve_events,
