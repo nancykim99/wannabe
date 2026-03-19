@@ -43,6 +43,8 @@ BBOX_MIN_WIDTH_KEEP_RATIO = 0.45
 BBOX_MAX_CENTER_SHIFT_RATIO = 0.60
 BBOX_MAX_TOP_DROP_RATIO = 0.35
 TORSO_CONFIDENCE_THRESHOLD = 0.20
+SERVE_CLIP_START_OFFSET_FRAMES = 70
+SERVE_CLIP_END_OFFSET_FRAMES = 20
 CropBox = tuple[int, int, int, int]
 
 
@@ -68,6 +70,24 @@ def _require_runtime_dependencies() -> None:
 class ServeEvent:
     frame_id: int
     serve_probability: float
+
+
+@dataclass
+class ServeClipRecord:
+    event_frame_id: int
+    clip_start_frame: int
+    clip_end_frame: int
+    clip_path: str = ""
+    skipped_reason: str = ""
+
+    def to_result_dict(self) -> dict[str, Any]:
+        return {
+            "event_frame_id": self.event_frame_id,
+            "clip_start_frame": self.clip_start_frame,
+            "clip_end_frame": self.clip_end_frame,
+            "clip_path": self.clip_path,
+            "skipped_reason": self.skipped_reason,
+        }
 
 
 @dataclass(frozen=True)
@@ -793,6 +813,169 @@ def _build_predictor(model: Any) -> Callable[[np.ndarray], np.ndarray]:
     return predict
 
 
+def _warn_serve_clip_skip(*, index: int, event_frame_id: int, reason: str) -> None:
+    print(
+        f"WARN: skipped serve clip index={index}, event_frame_id={event_frame_id}, reason={reason}"
+    )
+
+
+def _build_serve_clip_records(
+    serve_events: list[ServeEvent],
+    *,
+    frame_count: int,
+    start_offset_frames: int = SERVE_CLIP_START_OFFSET_FRAMES,
+    end_offset_frames: int = SERVE_CLIP_END_OFFSET_FRAMES,
+) -> list[ServeClipRecord]:
+    records: list[ServeClipRecord] = []
+    for event in serve_events:
+        start_raw = int(event.frame_id) - start_offset_frames
+        end_raw = int(event.frame_id) + end_offset_frames
+        clip_start = max(1, start_raw)
+        clip_end = min(frame_count, end_raw)
+        skipped_reason = ""
+        if clip_start > clip_end:
+            skipped_reason = (
+                "invalid_range_after_clamp("
+                f"start={clip_start}, end={clip_end}, frame_count={frame_count})"
+            )
+        records.append(
+            ServeClipRecord(
+                event_frame_id=int(event.frame_id),
+                clip_start_frame=clip_start,
+                clip_end_frame=clip_end,
+                skipped_reason=skipped_reason,
+            )
+        )
+    return records
+
+
+def _export_serve_clips(
+    *,
+    video_path: Path,
+    serve_clips_dir: Path,
+    clip_records: list[ServeClipRecord],
+) -> list[ServeClipRecord]:
+    if cv2 is None:  # pragma: no cover - exercised only at runtime.
+        raise RuntimeError("OpenCV is not available.")
+    if not clip_records:
+        return []
+
+    serve_clips_dir.mkdir(parents=True, exist_ok=True)
+    cap = cv2.VideoCapture(str(video_path))
+    if not cap.isOpened():
+        open_reason = f"failed_to_open_video:{video_path}"
+        cap.release()
+        for index, record in enumerate(clip_records, start=1):
+            if not record.skipped_reason:
+                record.skipped_reason = open_reason
+            _warn_serve_clip_skip(
+                index=index,
+                event_frame_id=record.event_frame_id,
+                reason=record.skipped_reason,
+            )
+        return clip_records
+
+    width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+    height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    fps = float(cap.get(cv2.CAP_PROP_FPS))
+    if (not np.isfinite(fps)) or fps <= 0:
+        fps = 30.0
+
+    if width <= 0 or height <= 0:
+        shape_reason = f"invalid_video_shape(width={width}, height={height})"
+        cap.release()
+        for index, record in enumerate(clip_records, start=1):
+            if not record.skipped_reason:
+                record.skipped_reason = shape_reason
+            _warn_serve_clip_skip(
+                index=index,
+                event_frame_id=record.event_frame_id,
+                reason=record.skipped_reason,
+            )
+        return clip_records
+
+    try:
+        for index, record in enumerate(clip_records, start=1):
+            if record.skipped_reason:
+                _warn_serve_clip_skip(
+                    index=index,
+                    event_frame_id=record.event_frame_id,
+                    reason=record.skipped_reason,
+                )
+                continue
+
+            start = int(record.clip_start_frame)
+            end = int(record.clip_end_frame)
+            expected_frames = max(end - start + 1, 0)
+            output_path = serve_clips_dir / f"serve_{index}_{start}_{end}.mp4"
+            cap.set(cv2.CAP_PROP_POS_FRAMES, float(max(start - 1, 0)))
+
+            writer = cv2.VideoWriter(
+                str(output_path),
+                cv2.VideoWriter_fourcc(*"mp4v"),
+                fps,
+                (width, height),
+            )
+            if not writer.isOpened():
+                writer.release()
+                record.skipped_reason = f"failed_to_open_writer:{output_path}"
+                _warn_serve_clip_skip(
+                    index=index,
+                    event_frame_id=record.event_frame_id,
+                    reason=record.skipped_reason,
+                )
+                continue
+
+            written_frames = 0
+            try:
+                for _ in range(expected_frames):
+                    ret, frame = cap.read()
+                    if not ret or frame is None:
+                        break
+                    writer.write(frame)
+                    written_frames += 1
+            finally:
+                writer.release()
+
+            if written_frames != expected_frames:
+                output_path.unlink(missing_ok=True)
+                record.skipped_reason = (
+                    "failed_to_read_full_range("
+                    f"written={written_frames}, expected={expected_frames})"
+                )
+                _warn_serve_clip_skip(
+                    index=index,
+                    event_frame_id=record.event_frame_id,
+                    reason=record.skipped_reason,
+                )
+                continue
+
+            record.clip_path = str(output_path.resolve())
+            record.skipped_reason = ""
+    finally:
+        cap.release()
+
+    return clip_records
+
+
+def _collect_serve_clips(
+    *,
+    video_path: Path,
+    serve_events: list[ServeEvent],
+    frame_count: int,
+    serve_clips_dir: Path | None,
+) -> list[dict[str, Any]]:
+    if serve_clips_dir is None:
+        return []
+    clip_records = _build_serve_clip_records(serve_events, frame_count=frame_count)
+    exported_records = _export_serve_clips(
+        video_path=video_path,
+        serve_clips_dir=serve_clips_dir,
+        clip_records=clip_records,
+    )
+    return [record.to_result_dict() for record in exported_records]
+
+
 def _draw_keypoints(
     frame: np.ndarray, keypoints_pixels: np.ndarray, confidence_threshold: float = 0.01
 ) -> None:
@@ -1116,6 +1299,11 @@ def parse_args() -> argparse.Namespace:
         default="",
         help="Optional output path for zoomed pose-crop debug video (.mp4).",
     )
+    parser.add_argument(
+        "--serve-clips-dir",
+        default="",
+        help="Optional output directory for per-serve clips.",
+    )
     return parser.parse_args()
 
 
@@ -1127,6 +1315,7 @@ def run_detection(args: argparse.Namespace) -> dict[str, Any]:
     movenet_path = Path(args.movenet).resolve()
     rnn_path = Path(args.rnn).resolve()
     json_out = Path(args.json_out).resolve()
+    serve_clips_dir = Path(args.serve_clips_dir).resolve() if args.serve_clips_dir else None
     debug_video_out = Path(args.debug_video_out).resolve() if args.debug_video_out else None
     debug_crop_video_out = (
         Path(args.debug_crop_video_out).resolve() if args.debug_crop_video_out else None
@@ -1316,6 +1505,12 @@ def run_detection(args: argparse.Namespace) -> dict[str, Any]:
     result["pose_rejected_frames"] = pose_rejected_frames
     result["debug_video_out"] = str(debug_video_out) if debug_video_out else ""
     result["debug_crop_video_out"] = str(debug_crop_video_out) if debug_crop_video_out else ""
+    result["serve_clips"] = _collect_serve_clips(
+        video_path=video_path,
+        serve_events=detector.serve_events,
+        frame_count=frame_count,
+        serve_clips_dir=serve_clips_dir,
+    )
 
     json_out.parent.mkdir(parents=True, exist_ok=True)
     json_out.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
