@@ -38,8 +38,16 @@ public class WannabeController {
 	)
 	@ApiResponses({
 		@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "워너비 목록 조회 성공"),
-		@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "잘못된 요청 (X-User-Id 누락 또는 형식 오류)", content = @Content(schema = @Schema(hidden = true))),
-		@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "요청 유저를 찾을 수 없음", content = @Content(schema = @Schema(hidden = true)))
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(
+			responseCode = "400",
+			description = "잘못된 요청 (X-User-Id 누락 또는 형식 오류)",
+			content = @Content(schema = @Schema(hidden = true))
+		),
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(
+			responseCode = "404",
+			description = "요청 유저를 찾을 수 없음",
+			content = @Content(schema = @Schema(hidden = true))
+		)
 	})
 	@GetMapping
 	public ResponseEntity<ApiResponse<List<WannabeListItemResponse>>> getWannabes(
@@ -48,7 +56,11 @@ public class WannabeController {
 			description = "요청 사용자 UUID",
 			required = true,
 			in = ParameterIn.HEADER,
-			schema = @Schema(type = "string", format = "uuid")
+			schema = @Schema(
+				type = "string",
+				format = "uuid",
+				example = "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+			)
 		)
 		@RequestHeader("X-User-Id") String xUserId
 	) {
