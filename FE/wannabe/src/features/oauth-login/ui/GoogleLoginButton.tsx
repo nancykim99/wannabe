@@ -1,14 +1,15 @@
 import { Text, TouchableOpacity, View } from 'react-native';
 import { styles } from './GoogleLoginButton.styles';
 
-export default function GoogleLoginButton() {
-  const handlePress = () => {
-    // TODO: 구글 OAuth 연동 시 여기에 로직 추가
-  };
+// onPress: LoginPage에서 "버튼 눌리면 이걸 실행해" 라고 전달받는 함수
+interface Props {
+  onPress: () => void;
+}
 
+export default function GoogleLoginButton({ onPress }: Props) {
   return (
-    // 흰 배경 + 테두리 버튼
-    <TouchableOpacity style={styles.button} onPress={handlePress} activeOpacity={0.8}>
+    // 흰 배경 + 테두리 버튼 — onPress는 LoginPage에서 전달받음
+    <TouchableOpacity style={styles.button} onPress={onPress} activeOpacity={0.8}>
       {/* Google G 아이콘 — 4색 텍스트로 표현 */}
       <View style={styles.iconContainer}>
         <Text style={styles.iconBlue}>G</Text>
