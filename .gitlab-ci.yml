@@ -1,0 +1,13 @@
+stages:
+  - test
+
+test-runner:
+  stage: test
+  tags:
+    - docker
+  image: docker:24.0.5
+  script:
+    - echo "=== GitLab Runner 테스트 ==="
+    - docker --version
+    - docker ps
+    - echo "호스트 Docker 연결 성공! 🎉"
