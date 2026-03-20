@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.BDDMockito.*;
 
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
 import org.junit.jupiter.api.DisplayName;
@@ -17,8 +16,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import com.ssafy.wannabe.common.exception.BusinessException;
 import com.ssafy.wannabe.common.exception.ErrorCode;
-import com.ssafy.wannabe.domain.user.entity.User;
-import com.ssafy.wannabe.domain.user.repository.UserRepository;
+import com.ssafy.wannabe.domain.user.service.UserService;
 import com.ssafy.wannabe.domain.wannabe.dto.response.WannabeListItemResponse;
 import com.ssafy.wannabe.domain.wannabe.entity.Wannabe;
 import com.ssafy.wannabe.domain.wannabe.entity.enums.Gender;
@@ -30,7 +28,7 @@ import com.ssafy.wannabe.domain.wannabe.repository.WannabeRepository;
 class WannabeServiceImplTest {
 
 	@Mock
-	private UserRepository userRepository;
+	private UserService userService;
 
 	@Mock
 	private WannabeRepository wannabeRepository;
@@ -60,7 +58,7 @@ class WannabeServiceImplTest {
 			"https://cdn.wannabe.com/players/federer.jpg"
 		);
 
-		given(userRepository.findById(USER_ID)).willReturn(Optional.of(mock(User.class)));
+		willDoNothing().given(userService).validateUserExists(USER_ID);
 		given(wannabeRepository.findAllByOrderByNameAsc()).willReturn(List.of(alcaraz, federer));
 
 		List<WannabeListItemResponse> result = wannabeService.getWannabes(USER_ID);
@@ -73,13 +71,15 @@ class WannabeServiceImplTest {
 		assertThat(result.get(0).profileImageUrl()).isEqualTo("https://cdn.wannabe.com/players/alcaraz.jpg");
 		assertThat(result.get(1).name()).isEqualTo("Roger Federer");
 
+		then(userService).should().validateUserExists(USER_ID);
 		then(wannabeRepository).should().findAllByOrderByNameAsc();
 	}
 
 	@Test
 	@DisplayName("요청 유저가 없으면 USER_NOT_FOUND 예외를 던진다")
 	void getWannabes_userNotFound() {
-		given(userRepository.findById(USER_ID)).willReturn(Optional.empty());
+		willThrow(new BusinessException(ErrorCode.USER_NOT_FOUND))
+			.given(userService).validateUserExists(USER_ID);
 
 		assertThatThrownBy(() -> wannabeService.getWannabes(USER_ID))
 			.isInstanceOf(BusinessException.class)
