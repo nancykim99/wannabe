@@ -5,7 +5,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import nadalImage from '@/assets/images/wannabe/Rafael_Nadal.jpg';
 import sabalenkaImage from '@/assets/images/wannabe/Aryna_Sabalenka.jpg';
 import OverlayHeader from '@/shared/ui/header/OverlayHeader';
-import WannabeCardList, { WannabeItem } from '@/widgets/wannabe-card-list/ui/WannabeCardList';
+import WannabeCardList from '@/widgets/wannabe-card-list/ui/WannabeCardList';
+import { WannabeItem } from '@/widgets/wannabe-card-list/model/types';
 import { styles } from './WannabeSelectPage.styles';
 
 const WANNABE_LIST: WannabeItem[] = [

@@ -1,14 +1,9 @@
 import { useRef } from 'react';
-import { FlatList, Image, ImageSourcePropType, View, ViewToken } from 'react-native';
+import { FlatList, Image, View, ViewToken } from 'react-native';
 
+import { WannabeItem } from '../model/types';
 import SelectableCard from '@/shared/ui/selectable-card/SelectableCard';
 import { CARD_HEIGHT, CARD_SPACING, CARD_WIDTH, styles } from './WannabeCardList.styles';
-
-export type WannabeItem = {
-  id: string;
-  label: string;
-  imageSource: ImageSourcePropType;
-};
 
 type Props = {
   data: WannabeItem[];
