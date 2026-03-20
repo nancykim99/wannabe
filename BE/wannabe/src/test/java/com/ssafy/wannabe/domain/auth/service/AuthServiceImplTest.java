@@ -227,5 +227,35 @@ class AuthServiceImplTest {
 					assertThat(((BusinessException) e).getErrorCode())
 						.isEqualTo(ErrorCode.USER_NOT_FOUND));
 		}
+
+		@Test
+		@DisplayName("만료된 refresh token → EXPIRED_REFRESH_TOKEN 예외 그대로 전달")
+		void refresh_만료된토큰_예외전파() {
+			RefreshRequest request = new RefreshRequest(REFRESH_TOKEN);
+
+			given(jwtService.parseRefreshToken(REFRESH_TOKEN))
+				.willThrow(new BusinessException(ErrorCode.EXPIRED_REFRESH_TOKEN));
+
+			assertThatThrownBy(() -> authService.refresh(request))
+				.isInstanceOf(BusinessException.class)
+				.satisfies(e ->
+					assertThat(((BusinessException) e).getErrorCode())
+						.isEqualTo(ErrorCode.EXPIRED_REFRESH_TOKEN));
+		}
+
+		@Test
+		@DisplayName("변조된 refresh token → INVALID_REFRESH_TOKEN 예외 그대로 전달")
+		void refresh_변조된토큰_예외전파() {
+			RefreshRequest request = new RefreshRequest(REFRESH_TOKEN);
+
+			given(jwtService.parseRefreshToken(REFRESH_TOKEN))
+				.willThrow(new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN));
+
+			assertThatThrownBy(() -> authService.refresh(request))
+				.isInstanceOf(BusinessException.class)
+				.satisfies(e ->
+					assertThat(((BusinessException) e).getErrorCode())
+						.isEqualTo(ErrorCode.INVALID_REFRESH_TOKEN));
+		}
 	}
 }
