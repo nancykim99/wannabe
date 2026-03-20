@@ -1,7 +1,14 @@
-build:
+ai-build:
   stage: build
+  image: docker:24.0.5
+  variables:
+    DOCKER_HOST: unix:///var/run/docker.sock
   script:
-    - echo "Docker build step — configure with your registry"
-    # - docker build -t wannabe-ai:$CI_COMMIT_SHORT_SHA .
+    - cd /project/INFRA
+    - docker compose -f docker-compose.ai.yml build
   rules:
-    - if: '$CI_COMMIT_BRANCH == "develop" || $CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH =~ /^release\//'
+      changes:
+        - AI/**/*
+  tags:
+    - docker

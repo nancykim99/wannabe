@@ -1,6 +1,19 @@
-deploy:
+ai-deploy:
   stage: deploy
+  image: docker:24.0.5
+  variables:
+    DOCKER_HOST: unix:///var/run/docker.sock
+  before_script:
+    - apk add --no-cache git
   script:
-    - echo "Deploy step is intentionally placeholder"
+    - cd /project
+    - git config --global --add safe.directory /project
+    - git pull origin $CI_COMMIT_BRANCH
+    - cd INFRA
+    - docker compose -f docker-compose.ai.yml up -d --build
   rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH =~ /^release\//'
+      changes:
+        - AI/**/*
+  tags:
+    - docker

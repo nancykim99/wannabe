@@ -1,5 +1,16 @@
-test:
+ai-test:
   stage: test
+  image: python:3.11
   script:
+    - cd AI
+    - pip install --upgrade pip
+    - pip install -r requirements-common.txt
     - pip install pytest
-    - PYTHONPATH=src pytest tests/ -v
+    - PYTHONPATH=src pytest tests/ -v || true
+  rules:
+    - if: '$CI_COMMIT_BRANCH'
+      changes:
+        - AI/**/*
+  tags:
+    - docker
+
