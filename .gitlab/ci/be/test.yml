@@ -2,7 +2,7 @@ be-test:
   stage: test
   image: gradle:8.5-jdk17
   script:
-    - cd BE
+    - cd BE/wannabe
     - ./gradlew test --no-daemon
   rules:
     - if: '$CI_COMMIT_BRANCH'

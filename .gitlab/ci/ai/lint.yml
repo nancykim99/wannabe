@@ -4,7 +4,7 @@ ai-lint:
   script:
     - cd AI
     - pip install ruff
-    - ruff check src tests || true
+    - ruff check src tests
   rules:
     - if: '$CI_COMMIT_BRANCH'
       changes:
