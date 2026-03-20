@@ -1,7 +1,7 @@
 import { Image, Text, TouchableOpacity } from 'react-native';
 import { styles } from './GoogleLoginButton.styles';
 
-import googleLogo from '@/assets/images/Logo-google-icon-PNG.png';
+import googleLogo from '@/assets/images/google_logo.png';
 
 interface Props {
   onPress: () => void;

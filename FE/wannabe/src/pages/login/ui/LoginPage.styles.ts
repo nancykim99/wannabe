@@ -5,12 +5,13 @@ export const styles = StyleSheet.create({
     flex: 1, // 배경 이미지가 화면 전체를 채움
   },
   content: {
-    position: 'absolute', // 배경 이미지 위에 띄워서 배치
-    bottom: 0,
+    position: 'absolute',
+    bottom: '30%', // 화면 하단에서 30% 위에 배치
     left: 0,
     right: 0,
     paddingHorizontal: 24,
-    gap: 16, // 안내 텍스트와 버튼 사이 간격
+    gap: 16,
+    alignItems: 'center',
   },
   hintText: {
     fontSize: 16,
