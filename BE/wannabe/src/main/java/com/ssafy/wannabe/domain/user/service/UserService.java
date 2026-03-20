@@ -11,6 +11,8 @@ public interface UserService {
 
     User findOrCreateUser(OAuthProvider provider, GoogleUserInfo userInfo);
 
+    void validateUserExists(UUID userId);
+
     UserMeResponse getMe(UUID userId);
 
 }
