@@ -1,5 +1,6 @@
 be-test:
   stage: test
+  needs: []
   image: gradle:8.5-jdk17
   script:
     - cd BE/wannabe

@@ -1,5 +1,6 @@
 ai-test:
   stage: test
+  needs: []
   image: python:3.11
   script:
     - cd AI
