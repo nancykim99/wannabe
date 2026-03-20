@@ -39,9 +39,17 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
+    public void validateUserExists(UUID userId) {
+        findUserOrThrow(userId);
+    }
+
+    @Override
     public UserMeResponse getMe(UUID userId) {
-        User user = userRepository.findById(userId)
+        return UserMeResponse.from(findUserOrThrow(userId));
+    }
+
+    private User findUserOrThrow(UUID userId) {
+        return userRepository.findById(userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
-        return UserMeResponse.from(user);
     }
 }
