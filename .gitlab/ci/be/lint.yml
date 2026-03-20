@@ -3,7 +3,7 @@ be-lint:
   image: gradle:8.5-jdk17
   script:
     - cd BE/wannabe
-      - chmod +x ./gradlew
+    - chmod +x ./gradlew
     - ./gradlew checkstyleMain checkstyleTest --no-daemon
   rules:
     - if: '$CI_COMMIT_BRANCH'
