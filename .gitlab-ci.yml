@@ -1,13 +1,24 @@
-stages:
-  - test
+# .gitlab-ci.yml
 
-test-runner:
-  stage: test
-  tags:
-    - docker
-  image: docker:24.0.5
-  script:
-    - echo "=== GitLab Runner 테스트 ==="
-    - docker --version
-    - docker ps
-    - echo "호스트 Docker 연결 성공! 🎉"
+stages:
+  - lint
+  - test
+  - build
+  - deploy
+
+# ============================================
+# BE (Spring Boot) Jobs
+# ============================================
+include:
+  - local: '.gitlab/ci/be/lint.yml'
+  - local: '.gitlab/ci/be/test.yml'
+  - local: '.gitlab/ci/be/build.yml'
+  - local: '.gitlab/ci/be/deploy.yml'
+
+# ============================================
+# AI (FastAPI) Jobs
+# ============================================
+  - local: '.gitlab/ci/ai/lint.yml'
+  - local: '.gitlab/ci/ai/test.yml'
+  - local: '.gitlab/ci/ai/build.yml'
+  - local: '.gitlab/ci/ai/deploy.yml'

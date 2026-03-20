@@ -1,0 +1,12 @@
+be-lint:
+  stage: lint
+  image: gradle:8.5-jdk17
+  script:
+    - cd BE
+    - ./gradlew checkstyleMain checkstyleTest --no-daemon
+  rules:
+    - if: '$CI_COMMIT_BRANCH'
+      changes:
+        - BE/**/*
+  tags:
+    - docker
