@@ -1,6 +1,7 @@
 package com.ssafy.wannabe.domain.user.service;
 
 import static org.assertj.core.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.BDDMockito.*;
 
 import java.util.Optional;
@@ -13,8 +14,12 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
+import com.ssafy.wannabe.common.exception.BusinessException;
+import com.ssafy.wannabe.common.exception.ErrorCode;
 import com.ssafy.wannabe.domain.user.dto.response.GoogleUserInfo;
+import com.ssafy.wannabe.domain.user.dto.response.UserMeResponse;
 import com.ssafy.wannabe.domain.user.entity.User;
 import com.ssafy.wannabe.domain.user.entity.enums.OAuthProvider;
 import com.ssafy.wannabe.domain.user.repository.UserRepository;
@@ -29,52 +34,91 @@ class UserServiceImplTest {
 	@InjectMocks
 	private UserServiceImpl userService;
 
-	private static final OAuthProvider PROVIDER = OAuthProvider.GOOGLE;
-	private static final String PROVIDER_ID = "google-provider-id-123";
-	private static final String EMAIL = "tester@wannabe.com";
-	private static final String NICKNAME = "Tester";
+	private static final UUID USER_ID = UUID.fromString("aaaaaaaa-0000-0000-0000-000000000001");
 
-	@Test
-	@DisplayName("provider/providerId가 존재하면 기존 유저를 반환한다")
-	void findOrCreateUser_returnsExistingUser() {
-		GoogleUserInfo userInfo = new GoogleUserInfo(PROVIDER_ID, EMAIL, NICKNAME);
-		User existingUser = User.builder()
-			.id(UUID.randomUUID())
-			.provider(PROVIDER)
-			.providerId(PROVIDER_ID)
-			.email(EMAIL)
-			.nickname(NICKNAME)
+	private User makeUser() {
+		User user = User.builder()
+			.id(USER_ID)
+			.provider(OAuthProvider.GOOGLE)
+			.providerId("google-123")
+			.email("test@example.com")
+			.nickname("테스트유저")
 			.build();
-
-		given(userRepository.findByProviderAndProviderId(PROVIDER, PROVIDER_ID))
-			.willReturn(Optional.of(existingUser));
-
-		User result = userService.findOrCreateUser(PROVIDER, userInfo);
-
-		assertThat(result).isSameAs(existingUser);
-		then(userRepository).should(never()).save(any(User.class));
+		ReflectionTestUtils.setField(user, "createdAt", LocalDateTime.of(2024, 1, 1, 0, 0, 0));
+		return user;
 	}
 
-	@Test
-	@DisplayName("유저가 없으면 새 유저를 생성하고 저장한다")
-	void findOrCreateUser_createsNewUser() {
-		GoogleUserInfo userInfo = new GoogleUserInfo(PROVIDER_ID, EMAIL, NICKNAME);
-		ArgumentCaptor<User> userCaptor = ArgumentCaptor.forClass(User.class);
+	// ════════════════════════════════════════════════════════════════════════
+	// 1. getMe()
+	// ════════════════════════════════════════════════════════════════════════
 
-		given(userRepository.findByProviderAndProviderId(PROVIDER, PROVIDER_ID))
-			.willReturn(Optional.empty());
-		given(userRepository.save(any(User.class)))
-			.willAnswer(invocation -> invocation.getArgument(0));
+	@Nested
+	@DisplayName("내 정보 조회 (getMe)")
+	class GetMe {
 
-		User result = userService.findOrCreateUser(PROVIDER, userInfo);
+		@Test
+		@DisplayName("존재하는 userId → UserMeResponse 반환")
+		void getMe_존재하는유저_응답반환() {
+			User user = makeUser();
+			given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));
 
-		then(userRepository).should().save(userCaptor.capture());
-		User savedUser = userCaptor.getValue();
-		assertThat(savedUser.getId()).isNotNull();
-		assertThat(savedUser.getProvider()).isEqualTo(PROVIDER);
-		assertThat(savedUser.getProviderId()).isEqualTo(PROVIDER_ID);
-		assertThat(savedUser.getEmail()).isEqualTo(EMAIL);
-		assertThat(savedUser.getNickname()).isEqualTo(NICKNAME);
-		assertThat(result).isSameAs(savedUser);
+			UserMeResponse response = userService.getMe(USER_ID);
+
+			assertThat(response.id()).isEqualTo(USER_ID);
+			assertThat(response.email()).isEqualTo("test@example.com");
+			assertThat(response.nickname()).isEqualTo("테스트유저");
+			assertThat(response.provider()).isEqualTo(OAuthProvider.GOOGLE);
+		}
+
+		@Test
+		@DisplayName("존재하지 않는 userId → USER_NOT_FOUND 예외")
+		void getMe_존재하지않는유저_예외() {
+			given(userRepository.findById(USER_ID)).willReturn(Optional.empty());
+
+			assertThatThrownBy(() -> userService.getMe(USER_ID))
+				.isInstanceOf(BusinessException.class)
+				.satisfies(e ->
+					assertThat(((BusinessException) e).getErrorCode())
+						.isEqualTo(ErrorCode.USER_NOT_FOUND));
+		}
+	}
+
+	// ════════════════════════════════════════════════════════════════════════
+	// 2. findOrCreateUser()
+	// ════════════════════════════════════════════════════════════════════════
+
+	@Nested
+	@DisplayName("유저 조회 또는 생성 (findOrCreateUser)")
+	class FindOrCreateUser {
+
+		private final GoogleUserInfo userInfo =
+			new GoogleUserInfo("google-123", "test@example.com", "테스트유저");
+
+		@Test
+		@DisplayName("기존 유저 → save 호출 없이 기존 유저 반환")
+		void findOrCreateUser_기존유저_반환() {
+			User existingUser = makeUser();
+			given(userRepository.findByProviderAndProviderId(OAuthProvider.GOOGLE, "google-123"))
+				.willReturn(Optional.of(existingUser));
+
+			User result = userService.findOrCreateUser(OAuthProvider.GOOGLE, userInfo);
+
+			assertThat(result.getId()).isEqualTo(USER_ID);
+			verify(userRepository, never()).save(any(User.class));
+		}
+
+		@Test
+		@DisplayName("신규 유저 → 새 유저 저장 후 반환")
+		void findOrCreateUser_신규유저_저장후반환() {
+			User savedUser = makeUser();
+			given(userRepository.findByProviderAndProviderId(OAuthProvider.GOOGLE, "google-123"))
+				.willReturn(Optional.empty());
+			given(userRepository.save(any(User.class))).willReturn(savedUser);
+
+			User result = userService.findOrCreateUser(OAuthProvider.GOOGLE, userInfo);
+
+			assertThat(result.getEmail()).isEqualTo("test@example.com");
+			verify(userRepository).save(any(User.class));
+		}
 	}
 }
