@@ -4,13 +4,14 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.BDDMockito.*;
 
+import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.UUID;
 
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -119,6 +120,30 @@ class UserServiceImplTest {
 
 			assertThat(result.getEmail()).isEqualTo("test@example.com");
 			verify(userRepository).save(any(User.class));
+		}
+	}
+
+	@Nested
+	@DisplayName("유저 존재 검증 (validateUserExists)")
+	class ValidateUserExists {
+
+		@Test
+		@DisplayName("존재하는 userId는 예외 없이 통과한다")
+		void validateUserExists_success() {
+			given(userRepository.findById(USER_ID)).willReturn(Optional.of(makeUser()));
+
+			assertThatCode(() -> userService.validateUserExists(USER_ID))
+				.doesNotThrowAnyException();
+		}
+
+		@Test
+		@DisplayName("존재하지 않는 userId는 USER_NOT_FOUND 예외를 던진다")
+		void validateUserExists_notFound() {
+			given(userRepository.findById(USER_ID)).willReturn(Optional.empty());
+
+			assertThatThrownBy(() -> userService.validateUserExists(USER_ID))
+				.isInstanceOf(BusinessException.class)
+				.satisfies(e -> assertThat(((BusinessException)e).getErrorCode()).isEqualTo(ErrorCode.USER_NOT_FOUND));
 		}
 	}
 }
