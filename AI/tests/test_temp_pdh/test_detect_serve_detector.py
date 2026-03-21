@@ -288,7 +288,7 @@ def test_parse_yolo_row_supports_three_output_formats() -> None:
     row_6 = np.array([1.0, 2.0, 3.0, 4.0, 0.7, 2.0], dtype=np.float32)
     class_id_6, conf_6, x1_6, y1_6, x2_6, y2_6 = detect_serve._parse_yolo_row(row_6, row_width=6)
     assert class_id_6 == 2
-    assert conf_6 == 0.7
+    assert np.isclose(conf_6, 0.7)
     assert (x1_6, y1_6, x2_6, y2_6) == (1.0, 2.0, 3.0, 4.0)
 
     row_85 = np.zeros(85, dtype=np.float32)
@@ -298,7 +298,7 @@ def test_parse_yolo_row_supports_three_output_formats() -> None:
         row_85, row_width=85
     )
     assert class_id_85 == 3
-    assert conf_85 == 0.4
+    assert np.isclose(conf_85, 0.4)
     assert (x1_85, y1_85, x2_85, y2_85) == (8.0, 17.0, 12.0, 23.0)
 
     row_other = np.array([10.0, 20.0, 4.0, 6.0, 0.1, 0.6, 0.2], dtype=np.float32)
@@ -306,8 +306,241 @@ def test_parse_yolo_row_supports_three_output_formats() -> None:
         detect_serve._parse_yolo_row(row_other, row_width=7)
     )
     assert class_id_other == 1
-    assert conf_other == 0.6
+    assert np.isclose(conf_other, 0.6)
     assert (x1_other, y1_other, x2_other, y2_other) == (8.0, 17.0, 12.0, 23.0)
+
+
+def test_process_single_frame_pose_reject_not_counted_when_hold_recovers() -> None:
+    original_select = detect_serve._select_person_box_with_fallback
+    original_bbox_valid = detect_serve._is_candidate_bbox_valid
+    original_torso_valid = detect_serve._is_torso_pose_valid
+    original_build_feature = detect_serve.build_feature_vector
+    original_extractor_cls = detect_serve.MoveNetPoseExtractor
+
+    class FakeExtractor:
+        def __init__(self, model_path: Path, input_scale: str = "auto") -> None:
+            self.input_width = 192
+            self.input_height = 192
+            self.keypoints_with_scores = np.zeros((1, 1, 17, 3), dtype=np.float32)
+            self.keypoints_pixels_frame = np.zeros((17, 3), dtype=np.float32)
+
+        def extract(self, frame: np.ndarray, *, crop_box: tuple[int, int, int, int]) -> None:
+            return None
+
+        def discard(self, keypoints: tuple[str, ...]) -> None:
+            return None
+
+    torso_states = [False, True]
+    detect_serve.MoveNetPoseExtractor = FakeExtractor
+    detect_serve._select_person_box_with_fallback = lambda frame, detect_person, last_person_box: (
+        (10, 10, 80, 180),
+        "tracked",
+    )
+
+    def fake_is_candidate_bbox_valid(
+        candidate_box: tuple[int, int, int, int],
+        *,
+        frame_width: int,
+        frame_height: int,
+        last_good_box: tuple[int, int, int, int] | None,
+        target_width: int,
+        target_height: int,
+    ) -> tuple[bool, str]:
+        return True, "ok"
+
+    detect_serve._is_candidate_bbox_valid = fake_is_candidate_bbox_valid
+    detect_serve._is_torso_pose_valid = lambda _keypoints: torso_states.pop(0)
+    detect_serve.build_feature_vector = (
+        lambda keypoints_with_scores, left_handed=False: np.ones(26, dtype=np.float32)
+    )
+
+    counters = detect_serve.DetectionCounters()
+    tracking_state = detect_serve.TrackingState(
+        last_person_box=None,
+        last_good_yolo_box=(5, 5, 90, 190),
+        hold_remaining=1,
+        extractor=None,
+    )
+    detector = detect_serve.ServeDetector(
+        PredictorStub([np.array([0.0, 0.0, 0.0, 0.0], dtype=np.float32)]),
+        window_size=30,
+        threshold=0.98,
+        cooldown_frames=60,
+    )
+    fake_yolo_detector = type("FakeYoloDetector", (), {"detect": lambda self, image: []})()
+
+    try:
+        output = detect_serve._process_single_frame(
+            np.zeros((240, 320, 3), dtype=np.uint8),
+            frame_id=1,
+            yolo_detector=fake_yolo_detector,  # type: ignore[arg-type]
+            detector=detector,
+            tracking_state=tracking_state,
+            counters=counters,
+            movenet_path=Path("dummy.tflite"),
+            input_scale="auto",
+            left_handed=False,
+        )
+    finally:
+        detect_serve._select_person_box_with_fallback = original_select
+        detect_serve._is_candidate_bbox_valid = original_bbox_valid
+        detect_serve._is_torso_pose_valid = original_torso_valid
+        detect_serve.build_feature_vector = original_build_feature
+        detect_serve.MoveNetPoseExtractor = original_extractor_cls
+
+    assert output.feature_vector is not None
+    assert output.box_status.startswith("pose_reject->hold:")
+    assert counters.pose_rejected_frames == 0
+
+
+def test_process_single_frame_pose_reject_counted_when_hold_fails() -> None:
+    original_select = detect_serve._select_person_box_with_fallback
+    original_bbox_valid = detect_serve._is_candidate_bbox_valid
+    original_torso_valid = detect_serve._is_torso_pose_valid
+    original_build_feature = detect_serve.build_feature_vector
+    original_extractor_cls = detect_serve.MoveNetPoseExtractor
+
+    class FakeExtractor:
+        def __init__(self, model_path: Path, input_scale: str = "auto") -> None:
+            self.input_width = 192
+            self.input_height = 192
+            self.keypoints_with_scores = np.zeros((1, 1, 17, 3), dtype=np.float32)
+            self.keypoints_pixels_frame = np.zeros((17, 3), dtype=np.float32)
+
+        def extract(self, frame: np.ndarray, *, crop_box: tuple[int, int, int, int]) -> None:
+            return None
+
+        def discard(self, keypoints: tuple[str, ...]) -> None:
+            return None
+
+    torso_states = [False, False]
+    detect_serve.MoveNetPoseExtractor = FakeExtractor
+    detect_serve._select_person_box_with_fallback = lambda frame, detect_person, last_person_box: (
+        (10, 10, 80, 180),
+        "tracked",
+    )
+
+    def fake_is_candidate_bbox_valid(
+        candidate_box: tuple[int, int, int, int],
+        *,
+        frame_width: int,
+        frame_height: int,
+        last_good_box: tuple[int, int, int, int] | None,
+        target_width: int,
+        target_height: int,
+    ) -> tuple[bool, str]:
+        return True, "ok"
+
+    detect_serve._is_candidate_bbox_valid = fake_is_candidate_bbox_valid
+    detect_serve._is_torso_pose_valid = lambda _keypoints: torso_states.pop(0)
+    detect_serve.build_feature_vector = (
+        lambda keypoints_with_scores, left_handed=False: np.ones(26, dtype=np.float32)
+    )
+
+    counters = detect_serve.DetectionCounters()
+    tracking_state = detect_serve.TrackingState(
+        last_person_box=None,
+        last_good_yolo_box=(5, 5, 90, 190),
+        hold_remaining=1,
+        extractor=None,
+    )
+    detector = detect_serve.ServeDetector(
+        PredictorStub([np.array([0.0, 0.0, 0.0, 0.0], dtype=np.float32)]),
+        window_size=30,
+        threshold=0.98,
+        cooldown_frames=60,
+    )
+    fake_yolo_detector = type("FakeYoloDetector", (), {"detect": lambda self, image: []})()
+
+    try:
+        output = detect_serve._process_single_frame(
+            np.zeros((240, 320, 3), dtype=np.uint8),
+            frame_id=1,
+            yolo_detector=fake_yolo_detector,  # type: ignore[arg-type]
+            detector=detector,
+            tracking_state=tracking_state,
+            counters=counters,
+            movenet_path=Path("dummy.tflite"),
+            input_scale="auto",
+            left_handed=False,
+        )
+    finally:
+        detect_serve._select_person_box_with_fallback = original_select
+        detect_serve._is_candidate_bbox_valid = original_bbox_valid
+        detect_serve._is_torso_pose_valid = original_torso_valid
+        detect_serve.build_feature_vector = original_build_feature
+        detect_serve.MoveNetPoseExtractor = original_extractor_cls
+
+    assert output.feature_vector is None
+    assert output.box_status == "hold_pose_invalid"
+    assert counters.pose_rejected_frames == 1
+
+
+def test_process_single_frame_hold_only_failure_counts_pose_reject() -> None:
+    original_select = detect_serve._select_person_box_with_fallback
+    original_torso_valid = detect_serve._is_torso_pose_valid
+    original_build_feature = detect_serve.build_feature_vector
+    original_extractor_cls = detect_serve.MoveNetPoseExtractor
+
+    class FakeExtractor:
+        def __init__(self, model_path: Path, input_scale: str = "auto") -> None:
+            self.input_width = 192
+            self.input_height = 192
+            self.keypoints_with_scores = np.zeros((1, 1, 17, 3), dtype=np.float32)
+            self.keypoints_pixels_frame = np.zeros((17, 3), dtype=np.float32)
+
+        def extract(self, frame: np.ndarray, *, crop_box: tuple[int, int, int, int]) -> None:
+            return None
+
+        def discard(self, keypoints: tuple[str, ...]) -> None:
+            return None
+
+    detect_serve.MoveNetPoseExtractor = FakeExtractor
+    detect_serve._select_person_box_with_fallback = lambda frame, detect_person, last_person_box: (
+        None,
+        "miss",
+    )
+    detect_serve._is_torso_pose_valid = lambda _keypoints: False
+    detect_serve.build_feature_vector = (
+        lambda keypoints_with_scores, left_handed=False: np.ones(26, dtype=np.float32)
+    )
+
+    counters = detect_serve.DetectionCounters()
+    tracking_state = detect_serve.TrackingState(
+        last_person_box=None,
+        last_good_yolo_box=(5, 5, 90, 190),
+        hold_remaining=1,
+        extractor=None,
+    )
+    detector = detect_serve.ServeDetector(
+        PredictorStub([np.array([0.0, 0.0, 0.0, 0.0], dtype=np.float32)]),
+        window_size=30,
+        threshold=0.98,
+        cooldown_frames=60,
+    )
+    fake_yolo_detector = type("FakeYoloDetector", (), {"detect": lambda self, image: []})()
+
+    try:
+        output = detect_serve._process_single_frame(
+            np.zeros((240, 320, 3), dtype=np.uint8),
+            frame_id=1,
+            yolo_detector=fake_yolo_detector,  # type: ignore[arg-type]
+            detector=detector,
+            tracking_state=tracking_state,
+            counters=counters,
+            movenet_path=Path("dummy.tflite"),
+            input_scale="auto",
+            left_handed=False,
+        )
+    finally:
+        detect_serve._select_person_box_with_fallback = original_select
+        detect_serve._is_torso_pose_valid = original_torso_valid
+        detect_serve.build_feature_vector = original_build_feature
+        detect_serve.MoveNetPoseExtractor = original_extractor_cls
+
+    assert output.feature_vector is None
+    assert output.box_status == "hold_pose_invalid"
+    assert counters.pose_rejected_frames == 1
 
 
 def test_mark_all_clips_skipped_preserves_existing_reason() -> None:
