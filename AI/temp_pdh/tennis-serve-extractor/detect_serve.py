@@ -1021,8 +1021,7 @@ def _write_single_serve_clip(
             record,
             index=index,
             reason=(
-                "failed_to_read_full_range("
-                f"written={written_frames}, expected={expected_frames})"
+                f"failed_to_read_full_range(written={written_frames}, expected={expected_frames})"
             ),
         )
         return
@@ -1667,9 +1666,7 @@ def _build_final_result(
     )
 
     if counters.frame_count == 0:
-        result["insufficient_data"] = True
         result["insufficient_reason"] = "No readable frames found in video."
-        result["serve_detected"] = False
 
     result["yolo_model_path"] = str(paths.yolo_path)
     result["yolo_detected_frames"] = counters.yolo_detected_frames
