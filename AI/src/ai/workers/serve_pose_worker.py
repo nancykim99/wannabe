@@ -6,7 +6,7 @@ import argparse
 import sys
 import uuid
 
-from ai.apps.serve_pose.schemas import AnalysisCallbackPayload
+from ai.apps.serve_pose.schemas import SubAnalysisCompletePayload
 from ai.core.callback import send_callback
 from ai.core.logging import get_logger
 
@@ -27,12 +27,12 @@ def main(args: list[str] | None = None) -> None:
     try:
         output_path = f"outputs/{task_id}/result.json"
         logger.info("Worker completed: task_id=%s output=%s", task_id, output_path)
-        result = AnalysisCallbackPayload.success({"output_path": output_path})
+        result = SubAnalysisCompletePayload.success({"output_path": output_path})
     except Exception as exc:
         logger.exception("Worker failed: task_id=%s", task_id)
-        result = AnalysisCallbackPayload.failure(str(exc))
+        result = SubAnalysisCompletePayload.failure(str(exc))
 
-    success = send_callback(parsed.callback_url, result.model_dump(exclude_none=True))
+    success = send_callback(parsed.callback_url, result.model_dump())
     sys.exit(0 if success else 1)
 
 
