@@ -1572,7 +1572,6 @@ def _process_single_frame(
         is_valid_torso = _is_torso_pose_valid(extractor.keypoints_with_scores)
 
         if box_status == "candidate" and not is_valid_torso:
-            counters.pose_rejected_frames += 1
             box_status = "pose_reject"
             pose_crop_box = None
             debug_keypoints = None
@@ -1599,6 +1598,9 @@ def _process_single_frame(
             box_status = "hold_pose_invalid"
             pose_crop_box = None
             debug_keypoints = None
+
+    if box_status in {"pose_reject", "hold_pose_invalid"}:
+        counters.pose_rejected_frames += 1
 
     detector.update(frame_id=frame_id, feature_vector=feature_vector)
     return FrameStepOutput(
