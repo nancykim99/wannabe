@@ -53,7 +53,7 @@ def test_build_analysis_result_maps_report_timeline_and_pose(
         "backswing": {"start_ms": 100.0, "end_ms": 200.0},
         "finish": {"start_ms": 200.0, "end_ms": 300.0},
     }
-    dense_pose_frames = [
+    dense_pose_reference_frames = [
         {
             "frame": 0,
             "landmarks": [
@@ -68,17 +68,39 @@ def test_build_analysis_result_maps_report_timeline_and_pose(
             ],
         },
     ]
+    dense_pose_user_frames = [
+        {
+            "frame": 0,
+            "landmarks": [
+                {"x": 0.11, "y": 0.21, "z": 0.31},
+            ],
+        },
+        {
+            "frame": 1,
+            "landmarks": [
+                {"x": 0.51, "y": 0.61, "z": 0.71},
+            ],
+        },
+    ]
 
     result = result_builder.build_analysis_result(
         video_url="s3://sub/8f2a1b3c/3fa85f64/clip_best1.mp4",
         similarity_report=report,
         phase_info=phase_info,
-        dense_pose_frames=dense_pose_frames,
-        aligned_user_video_path=Path("output_aligned.mp4"),
+        dense_pose_reference_frames=dense_pose_reference_frames,
+        dense_pose_user_frames=dense_pose_user_frames,
+        aligned_timeline_video_path=Path("output2_aligned.mp4"),
     )
 
     payload = result.model_dump()
-    assert set(payload.keys()) == {"video", "similarity", "timeline", "pose_2d", "meta"}
+    assert set(payload.keys()) == {
+        "video",
+        "similarity",
+        "timeline",
+        "pose_2d_reference",
+        "pose_2d_user",
+        "meta",
+    }
     assert payload["video"]["user_serve_video_s3_uri"] == "s3://sub/8f2a1b3c/3fa85f64/clip_best1.mp4"
     assert payload["similarity"]["total_score"] == 24.4
     assert payload["similarity"]["worst_phase"] == "finish"
@@ -97,18 +119,34 @@ def test_build_analysis_result_maps_report_timeline_and_pose(
         },
         {"name": "finish", "start_frame": 2, "end_frame": 2, "start_ms": 200.0, "end_ms": 300.0},
     ]
-    assert payload["pose_2d"]["type"] == "mediapipe_pose_landmarks"
-    assert payload["pose_2d"]["landmark_count"] == 33
-    assert [frame["phase"] for frame in payload["pose_2d"]["frames"]] == [
+    assert payload["pose_2d_reference"]["type"] == "mediapipe_pose_landmarks"
+    assert payload["pose_2d_reference"]["landmark_count"] == 33
+    assert [frame["phase"] for frame in payload["pose_2d_reference"]["frames"]] == [
         "toss",
         "backswing",
         "finish",
     ]
-    assert payload["pose_2d"]["frames"][0]["landmarks"] == [
+    assert payload["pose_2d_reference"]["frames"][0]["landmarks"] == [
         {"x": 0.1, "y": 0.2, "z": 0.3},
         {"x": 0.4, "y": 0.5, "z": 0.6},
     ]
-    assert payload["pose_2d"]["frames"][1]["landmarks"] == []
-    assert payload["pose_2d"]["frames"][2]["landmarks"] == [{"x": 0.7, "y": 0.8, "z": 0.9}]
-    assert payload["meta"]["schema_version"] == "1.3.0"
+    assert payload["pose_2d_reference"]["frames"][1]["landmarks"] == []
+    assert payload["pose_2d_reference"]["frames"][2]["landmarks"] == [
+        {"x": 0.7, "y": 0.8, "z": 0.9}
+    ]
+    assert payload["pose_2d_user"]["type"] == "mediapipe_pose_landmarks"
+    assert payload["pose_2d_user"]["landmark_count"] == 33
+    assert [frame["phase"] for frame in payload["pose_2d_user"]["frames"]] == [
+        "toss",
+        "backswing",
+        "finish",
+    ]
+    assert payload["pose_2d_user"]["frames"][0]["landmarks"] == [
+        {"x": 0.11, "y": 0.21, "z": 0.31}
+    ]
+    assert payload["pose_2d_user"]["frames"][1]["landmarks"] == [
+        {"x": 0.51, "y": 0.61, "z": 0.71}
+    ]
+    assert payload["pose_2d_user"]["frames"][2]["landmarks"] == []
+    assert payload["meta"]["schema_version"] == "1.4.0"
     assert payload["meta"]["generated_at"].endswith("Z")

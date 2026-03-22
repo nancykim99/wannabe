@@ -101,7 +101,14 @@ def test_run_analysis_sends_success_callback_and_keeps_workspace_artifacts(
         captured["analysis_video_url"] = video_url
         captured["reference_video_path"] = reference_video_path
         captured["handedness"] = handedness
-        return {"video": {}, "similarity": {}, "timeline": {}, "pose_2d": {}, "meta": {}}
+        return {
+            "video": {},
+            "similarity": {},
+            "timeline": {},
+            "pose_2d_reference": {},
+            "pose_2d_user": {},
+            "meta": {},
+        }
 
     async def fake_send_callback_async(
         callback_url: str,
@@ -148,7 +155,8 @@ def test_run_analysis_sends_success_callback_and_keeps_workspace_artifacts(
             "video": {},
             "similarity": {},
             "timeline": {},
-            "pose_2d": {},
+            "pose_2d_reference": {},
+            "pose_2d_user": {},
             "meta": {},
         },
         "error_message": None,
@@ -285,7 +293,14 @@ def test_run_analysis_maps_left_handedness_for_pipeline(
         handedness: str = "right",
     ) -> Payload:
         captured["handedness"] = handedness
-        return {"video": {}, "similarity": {}, "timeline": {}, "pose_2d": {}, "meta": {}}
+        return {
+            "video": {},
+            "similarity": {},
+            "timeline": {},
+            "pose_2d_reference": {},
+            "pose_2d_user": {},
+            "meta": {},
+        }
 
     async def fake_send_callback_async(
         callback_url: str,
@@ -435,7 +450,8 @@ def test_analyze_video_converts_slow_phase_timestamps_before_service_align(
                 "video": {},
                 "similarity": {},
                 "timeline": {},
-                "pose_2d": {},
+                "pose_2d_reference": {},
+                "pose_2d_user": {},
                 "meta": {},
             }
 
@@ -566,8 +582,19 @@ def test_analyze_video_converts_slow_phase_timestamps_before_service_align(
         "run_scoring_analysis",
         lambda reference_pose_frames, user_pose_frames, dtw_path, *, phase_info, fps: {},
     )
-    monkeypatch.setattr(service, "extract_dense_pose", lambda aligned_path: [])
-    monkeypatch.setattr(service, "build_analysis_result", lambda **kwargs: FakeResult())
+    dense_pose_extract_calls: list[Path] = []
+    build_result_kwargs: dict[str, object] = {}
+
+    def fake_extract_dense_pose(aligned_path: Path) -> list[dict[str, object]]:
+        dense_pose_extract_calls.append(aligned_path)
+        return []
+
+    def fake_build_analysis_result(**kwargs: object) -> FakeResult:
+        build_result_kwargs.update(kwargs)
+        return FakeResult()
+
+    monkeypatch.setattr(service, "extract_dense_pose", fake_extract_dense_pose)
+    monkeypatch.setattr(service, "build_analysis_result", fake_build_analysis_result)
 
     result = service._analyze_video(
         user_video,
@@ -581,9 +608,14 @@ def test_analyze_video_converts_slow_phase_timestamps_before_service_align(
         "video": {},
         "similarity": {},
         "timeline": {},
-        "pose_2d": {},
+        "pose_2d_reference": {},
+        "pose_2d_user": {},
         "meta": {},
     }
+    assert dense_pose_extract_calls == [workspace / "output2_aligned.mp4", workspace / "output_aligned.mp4"]
+    assert build_result_kwargs["dense_pose_reference_frames"] == []
+    assert build_result_kwargs["dense_pose_user_frames"] == []
+    assert build_result_kwargs["aligned_timeline_video_path"] == workspace / "output2_aligned.mp4"
     assert saved_phase_json["ref_phases.json"]["toss_start"]["timestamp_ms"] == 30_000.0
     assert saved_phase_json["user_phases.json"]["toss_start"]["timestamp_ms"] == 15_000.0
     assert len(pose_debug_calls) == 2
