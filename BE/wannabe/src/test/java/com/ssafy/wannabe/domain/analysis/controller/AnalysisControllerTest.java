@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -25,6 +26,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ssafy.wannabe.common.exception.BusinessException;
 import com.ssafy.wannabe.common.exception.ErrorCode;
 import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisDetailResponse;
+import com.ssafy.wannabe.domain.analysis.dto.response.TotalAnalysisListItemResponse;
+import com.ssafy.wannabe.domain.analysis.dto.response.TotalAnalysisListResponse;
 import com.ssafy.wannabe.domain.analysis.entity.enums.AnalysisStatus;
 import com.ssafy.wannabe.domain.analysis.entity.enums.BestWorst;
 import com.ssafy.wannabe.domain.analysis.service.AnalysisService;
@@ -52,6 +55,101 @@ class AnalysisControllerTest {
 	private static final UUID TOTAL_ANALYSIS_ID = UUID.fromString("cccccccc-0000-0000-0000-000000000001");
 	// sub_analyses.id
 	private static final UUID SUB_ANALYSIS_ID = UUID.fromString("dddddddd-0000-0000-0000-000000000001");
+
+	@Nested
+	@DisplayName("전체 분석 목록 조회")
+	class GetTotalAnalyses {
+
+		private static final String URL = "/analyses";
+		private static final UUID WANNABE_ID = UUID.fromString("bbbbbbbb-0000-0000-0000-000000000001");
+
+		@Test
+		@DisplayName("기본 파라미터로 조회 시 200 OK")
+		void getTotalAnalyses_successDefault() throws Exception {
+			TotalAnalysisListResponse response = TotalAnalysisListResponse.of(
+				List.of(new TotalAnalysisListItemResponse(
+					TOTAL_ANALYSIS_ID,
+					"Carlos Alcaraz",
+					WANNABE_ID,
+					"analysis-name",
+					AnalysisStatus.SUCCEEDED,
+					100,
+					LocalDateTime.of(2026, 3, 11, 12, 0, 0)
+				)),
+				1
+			);
+
+			given(analysisService.getTotalAnalyses(USER_ID, 0, 20, null)).willReturn(response);
+
+			mockMvc.perform(get(URL)
+					.header("X-User-Id", USER_ID.toString()))
+				.andDo(print())
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.code").value(200))
+				.andExpect(jsonPath("$.message").value("분석 목록 조회 성공"))
+				.andExpect(jsonPath("$.data.total_elements").value(1))
+				.andExpect(jsonPath("$.data.content[0].total_analysis_id").value(TOTAL_ANALYSIS_ID.toString()))
+				.andExpect(jsonPath("$.data.content[0].wannabe_name").value("Carlos Alcaraz"))
+				.andExpect(jsonPath("$.data.content[0].wannabe_id").value(WANNABE_ID.toString()))
+				.andExpect(jsonPath("$.data.content[0].analysis_name").value("analysis-name"))
+				.andExpect(jsonPath("$.data.content[0].status").value("SUCCEEDED"))
+				.andExpect(jsonPath("$.data.content[0].progress_pct").value(100))
+				.andExpect(jsonPath("$.data.content[0].created_at").exists());
+		}
+
+		@Test
+		@DisplayName("status 필터가 있으면 서비스로 전달된다")
+		void getTotalAnalyses_withStatus() throws Exception {
+			TotalAnalysisListResponse response = TotalAnalysisListResponse.of(List.of(), 0);
+			given(analysisService.getTotalAnalyses(USER_ID, 1, 10, AnalysisStatus.PROCESSING)).willReturn(response);
+
+			mockMvc.perform(get(URL)
+					.header("X-User-Id", USER_ID.toString())
+					.param("page", "1")
+					.param("size", "10")
+					.param("status", "PROCESSING"))
+				.andDo(print())
+				.andExpect(status().isOk());
+
+			then(analysisService).should().getTotalAnalyses(USER_ID, 1, 10, AnalysisStatus.PROCESSING);
+		}
+
+		@Test
+		@DisplayName("status 값이 허용 범위를 벗어나면 400")
+		void getTotalAnalyses_invalidStatus() throws Exception {
+			mockMvc.perform(get(URL)
+					.header("X-User-Id", USER_ID.toString())
+					.param("status", "QUEUED"))
+				.andDo(print())
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value(400));
+
+			verify(analysisService, never()).getTotalAnalyses(any(), anyInt(), anyInt(), any());
+		}
+
+		@Test
+		@DisplayName("X-User-Id 누락 시 400")
+		void getTotalAnalyses_missingHeader() throws Exception {
+			mockMvc.perform(get(URL))
+				.andDo(print())
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value(400));
+
+			verify(analysisService, never()).getTotalAnalyses(any(), anyInt(), anyInt(), any());
+		}
+
+		@Test
+		@DisplayName("X-User-Id 형식 오류 시 400")
+		void getTotalAnalyses_invalidHeader() throws Exception {
+			mockMvc.perform(get(URL)
+					.header("X-User-Id", "not-a-uuid"))
+				.andDo(print())
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value(400));
+
+			verify(analysisService, never()).getTotalAnalyses(any(), anyInt(), anyInt(), any());
+		}
+	}
 
 	// ════════════════════════════════════════════════════════════════════════
 	// 1. 클립 분석 상세 조회 GET /analyses/sub-analyses/{sub_analysis_id}
