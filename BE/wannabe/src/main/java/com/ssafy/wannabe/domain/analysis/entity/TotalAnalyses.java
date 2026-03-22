@@ -1,5 +1,6 @@
 package com.ssafy.wannabe.domain.analysis.entity;
 
+import java.time.LocalDateTime;
 import java.util.UUID;
 
 import org.hibernate.annotations.JdbcTypeCode;
@@ -64,6 +65,9 @@ public class TotalAnalyses extends BaseEntity {
 	private String fileName;
 
 	@Column(nullable = false)
+	private String analysisName;
+
+	@Column(nullable = false)
 	private String s3Bucket;
 
 	@Column(nullable = false)
@@ -78,6 +82,9 @@ public class TotalAnalyses extends BaseEntity {
 	@Column(columnDefinition = "jsonb")
 	private JsonNode playerInfo;
 
+	@Column(nullable = false)
+	private LocalDateTime recordedAt;
+
 	@Builder
 	public TotalAnalyses(User user, Wannabe wannabe,
 		String fileName, String s3Bucket, String s3Key, String contentType) {
@@ -87,9 +94,11 @@ public class TotalAnalyses extends BaseEntity {
 		this.progressPct = 0;
 		this.retryCount = 0;
 		this.fileName = fileName;
+		this.analysisName = fileName;
 		this.s3Bucket = s3Bucket;
 		this.s3Key = s3Key;
 		this.contentType = contentType;
+		this.recordedAt = LocalDateTime.now();
 	}
 
 	public void startUpload() {
