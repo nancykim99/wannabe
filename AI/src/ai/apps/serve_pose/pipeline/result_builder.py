@@ -33,10 +33,10 @@ def build_analysis_result(
     similarity_report: dict[str, Any],
     phase_info: dict[str, dict[str, float | str]],
     dense_pose_frames: list[dict[str, Any]],
-    aligned_user_video_path: Path,
+    aligned_timeline_video_path: Path,
 ) -> ServePoseAnalysisResult:
     """최종 callback JSON 모델을 조립한다."""
-    timeline = build_timeline_section(aligned_user_video_path, phase_info)
+    timeline = build_timeline_section(aligned_timeline_video_path, phase_info)
     return ServePoseAnalysisResult(
         # NOTE: 이 필드는 원본 S3 URI(s3://bucket/key)를 담아야 한다.
         # URI 형식 강제 검증은 의도적으로 후속 작업으로 미뤄둔다.
@@ -80,8 +80,7 @@ def build_similarity_section(report: dict[str, Any]) -> SimilaritySection:
                 worst_joint_error = joint_error
 
     feedback = (
-        f"Overall similarity {total_score:.1f}% - biggest issue in "
-        f"{worst_phase} / {worst_joint}"
+        f"Overall similarity {total_score:.1f}% - biggest issue in {worst_phase} / {worst_joint}"
     )
     return SimilaritySection(
         total_score=total_score,
@@ -93,11 +92,11 @@ def build_similarity_section(report: dict[str, Any]) -> SimilaritySection:
 
 
 def build_timeline_section(
-    aligned_user_video_path: Path,
+    aligned_timeline_video_path: Path,
     phase_info: dict[str, dict[str, float | str]],
 ) -> TimelineSection:
-    """정렬 타임스탬프와 영상 메타데이터로 timeline 섹션을 만든다."""
-    metadata = read_video_metadata(aligned_user_video_path)
+    """Build timeline metadata from aligned phase ranges and timeline-base video."""
+    metadata = read_video_metadata(aligned_timeline_video_path)
     frame_times_ms = [
         round(index * 1000.0 / metadata.fps, 3) for index in range(metadata.total_frames)
     ]
