@@ -141,7 +141,8 @@ class ServePoseAnalysisResult(BaseModel):
     video: VideoSection
     similarity: SimilaritySection
     timeline: TimelineSection
-    pose_2d: Pose2DSection
+    pose_2d_reference: Pose2DSection
+    pose_2d_user: Pose2DSection
     meta: MetaSection
 
 

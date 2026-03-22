@@ -32,7 +32,8 @@ def build_analysis_result(
     video_url: str,
     similarity_report: dict[str, Any],
     phase_info: dict[str, dict[str, float | str]],
-    dense_pose_frames: list[dict[str, Any]],
+    dense_pose_reference_frames: list[dict[str, Any]],
+    dense_pose_user_frames: list[dict[str, Any]],
     aligned_timeline_video_path: Path,
 ) -> ServePoseAnalysisResult:
     """최종 callback JSON 모델을 조립한다."""
@@ -43,9 +44,10 @@ def build_analysis_result(
         video=VideoSection(user_serve_video_s3_uri=video_url),
         similarity=build_similarity_section(similarity_report),
         timeline=timeline,
-        pose_2d=build_pose_section(dense_pose_frames, timeline),
+        pose_2d_reference=build_pose_section(dense_pose_reference_frames, timeline),
+        pose_2d_user=build_pose_section(dense_pose_user_frames, timeline),
         meta=MetaSection(
-            schema_version="1.3.0",
+            schema_version="1.4.0",
             generated_at=datetime.now(UTC).isoformat().replace("+00:00", "Z"),
         ),
     )

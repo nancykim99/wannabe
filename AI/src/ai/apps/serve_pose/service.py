@@ -140,12 +140,14 @@ def _analyze_video(
         fps=user_metadata.fps,
     )
 
-    dense_pose_frames = extract_dense_pose(alignment.reference_aligned_path)
+    dense_pose_reference_frames = extract_dense_pose(alignment.reference_aligned_path)
+    dense_pose_user_frames = extract_dense_pose(alignment.user_aligned_path)
     result = build_analysis_result(
         video_url=video_url,
         similarity_report=similarity_report,
         phase_info=alignment.phase_info,
-        dense_pose_frames=dense_pose_frames,
+        dense_pose_reference_frames=dense_pose_reference_frames,
+        dense_pose_user_frames=dense_pose_user_frames,
         aligned_timeline_video_path=alignment.reference_aligned_path,
     )
     _save_json(workspace / "analysis_report.json", result.model_dump())
