@@ -3,6 +3,8 @@ package com.ssafy.wannabe.domain.analysis.service;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.BDDMockito.*;
 
+import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -11,11 +13,16 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -26,6 +33,7 @@ import com.ssafy.wannabe.domain.analysis.dto.request.SubAnalysisCompleteRequest;
 import com.ssafy.wannabe.domain.analysis.dto.request.TotalAnalysisCompleteRequest;
 import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisDetailResponse;
 import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisUploadInfo;
+import com.ssafy.wannabe.domain.analysis.dto.response.TotalAnalysisListResponse;
 import com.ssafy.wannabe.domain.analysis.dto.response.TotalAnalysisUploadInfo;
 import com.ssafy.wannabe.domain.analysis.entity.SubAnalyses;
 import com.ssafy.wannabe.domain.analysis.entity.TotalAnalyses;
@@ -35,6 +43,7 @@ import com.ssafy.wannabe.domain.analysis.entity.enums.BestWorst;
 import com.ssafy.wannabe.domain.analysis.repository.SubAnalysisRepository;
 import com.ssafy.wannabe.domain.analysis.repository.TotalAnalysisRepository;
 import com.ssafy.wannabe.domain.user.entity.User;
+import com.ssafy.wannabe.domain.user.service.UserService;
 import com.ssafy.wannabe.domain.wannabe.entity.Wannabe;
 import com.ssafy.wannabe.domain.wannabe.entity.enums.Handedness;
 
@@ -51,6 +60,9 @@ class AnalysisServiceImplTest {
 
 	@Mock
 	private TotalAnalysisRepository totalAnalysisRepository;
+
+	@Mock
+	private UserService userService;
 
 	@Mock
 	private S3PresignService s3PresignService;
@@ -85,6 +97,9 @@ class AnalysisServiceImplTest {
 		given(mockTotalAnalysis.getWannabe()).willReturn(mockWannabe);
 		given(mockTotalAnalysis.getS3Bucket()).willReturn("total");
 		given(mockTotalAnalysis.getS3Key()).willReturn(TOTAL_S3_KEY);
+		given(mockTotalAnalysis.getAnalysisName()).willReturn("analysis-name");
+		given(mockTotalAnalysis.getProgressPct()).willReturn(100);
+		given(mockTotalAnalysis.getCreatedAt()).willReturn(LocalDateTime.of(2026, 3, 11, 12, 0, 0));
 		given(mockTotalAnalysis.getPlayerInfo()).willReturn(
 			objectMapper.readTree("{\"serve_start_time\": 1.23, \"player_index\": 0}")
 		);
@@ -99,6 +114,71 @@ class AnalysisServiceImplTest {
 			objectMapper.readTree("{\"phase_scores\":{\"trophy\":82}}")
 		);
 		given(mockSubAnalysis.getErrorMsg()).willReturn(null);
+	}
+
+	@Nested
+	@DisplayName("전체 분석 목록 조회")
+	class GetTotalAnalyses {
+
+		@Test
+		@DisplayName("status 없이 조회하면 user 검증 후 목록을 반환한다")
+		void getTotalAnalyses_withoutStatus() {
+			Page<TotalAnalyses> page = new PageImpl<>(List.of(mockTotalAnalysis));
+			given(totalAnalysisRepository.findAllByUserId(eq(USER_ID), any(Pageable.class))).willReturn(page);
+			willDoNothing().given(userService).validateUserExists(USER_ID);
+
+			TotalAnalysisListResponse response = analysisService.getTotalAnalyses(USER_ID, 0, 20, null);
+
+			assertThat(response.totalElements()).isEqualTo(1);
+			assertThat(response.content()).hasSize(1);
+			assertThat(response.content().get(0).totalAnalysisId()).isEqualTo(TOTAL_ANALYSIS_ID);
+			assertThat(response.content().get(0).wannabeId()).isEqualTo(WANNABE_ID);
+			assertThat(response.content().get(0).wannabeName()).isEqualTo("Carlos Alcaraz");
+			assertThat(response.content().get(0).analysisName()).isEqualTo("analysis-name");
+			assertThat(response.content().get(0).progressPct()).isEqualTo(100);
+
+			ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);
+			then(userService).should().validateUserExists(USER_ID);
+			then(totalAnalysisRepository).should().findAllByUserId(eq(USER_ID), pageableCaptor.capture());
+			then(totalAnalysisRepository).should(never()).findAllByUserIdAndStatus(any(), any(), any(Pageable.class));
+			Pageable pageable = pageableCaptor.getValue();
+			assertThat(pageable.getPageNumber()).isEqualTo(0);
+			assertThat(pageable.getPageSize()).isEqualTo(20);
+			assertThat(pageable.getSort().getOrderFor("createdAt")).isNotNull();
+			assertThat(pageable.getSort().getOrderFor("createdAt").getDirection()).isEqualTo(Sort.Direction.DESC);
+		}
+
+		@Test
+		@DisplayName("status가 있으면 상태 필터 조회를 수행한다")
+		void getTotalAnalyses_withStatus() {
+			Page<TotalAnalyses> page = new PageImpl<>(List.of(mockTotalAnalysis));
+			given(totalAnalysisRepository.findAllByUserIdAndStatus(eq(USER_ID), eq(AnalysisStatus.PROCESSING), any(Pageable.class)))
+				.willReturn(page);
+			willDoNothing().given(userService).validateUserExists(USER_ID);
+
+			analysisService.getTotalAnalyses(USER_ID, 1, 10, AnalysisStatus.PROCESSING);
+
+			then(userService).should().validateUserExists(USER_ID);
+			then(totalAnalysisRepository).should().findAllByUserIdAndStatus(
+				eq(USER_ID), eq(AnalysisStatus.PROCESSING), any(Pageable.class));
+			then(totalAnalysisRepository).should(never()).findAllByUserId(eq(USER_ID), any(Pageable.class));
+		}
+
+		@Test
+		@DisplayName("page 또는 size가 잘못되면 INVALID_INPUT 예외를 던진다")
+		void getTotalAnalyses_invalidPageOrSize() {
+			assertThatThrownBy(() -> analysisService.getTotalAnalyses(USER_ID, -1, 20, null))
+				.isInstanceOf(BusinessException.class)
+				.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
+					.isEqualTo(ErrorCode.INVALID_INPUT));
+
+			assertThatThrownBy(() -> analysisService.getTotalAnalyses(USER_ID, 0, 0, null))
+				.isInstanceOf(BusinessException.class)
+				.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
+					.isEqualTo(ErrorCode.INVALID_INPUT));
+
+			then(userService).shouldHaveNoInteractions();
+		}
 	}
 
 	// ════════════════════════════════════════════════════════════════════════
