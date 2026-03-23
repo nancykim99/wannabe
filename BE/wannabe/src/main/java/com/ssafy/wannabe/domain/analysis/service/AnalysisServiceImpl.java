@@ -1,5 +1,6 @@
 package com.ssafy.wannabe.domain.analysis.service;
 
+import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 
@@ -23,6 +24,7 @@ import com.ssafy.wannabe.domain.analysis.entity.SubAnalyses;
 import com.ssafy.wannabe.domain.analysis.entity.TotalAnalyses;
 import com.ssafy.wannabe.domain.analysis.entity.enums.AnalysisCallbackStatus;
 import com.ssafy.wannabe.domain.analysis.entity.enums.AnalysisStatus;
+import com.ssafy.wannabe.domain.analysis.entity.enums.BestWorst;
 import com.ssafy.wannabe.domain.analysis.repository.SubAnalysisRepository;
 import com.ssafy.wannabe.domain.analysis.repository.TotalAnalysisRepository;
 import com.ssafy.wannabe.domain.user.service.UserService;
@@ -162,6 +164,13 @@ public class AnalysisServiceImpl implements AnalysisService {
 		if (request.status() == AnalysisCallbackStatus.SUCCEEDED) {
 			totalAnalysis.succeed();
 
+			// ============================================================
+			// [추가] SUCCEEDED 시 sub_analyses의 best_worst 순위 업데이트
+			// total_score 기준 상위 3개 → BEST1, BEST2, BEST3
+			// total_score 기준 하위 3개 → WORST1, WORST2, WORST3
+			// ============================================================
+			assignBestWorstRankings(totalAnalysisId);
+
 			// 4. SUCCEEDED 시 MinIO total 버킷 원본 영상 삭제
 			//    실패해도 예외를 던지지 않음 → 분석 완료 상태는 항상 보장
 			//    미삭제 오브젝트는 별도 배치로 정리
@@ -176,6 +185,61 @@ public class AnalysisServiceImpl implements AnalysisService {
 
 		log.info("[AnalysisService] 전체 분석 완료 처리 totalAnalysisId={}, status={}",
 			totalAnalysisId, request.status());
+	}
+
+	// ============================================================
+	// [추가] sub_analyses의 best_worst 순위 할당 로직
+	// ============================================================
+	/**
+	 * totalAnalysisId에 속한 sub_analyses 중 SUCCEEDED 상태이고 totalScore가 있는 것들을
+	 * 점수 기준으로 정렬하여 상위 3개는 BEST1/2/3, 하위 3개는 WORST1/2/3으로 업데이트한다.
+	 *
+	 * @param totalAnalysisId 전체 분석 ID
+	 */
+	private void assignBestWorstRankings(UUID totalAnalysisId) {
+		// 1. 해당 total_analysis에 속한 모든 sub_analyses 조회
+		List<SubAnalyses> allSubAnalyses = subAnalysisRepository.findAllByTotalAnalysisId(totalAnalysisId);
+
+		// 2. SUCCEEDED 상태이고 totalScore가 null이 아닌 것만 필터링
+		List<SubAnalyses> validSubAnalyses = allSubAnalyses.stream()
+			.filter(sub -> sub.getStatus() == AnalysisStatus.SUCCEEDED)
+			.filter(sub -> sub.getTotalScore() != null)
+			.toList();
+
+		if (validSubAnalyses.isEmpty()) {
+			log.warn("[AnalysisService] best/worst 할당 대상 sub_analyses가 없습니다. totalAnalysisId={}", totalAnalysisId);
+			return;
+		}
+
+		// 3. totalScore 기준 내림차순 정렬 (높은 점수가 앞에)
+		List<SubAnalyses> sortedByScoreDesc = validSubAnalyses.stream()
+			.sorted(Comparator.comparingDouble(SubAnalyses::getTotalScore).reversed())
+			.toList();
+
+		int size = sortedByScoreDesc.size();
+		log.info("[AnalysisService] best/worst 할당 시작. totalAnalysisId={}, 유효 sub 개수={}", totalAnalysisId, size);
+
+		// 4. 상위 3개 → BEST1, BEST2, BEST3 (점수 높은 순)
+		BestWorst[] bestRanks = {BestWorst.BEST1, BestWorst.BEST2, BestWorst.BEST3};
+		for (int i = 0; i < Math.min(3, size); i++) {
+			SubAnalyses sub = sortedByScoreDesc.get(i);
+			sub.updateBestWorst(bestRanks[i]);
+			log.info("[AnalysisService] BEST 할당: subAnalysisId={}, rank={}, totalScore={}",
+				sub.getId(), bestRanks[i], sub.getTotalScore());
+		}
+
+		// 5. 하위 3개 → WORST1, WORST2, WORST3 (점수 낮은 순)
+		//    단, 상위 3개와 중복되지 않도록 처리 (6개 미만인 경우)
+		BestWorst[] worstRanks = {BestWorst.WORST1, BestWorst.WORST2, BestWorst.WORST3};
+		int worstStartIndex = Math.max(size - 3, 3);  // 최소 인덱스 3부터 (상위 3개와 중복 방지)
+
+		for (int i = 0; i < 3 && (size - 1 - i) >= worstStartIndex; i++) {
+			int index = size - 1 - i;  // 끝에서부터
+			SubAnalyses sub = sortedByScoreDesc.get(index);
+			sub.updateBestWorst(worstRanks[i]);
+			log.info("[AnalysisService] WORST 할당: subAnalysisId={}, rank={}, totalScore={}",
+				sub.getId(), worstRanks[i], sub.getTotalScore());
+		}
 	}
 
 	// ── upload-complete 흐름 헬퍼 ────────────────────────────────────────────
