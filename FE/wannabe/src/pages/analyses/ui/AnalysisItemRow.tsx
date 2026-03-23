@@ -157,7 +157,7 @@ export function AnalysisItemRow({ item, isFirst }: Props) {
     <View style={[styles.item, isFirst ? styles.firstItem : styles.normalItem]}>
       <TouchableOpacity
         style={styles.touchable}
-        onPress={() => canTap && router.push(`/analysis/${item.total_analysis_id}`)}
+        onPress={() => canTap && router.push(`/analyses/${item.total_analysis_id}`)}
         disabled={!canTap}
         activeOpacity={canTap ? 0.7 : 1}
       >
