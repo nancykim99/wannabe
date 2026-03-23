@@ -40,7 +40,7 @@ public class AuthServiceImpl implements AuthService {
 
     @Override
     public TokenResponse login(OAuthProvider provider, OAuthLoginRequest request) {
-        GoogleUserInfo userInfo = googleOAuthClient.getUserInfo(request.code());
+        GoogleUserInfo userInfo = googleOAuthClient.getUserInfo(request.idToken());
 
         User user = userService.findOrCreateUser(provider, userInfo);
 

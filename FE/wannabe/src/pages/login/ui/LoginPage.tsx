@@ -16,7 +16,7 @@ export default function LoginPage() {
   };
 
   // 구글 OAuth 훅 — promptAsync: 구글 로그인 창을 여는 함수
-  const { promptAsync, request } = useGoogleLogin(handleSuccess);
+  const { promptAsync } = useGoogleLogin(handleSuccess);
 
   return (
     // 배경 이미지를 풀스크린으로 채움
@@ -32,7 +32,7 @@ export default function LoginPage() {
         {/* 구글 로그인 버튼 — 누르면 구글 OAuth 창 열림 */}
         <GoogleLoginButton
           onPress={() => promptAsync()} // 구글 로그인 창 열기
-          disabled={!request} // request 준비 전엔 버튼 비활성화
+          disabled={false} // GoogleSignin은 request 객체 불필요
         />
       </View>
     </ImageBackground>

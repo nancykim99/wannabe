@@ -1,17 +1,10 @@
 package com.ssafy.wannabe.domain.auth.client;
 
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatusCode;
 import org.springframework.stereotype.Component;
-import org.springframework.util.LinkedMultiValueMap;
-import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ssafy.wannabe.common.exception.BusinessException;
 import com.ssafy.wannabe.common.exception.ErrorCode;
-import com.ssafy.wannabe.domain.auth.dto.response.GoogleErrorResponse;
-import com.ssafy.wannabe.domain.auth.dto.response.GoogleTokenResponse;
 import com.ssafy.wannabe.domain.user.dto.response.GoogleUserInfo;
 
 import lombok.extern.slf4j.Slf4j;
@@ -20,67 +13,45 @@ import lombok.extern.slf4j.Slf4j;
 @Component
 public class GoogleOAuthClient {
 
-    private static final String TOKEN_URL = "https://oauth2.googleapis.com/token";
-    private static final String USERINFO_URL = "https://www.googleapis.com/oauth2/v3/userinfo";
-
-    @Value("${oauth.google.client-id}")
-    private String clientId;
-
-    @Value("${oauth.google.client-secret}")
-    private String clientSecret;
-
-    @Value("${oauth.google.redirect-uri}")
-    private String redirectUri;
+    // idToken 검증 및 유저 정보 조회 엔드포인트
+    private static final String TOKEN_INFO_URL = "https://oauth2.googleapis.com/tokeninfo";
 
     private final RestClient restClient;
-    private final ObjectMapper objectMapper;
 
-    public GoogleOAuthClient(ObjectMapper objectMapper) {
+    public GoogleOAuthClient() {
         this.restClient = RestClient.create();
-        this.objectMapper = objectMapper;
     }
 
-    public GoogleUserInfo getUserInfo(String code) {
-        String accessToken = getAccessToken(code);
-        return fetchUserInfo(accessToken);
-    }
+    // idToken을 Google에 전달해서 유저 정보 가져오기
+    public GoogleUserInfo getUserInfo(String idToken) {
+        try {
+            // Google tokeninfo 엔드포인트로 idToken 검증 + 유저 정보 조회
+            GoogleTokenInfo tokenInfo = restClient.get()
+                    .uri(TOKEN_INFO_URL + "?id_token=" + idToken)
+                    .retrieve()
+                    .body(GoogleTokenInfo.class);
 
-    private String getAccessToken(String code) {
-        MultiValueMap<String, String> params = new LinkedMultiValueMap<>();
-        params.add("code", code);
-        params.add("client_id", clientId);
-        params.add("client_secret", clientSecret);
-        params.add("redirect_uri", redirectUri);
-        params.add("grant_type", "authorization_code");
+            if (tokenInfo == null || tokenInfo.email() == null) {
+                throw new BusinessException(ErrorCode.INVALID_OAUTH_CODE);
+            }
 
-        GoogleTokenResponse response = restClient.post()
-                .uri(TOKEN_URL)
-                .body(params)
-                .retrieve()
-                .onStatus(HttpStatusCode::isError, (request, res) -> {
-                    try {
-                        GoogleErrorResponse errorBody = objectMapper.readValue(
-                                res.getBody(), GoogleErrorResponse.class);
-                        log.warn("[Google OAuth Error] error={}, description={}",
-                                errorBody.error(), errorBody.errorDescription());
-                    } catch (Exception ignored) {
-                        log.warn("[Google OAuth Error] 에러 응답 파싱 실패");
-                    }
-                    throw new BusinessException(ErrorCode.INVALID_OAUTH_CODE);
-                })
-                .body(GoogleTokenResponse.class);
+            log.info("[Google OAuth] 유저 정보 조회 성공: {}", tokenInfo.email());
 
-        if (response == null || response.accessToken() == null) {
+            return new GoogleUserInfo(tokenInfo.sub(), tokenInfo.email(), tokenInfo.name());
+
+        } catch (BusinessException e) {
+            throw e;
+        } catch (Exception e) {
+            log.warn("[Google OAuth Error] idToken 검증 실패: {}", e.getMessage());
             throw new BusinessException(ErrorCode.INVALID_OAUTH_CODE);
         }
-        return response.accessToken();
     }
 
-    private GoogleUserInfo fetchUserInfo(String accessToken) {
-        return restClient.get()
-                .uri(USERINFO_URL)
-                .header("Authorization", "Bearer " + accessToken)
-                .retrieve()
-                .body(GoogleUserInfo.class);
-    }
+    // Google tokeninfo 응답 구조
+    private record GoogleTokenInfo(
+            String sub,      // 구글 고유 유저 ID
+            String email,
+            String name,
+            String picture
+    ) {}
 }
