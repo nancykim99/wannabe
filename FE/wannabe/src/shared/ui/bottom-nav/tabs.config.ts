@@ -17,7 +17,7 @@ export const TABS = [
     // TODO: 사진 업로드 페이지 경로에 맞춰 수정 필요
     name: 'upload',
     path: '/upload' as Href,
-    activeFor: ['/upload', '/wannabe-select'],
+    activeFor: ['/upload', '/player-select', '/wannabe-select'],
     icon: { focused: 'add-circle', unfocused: 'add-circle-outline' },
     size: 30,
   },
