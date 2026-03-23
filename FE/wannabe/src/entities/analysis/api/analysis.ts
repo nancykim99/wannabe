@@ -100,20 +100,5 @@ export async function fetchSubAnalysisDetail(
     errorMessage: data.errorMsg ?? data.error_msg ?? null,
   };
 
-  // - API 응답 shape 확인용 로그
-  console.log('fetchSubAnalysisDetail success:', {
-    subAnalysisId: subAnalysisDetail.subAnalysisId,
-    status: subAnalysisDetail.status,
-    presignedUrl: subAnalysisDetail.presignedUrl,
-    presignedUrlLength: subAnalysisDetail.presignedUrl.length,
-    hasPresignedUrl: Boolean(subAnalysisDetail.presignedUrl),
-    hasResultJson: Boolean(subAnalysisDetail.resultJson),
-    hasTimeline: Boolean(subAnalysisDetail.timeline),
-    phaseCount: subAnalysisDetail.phases.length,
-    errorMessage: subAnalysisDetail.errorMessage,
-  });
-  console.log('fetchSubAnalysisDetail resultJson:', subAnalysisDetail.resultJson);
-  console.log('fetchSubAnalysisDetail timeline:', subAnalysisDetail.timeline);
-
   return subAnalysisDetail;
 }
