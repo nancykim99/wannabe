@@ -963,4 +963,383 @@ class AnalysisServiceImplTest {
 			}
 		}
 	}
+
+	// ════════════════════════════════════════════════════════════════════════
+	// 7. best/worst 순위 할당 테스트 (assignBestWorstRankings - completeTotalAnalysis 내부)
+	// ════════════════════════════════════════════════════════════════════════
+
+	@Nested
+	@DisplayName("best/worst 순위 할당 (completeTotalAnalysis SUCCEEDED 시)")
+	class AssignBestWorstRankings {
+
+		@Nested
+		@DisplayName("정상 케이스")
+		class Success {
+
+			@Test
+			@DisplayName("8개 sub 분석 → 상위 3개 BEST, 하위 3개 WORST, 중간 2개 미할당")
+			void assignBestWorstRankings_8subAnalyses() {
+				// given
+				given(mockTotalAnalysis.getStatus()).willReturn(AnalysisStatus.PROCESSING);
+				given(totalAnalysisRepository.findById(TOTAL_ANALYSIS_ID))
+					.willReturn(Optional.of(mockTotalAnalysis));
+
+				// 8개의 mock SubAnalyses 생성 (점수: 95, 88, 82, 75, 68, 55, 42, 31)
+				List<SubAnalyses> subList = createMockSubAnalysesList(
+					95.5, 88.3, 82.1, 75.0, 68.5, 55.2, 42.8, 31.1
+				);
+				given(subAnalysisRepository.findAllByTotalAnalysisId(TOTAL_ANALYSIS_ID))
+					.willReturn(subList);
+
+				TotalAnalysisCompleteRequest request = new TotalAnalysisCompleteRequest(
+					AnalysisCallbackStatus.SUCCEEDED, 100, null
+				);
+
+				// when
+				analysisService.completeTotalAnalysis(TOTAL_ANALYSIS_ID, request);
+
+				// then
+				verify(subList.get(0)).updateBestWorst(BestWorst.BEST1);  // 95.5
+				verify(subList.get(1)).updateBestWorst(BestWorst.BEST2);  // 88.3
+				verify(subList.get(2)).updateBestWorst(BestWorst.BEST3);  // 82.1
+				verify(subList.get(3), never()).updateBestWorst(any());   // 75.0 (중간)
+				verify(subList.get(4), never()).updateBestWorst(any());   // 68.5 (중간)
+				verify(subList.get(5)).updateBestWorst(BestWorst.WORST3); // 55.2
+				verify(subList.get(6)).updateBestWorst(BestWorst.WORST2); // 42.8
+				verify(subList.get(7)).updateBestWorst(BestWorst.WORST1); // 31.1
+			}
+
+			@Test
+			@DisplayName("6개 sub 분석 → 상위 3개 BEST, 하위 3개 WORST (중복 없음)")
+			void assignBestWorstRankings_6subAnalyses() {
+				// given
+				given(mockTotalAnalysis.getStatus()).willReturn(AnalysisStatus.PROCESSING);
+				given(totalAnalysisRepository.findById(TOTAL_ANALYSIS_ID))
+					.willReturn(Optional.of(mockTotalAnalysis));
+
+				List<SubAnalyses> subList = createMockSubAnalysesList(
+					95.5, 88.3, 82.1, 55.2, 42.8, 31.1
+				);
+				given(subAnalysisRepository.findAllByTotalAnalysisId(TOTAL_ANALYSIS_ID))
+					.willReturn(subList);
+
+				TotalAnalysisCompleteRequest request = new TotalAnalysisCompleteRequest(
+					AnalysisCallbackStatus.SUCCEEDED, 100, null
+				);
+
+				// when
+				analysisService.completeTotalAnalysis(TOTAL_ANALYSIS_ID, request);
+
+				// then
+				verify(subList.get(0)).updateBestWorst(BestWorst.BEST1);  // 95.5
+				verify(subList.get(1)).updateBestWorst(BestWorst.BEST2);  // 88.3
+				verify(subList.get(2)).updateBestWorst(BestWorst.BEST3);  // 82.1
+				verify(subList.get(3)).updateBestWorst(BestWorst.WORST3); // 55.2
+				verify(subList.get(4)).updateBestWorst(BestWorst.WORST2); // 42.8
+				verify(subList.get(5)).updateBestWorst(BestWorst.WORST1); // 31.1
+			}
+
+			@Test
+			@DisplayName("5개 sub 분석 → 상위 3개 BEST, 하위 2개만 WORST (중복 방지)")
+			void assignBestWorstRankings_5subAnalyses_noOverlap() {
+				// given
+				given(mockTotalAnalysis.getStatus()).willReturn(AnalysisStatus.PROCESSING);
+				given(totalAnalysisRepository.findById(TOTAL_ANALYSIS_ID))
+					.willReturn(Optional.of(mockTotalAnalysis));
+
+				List<SubAnalyses> subList = createMockSubAnalysesList(
+					95.5, 88.3, 82.1, 42.8, 31.1
+				);
+				given(subAnalysisRepository.findAllByTotalAnalysisId(TOTAL_ANALYSIS_ID))
+					.willReturn(subList);
+
+				TotalAnalysisCompleteRequest request = new TotalAnalysisCompleteRequest(
+					AnalysisCallbackStatus.SUCCEEDED, 100, null
+				);
+
+				// when
+				analysisService.completeTotalAnalysis(TOTAL_ANALYSIS_ID, request);
+
+				// then
+				verify(subList.get(0)).updateBestWorst(BestWorst.BEST1);  // 95.5
+				verify(subList.get(1)).updateBestWorst(BestWorst.BEST2);  // 88.3
+				verify(subList.get(2)).updateBestWorst(BestWorst.BEST3);  // 82.1
+				verify(subList.get(3)).updateBestWorst(BestWorst.WORST2); // 42.8
+				verify(subList.get(4)).updateBestWorst(BestWorst.WORST1); // 31.1
+				// WORST3는 할당되지 않음 (BEST3와 중복될 수 있으므로)
+			}
+
+			@Test
+			@DisplayName("3개 sub 분석 → 상위 3개 BEST만, WORST 없음")
+			void assignBestWorstRankings_3subAnalyses_bestOnly() {
+				// given
+				given(mockTotalAnalysis.getStatus()).willReturn(AnalysisStatus.PROCESSING);
+				given(totalAnalysisRepository.findById(TOTAL_ANALYSIS_ID))
+					.willReturn(Optional.of(mockTotalAnalysis));
+
+				List<SubAnalyses> subList = createMockSubAnalysesList(95.5, 88.3, 82.1);
+				given(subAnalysisRepository.findAllByTotalAnalysisId(TOTAL_ANALYSIS_ID))
+					.willReturn(subList);
+
+				TotalAnalysisCompleteRequest request = new TotalAnalysisCompleteRequest(
+					AnalysisCallbackStatus.SUCCEEDED, 100, null
+				);
+
+				// when
+				analysisService.completeTotalAnalysis(TOTAL_ANALYSIS_ID, request);
+
+				// then
+				verify(subList.get(0)).updateBestWorst(BestWorst.BEST1);
+				verify(subList.get(1)).updateBestWorst(BestWorst.BEST2);
+				verify(subList.get(2)).updateBestWorst(BestWorst.BEST3);
+				// WORST 할당 없음 (worstStartIndex = max(0, 3) = 3, 인덱스 범위 초과)
+			}
+
+			@Test
+			@DisplayName("2개 sub 분석 → BEST1, BEST2만 할당")
+			void assignBestWorstRankings_2subAnalyses() {
+				// given
+				given(mockTotalAnalysis.getStatus()).willReturn(AnalysisStatus.PROCESSING);
+				given(totalAnalysisRepository.findById(TOTAL_ANALYSIS_ID))
+					.willReturn(Optional.of(mockTotalAnalysis));
+
+				List<SubAnalyses> subList = createMockSubAnalysesList(95.5, 88.3);
+				given(subAnalysisRepository.findAllByTotalAnalysisId(TOTAL_ANALYSIS_ID))
+					.willReturn(subList);
+
+				TotalAnalysisCompleteRequest request = new TotalAnalysisCompleteRequest(
+					AnalysisCallbackStatus.SUCCEEDED, 100, null
+				);
+
+				// when
+				analysisService.completeTotalAnalysis(TOTAL_ANALYSIS_ID, request);
+
+				// then
+				verify(subList.get(0)).updateBestWorst(BestWorst.BEST1);
+				verify(subList.get(1)).updateBestWorst(BestWorst.BEST2);
+			}
+
+			@Test
+			@DisplayName("1개 sub 분석 → BEST1만 할당")
+			void assignBestWorstRankings_1subAnalysis() {
+				// given
+				given(mockTotalAnalysis.getStatus()).willReturn(AnalysisStatus.PROCESSING);
+				given(totalAnalysisRepository.findById(TOTAL_ANALYSIS_ID))
+					.willReturn(Optional.of(mockTotalAnalysis));
+
+				List<SubAnalyses> subList = createMockSubAnalysesList(95.5);
+				given(subAnalysisRepository.findAllByTotalAnalysisId(TOTAL_ANALYSIS_ID))
+					.willReturn(subList);
+
+				TotalAnalysisCompleteRequest request = new TotalAnalysisCompleteRequest(
+					AnalysisCallbackStatus.SUCCEEDED, 100, null
+				);
+
+				// when
+				analysisService.completeTotalAnalysis(TOTAL_ANALYSIS_ID, request);
+
+				// then
+				verify(subList.get(0)).updateBestWorst(BestWorst.BEST1);
+			}
+		}
+
+		@Nested
+		@DisplayName("필터링 케이스")
+		class Filtering {
+
+			@Test
+			@DisplayName("FAILED 상태의 sub 분석은 순위 할당에서 제외")
+			void assignBestWorstRankings_excludesFailed() {
+				// given
+				given(mockTotalAnalysis.getStatus()).willReturn(AnalysisStatus.PROCESSING);
+				given(totalAnalysisRepository.findById(TOTAL_ANALYSIS_ID))
+					.willReturn(Optional.of(mockTotalAnalysis));
+
+				// 8개 중 2개는 FAILED
+				List<SubAnalyses> subList = createMockSubAnalysesListWithStatus(
+					new double[]{95.5, 88.3, 82.1, 75.0, 68.5, 55.2, 42.8, 31.1},
+					new AnalysisStatus[]{
+						AnalysisStatus.SUCCEEDED, AnalysisStatus.SUCCEEDED,
+						AnalysisStatus.SUCCEEDED, AnalysisStatus.SUCCEEDED,
+						AnalysisStatus.SUCCEEDED, AnalysisStatus.SUCCEEDED,
+						AnalysisStatus.FAILED,    // 제외됨
+						AnalysisStatus.FAILED     // 제외됨
+					}
+				);
+				given(subAnalysisRepository.findAllByTotalAnalysisId(TOTAL_ANALYSIS_ID))
+					.willReturn(subList);
+
+				TotalAnalysisCompleteRequest request = new TotalAnalysisCompleteRequest(
+					AnalysisCallbackStatus.SUCCEEDED, 100, null
+				);
+
+				// when
+				analysisService.completeTotalAnalysis(TOTAL_ANALYSIS_ID, request);
+
+				// then - FAILED인 6, 7번은 updateBestWorst 호출 안 됨
+				verify(subList.get(0)).updateBestWorst(BestWorst.BEST1);
+				verify(subList.get(1)).updateBestWorst(BestWorst.BEST2);
+				verify(subList.get(2)).updateBestWorst(BestWorst.BEST3);
+				verify(subList.get(3)).updateBestWorst(BestWorst.WORST3);
+				verify(subList.get(4)).updateBestWorst(BestWorst.WORST2);
+				verify(subList.get(5)).updateBestWorst(BestWorst.WORST1);
+				verify(subList.get(6), never()).updateBestWorst(any()); // FAILED
+				verify(subList.get(7), never()).updateBestWorst(any()); // FAILED
+			}
+
+			@Test
+			@DisplayName("totalScore가 null인 sub 분석은 순위 할당에서 제외")
+			void assignBestWorstRankings_excludesNullScore() {
+				// given
+				given(mockTotalAnalysis.getStatus()).willReturn(AnalysisStatus.PROCESSING);
+				given(totalAnalysisRepository.findById(TOTAL_ANALYSIS_ID))
+					.willReturn(Optional.of(mockTotalAnalysis));
+
+				List<SubAnalyses> subList = createMockSubAnalysesListWithNullScores(
+					new Double[]{95.5, null, 82.1, null, 68.5, 55.2}
+				);
+				given(subAnalysisRepository.findAllByTotalAnalysisId(TOTAL_ANALYSIS_ID))
+					.willReturn(subList);
+
+				TotalAnalysisCompleteRequest request = new TotalAnalysisCompleteRequest(
+					AnalysisCallbackStatus.SUCCEEDED, 100, null
+				);
+
+				// when
+				analysisService.completeTotalAnalysis(TOTAL_ANALYSIS_ID, request);
+
+				// then - null score인 1, 3번은 제외, 유효한 4개만 순위 할당
+				verify(subList.get(0)).updateBestWorst(BestWorst.BEST1);  // 95.5
+				verify(subList.get(1), never()).updateBestWorst(any());   // null
+				verify(subList.get(2)).updateBestWorst(BestWorst.BEST2);  // 82.1
+				verify(subList.get(3), never()).updateBestWorst(any());   // null
+				verify(subList.get(4)).updateBestWorst(BestWorst.BEST3);  // 68.5
+				verify(subList.get(5)).updateBestWorst(BestWorst.WORST1); // 55.2
+			}
+
+			@Test
+			@DisplayName("유효한 sub 분석이 없으면 순위 할당 없이 정상 완료")
+			void assignBestWorstRankings_noValidSubAnalyses() {
+				// given
+				given(mockTotalAnalysis.getStatus()).willReturn(AnalysisStatus.PROCESSING);
+				given(totalAnalysisRepository.findById(TOTAL_ANALYSIS_ID))
+					.willReturn(Optional.of(mockTotalAnalysis));
+
+				// 모두 FAILED 상태
+				List<SubAnalyses> subList = createMockSubAnalysesListWithStatus(
+					new double[]{95.5, 88.3},
+					new AnalysisStatus[]{AnalysisStatus.FAILED, AnalysisStatus.FAILED}
+				);
+				given(subAnalysisRepository.findAllByTotalAnalysisId(TOTAL_ANALYSIS_ID))
+					.willReturn(subList);
+
+				TotalAnalysisCompleteRequest request = new TotalAnalysisCompleteRequest(
+					AnalysisCallbackStatus.SUCCEEDED, 100, null
+				);
+
+				// when - 예외 없이 정상 완료
+				analysisService.completeTotalAnalysis(TOTAL_ANALYSIS_ID, request);
+
+				// then
+				verify(mockTotalAnalysis).succeed();
+				verify(subList.get(0), never()).updateBestWorst(any());
+				verify(subList.get(1), never()).updateBestWorst(any());
+			}
+
+			@Test
+			@DisplayName("빈 sub 분석 목록이면 순위 할당 없이 정상 완료")
+			void assignBestWorstRankings_emptyList() {
+				// given
+				given(mockTotalAnalysis.getStatus()).willReturn(AnalysisStatus.PROCESSING);
+				given(totalAnalysisRepository.findById(TOTAL_ANALYSIS_ID))
+					.willReturn(Optional.of(mockTotalAnalysis));
+				given(subAnalysisRepository.findAllByTotalAnalysisId(TOTAL_ANALYSIS_ID))
+					.willReturn(List.of());
+
+				TotalAnalysisCompleteRequest request = new TotalAnalysisCompleteRequest(
+					AnalysisCallbackStatus.SUCCEEDED, 100, null
+				);
+
+				// when - 예외 없이 정상 완료
+				analysisService.completeTotalAnalysis(TOTAL_ANALYSIS_ID, request);
+
+				// then
+				verify(mockTotalAnalysis).succeed();
+			}
+		}
+
+		@Nested
+		@DisplayName("FAILED 요청 시")
+		class FailedRequest {
+
+			@Test
+			@DisplayName("FAILED 요청 → best/worst 순위 할당 수행 안 함")
+			void assignBestWorstRankings_notCalledOnFailed() {
+				// given
+				given(mockTotalAnalysis.getStatus()).willReturn(AnalysisStatus.PROCESSING);
+				given(totalAnalysisRepository.findById(TOTAL_ANALYSIS_ID))
+					.willReturn(Optional.of(mockTotalAnalysis));
+
+				TotalAnalysisCompleteRequest request = new TotalAnalysisCompleteRequest(
+					AnalysisCallbackStatus.FAILED, null, "AI 서버 오류"
+				);
+
+				// when
+				analysisService.completeTotalAnalysis(TOTAL_ANALYSIS_ID, request);
+
+				// then - subAnalysisRepository.findAllByTotalAnalysisId 호출 안 됨
+				verify(subAnalysisRepository, never()).findAllByTotalAnalysisId(any());
+				verify(mockTotalAnalysis).fail("AI 서버 오류");
+			}
+		}
+
+		// ════════════════════════════════════════════════════════════════════════
+		// 헬퍼 메서드
+		// ════════════════════════════════════════════════════════════════════════
+
+		/**
+		 * 주어진 점수 배열로 mock SubAnalyses 리스트 생성 (모두 SUCCEEDED 상태)
+		 */
+		private List<SubAnalyses> createMockSubAnalysesList(double... scores) {
+			List<SubAnalyses> list = new java.util.ArrayList<>();
+			for (int i = 0; i < scores.length; i++) {
+				SubAnalyses sub = mock(SubAnalyses.class);
+				given(sub.getId()).willReturn(UUID.randomUUID());
+				given(sub.getStatus()).willReturn(AnalysisStatus.SUCCEEDED);
+				given(sub.getTotalScore()).willReturn(scores[i]);
+				list.add(sub);
+			}
+			return list;
+		}
+
+		/**
+		 * 주어진 점수와 상태 배열로 mock SubAnalyses 리스트 생성
+		 */
+		private List<SubAnalyses> createMockSubAnalysesListWithStatus(double[] scores, AnalysisStatus[] statuses) {
+			List<SubAnalyses> list = new java.util.ArrayList<>();
+			for (int i = 0; i < scores.length; i++) {
+				SubAnalyses sub = mock(SubAnalyses.class);
+				given(sub.getId()).willReturn(UUID.randomUUID());
+				given(sub.getStatus()).willReturn(statuses[i]);
+				given(sub.getTotalScore()).willReturn(scores[i]);
+				list.add(sub);
+			}
+			return list;
+		}
+
+		/**
+		 * 주어진 점수 배열로 mock SubAnalyses 리스트 생성 (null score 허용, 모두 SUCCEEDED)
+		 */
+		private List<SubAnalyses> createMockSubAnalysesListWithNullScores(Double[] scores) {
+			List<SubAnalyses> list = new java.util.ArrayList<>();
+			for (int i = 0; i < scores.length; i++) {
+				SubAnalyses sub = mock(SubAnalyses.class);
+				given(sub.getId()).willReturn(UUID.randomUUID());
+				given(sub.getStatus()).willReturn(AnalysisStatus.SUCCEEDED);
+				given(sub.getTotalScore()).willReturn(scores[i]);
+				list.add(sub);
+			}
+			return list;
+		}
+	}
 }
