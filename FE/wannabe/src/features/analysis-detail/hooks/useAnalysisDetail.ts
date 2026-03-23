@@ -2,17 +2,18 @@ import { useEffect, useState } from 'react';
 import { fetchSubAnalysisDetail } from '@/entities/analysis/api/analysis';
 import type { AnalysisPhaseDto, AnalysisTimelineDto } from '@/entities/analysis/types/analysis';
 import type { MotionFrame } from '@/entities/analysis/types/analysis';
+import { useAuthStore } from '@/shared/store/authStore';
 
 type Params = {
   totalAnalysisId?: string;
   subAnalysisId?: string;
 };
 
-export const STATIC_USER_ID = 'aaaaaaaa-0000-0000-0000-000000000001';
 export const STATIC_TOTAL_ANALYSIS_ID = 'cccccccc-0000-0000-0000-000000000555';
 export const STATIC_SUB_ANALYSIS_ID = 'dddddddd-0000-0000-0000-000000000444';
 
 export function useAnalysisDetailPage({ totalAnalysisId, subAnalysisId }: Params) {
+  const userId = useAuthStore((s) => s.userId);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [timeline, setTimeline] = useState<AnalysisTimelineDto | null>(null);
   const [phases, setPhases] = useState<AnalysisPhaseDto[]>([]);
@@ -37,7 +38,7 @@ export function useAnalysisDetailPage({ totalAnalysisId, subAnalysisId }: Params
         const subAnalysisResult = await fetchSubAnalysisDetail(
           STATIC_TOTAL_ANALYSIS_ID,
           STATIC_SUB_ANALYSIS_ID,
-          { userId: STATIC_USER_ID },
+          userId ? { userId } : undefined,
         );
 
         if (!isMounted) return;

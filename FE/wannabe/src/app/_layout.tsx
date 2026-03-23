@@ -1,8 +1,12 @@
 import { useEffect } from 'react';
-import { View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { Stack } from 'expo-router';
 import BottomNavBar from '@/shared/ui/bottom-nav/BottomNavBar';
-import { styles } from './_layout.styles';
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  stack: { flex: 1, overflow: 'hidden' },
+});
 
 export default function RootLayout() {
   useEffect(() => {
