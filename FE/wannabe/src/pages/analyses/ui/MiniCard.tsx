@@ -20,7 +20,7 @@ export function MiniCard({ item, analysisId, onPress }: Props) {
   const isBest = item.type === 'BEST';
   const accentColor = isBest ? '#DFFF00' : '#FF4B4B';
   const rankOpacity = item.rank === 2 ? 1.0 : 0.55;
-  const subText = item.worstPhase ?? (isBest ? '좋은 자세' : '개선 필요');
+  const subText = item.feedbackMessage;
   const handlePress =
     onPress ?? (() => router.push(`/analyses/${analysisId}/${item.subAnalysisId}`));
 

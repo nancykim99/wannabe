@@ -6,77 +6,78 @@ import {
 } from '@/features/analysis-detail/hooks/useAnalysisDetail';
 
 // TODO: API 연결 후 제거
-const MOCK_BEST_WORST: ParsedSubAnalysis[] = [
-  {
-    subAnalysisId: STATIC_SUB_ANALYSIS_ID,
-    type: 'BEST',
-    rank: 1,
-    status: 'SUCCEEDED',
-    presignedUrl: undefined,
-    feedbackMessage: '팔꿈치 각도가 이상적이에요!',
-    worstPhase: null,
-    worstJoint: null,
-    thumbnailUrl: null,
-  },
-  {
-    subAnalysisId: `${STATIC_SUB_ANALYSIS_ID}-b2`,
-    type: 'BEST',
-    rank: 2,
-    status: 'SUCCEEDED',
-    presignedUrl: undefined,
-    feedbackMessage: '스윙 궤적이 안정적이에요.',
-    worstPhase: null,
-    worstJoint: null,
-    thumbnailUrl: null,
-  },
-  {
-    subAnalysisId: `${STATIC_SUB_ANALYSIS_ID}-b3`,
-    type: 'BEST',
-    rank: 3,
-    status: 'SUCCEEDED',
-    presignedUrl: undefined,
-    feedbackMessage: '임팩트 타이밍이 좋아요.',
-    worstPhase: null,
-    worstJoint: null,
-    thumbnailUrl: null,
-  },
-  {
-    subAnalysisId: `${STATIC_SUB_ANALYSIS_ID}-w1`,
-    type: 'WORST',
-    rank: 1,
-    status: 'SUCCEEDED',
-    presignedUrl: undefined,
-    feedbackMessage: '팔꿈치 각도를 더 높게 유지하세요.',
-    worstPhase: 'trophy',
-    worstJoint: 'elbow',
-    thumbnailUrl: null,
-  },
-  {
-    subAnalysisId: `${STATIC_SUB_ANALYSIS_ID}-w2`,
-    type: 'WORST',
-    rank: 2,
-    status: 'SUCCEEDED',
-    presignedUrl: undefined,
-    feedbackMessage: '무릎 굽힘이 부족해요.',
-    worstPhase: 'swing',
-    worstJoint: 'knee',
-    thumbnailUrl: null,
-  },
-  {
-    subAnalysisId: `${STATIC_SUB_ANALYSIS_ID}-w3`,
-    type: 'WORST',
-    rank: 3,
-    status: 'SUCCEEDED',
-    presignedUrl: undefined,
-    feedbackMessage: '팔로스루가 짧아요.',
-    worstPhase: 'follow_through',
-    worstJoint: 'shoulder',
-    thumbnailUrl: null,
-  },
-];
+function buildMockItems(wannabeName: string): ParsedSubAnalysis[] {
+  return [
+    {
+      subAnalysisId: STATIC_SUB_ANALYSIS_ID,
+      type: 'BEST',
+      rank: 1,
+      status: 'SUCCEEDED',
+      presignedUrl: undefined,
+      feedbackMessage: `거의 ${wannabeName}과 비슷해요`,
+      worstPhase: null,
+      worstJoint: null,
+      thumbnailUrl: null,
+    },
+    {
+      subAnalysisId: `${STATIC_SUB_ANALYSIS_ID}-b2`,
+      type: 'BEST',
+      rank: 2,
+      status: 'SUCCEEDED',
+      presignedUrl: undefined,
+      feedbackMessage: `${wannabeName}의 동작에 가까워요`,
+      worstPhase: null,
+      worstJoint: null,
+      thumbnailUrl: null,
+    },
+    {
+      subAnalysisId: `${STATIC_SUB_ANALYSIS_ID}-b3`,
+      type: 'BEST',
+      rank: 3,
+      status: 'SUCCEEDED',
+      presignedUrl: undefined,
+      feedbackMessage: `${wannabeName}처럼 잘 하고 있어요`,
+      worstPhase: null,
+      worstJoint: null,
+      thumbnailUrl: null,
+    },
+    {
+      subAnalysisId: `${STATIC_SUB_ANALYSIS_ID}-w1`,
+      type: 'WORST',
+      rank: 1,
+      status: 'SUCCEEDED',
+      presignedUrl: undefined,
+      feedbackMessage: `${wannabeName}에 비해 이 부분은 좀 아쉬워요`,
+      worstPhase: 'trophy',
+      worstJoint: 'elbow',
+      thumbnailUrl: null,
+    },
+    {
+      subAnalysisId: `${STATIC_SUB_ANALYSIS_ID}-w2`,
+      type: 'WORST',
+      rank: 2,
+      status: 'SUCCEEDED',
+      presignedUrl: undefined,
+      feedbackMessage: `${wannabeName}처럼 되려면 조금 더 다듬어야 해요`,
+      worstPhase: 'swing',
+      worstJoint: 'knee',
+      thumbnailUrl: null,
+    },
+    {
+      subAnalysisId: `${STATIC_SUB_ANALYSIS_ID}-w3`,
+      type: 'WORST',
+      rank: 3,
+      status: 'SUCCEEDED',
+      presignedUrl: undefined,
+      feedbackMessage: `${wannabeName}의 동작과 차이가 있어요`,
+      worstPhase: 'follow_through',
+      worstJoint: 'shoulder',
+      thumbnailUrl: null,
+    },
+  ];
+}
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-export function useBestWorst(analysisId: string) {
+export function useBestWorst(analysisId: string, wannabeName: string) {
   const [bestItems, setBestItems] = useState<ParsedSubAnalysis[]>([]);
   const [worstItems, setWorstItems] = useState<ParsedSubAnalysis[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -86,10 +87,11 @@ export function useBestWorst(analysisId: string) {
     setIsLoading(true);
     // TODO: API 연결 시 실제 fetch로 교체
     // GET /api/v1/analyses/${analysisId}/sub-analyses
-    setBestItems(MOCK_BEST_WORST.filter((i) => i.type === 'BEST'));
-    setWorstItems(MOCK_BEST_WORST.filter((i) => i.type === 'WORST'));
+    const items = buildMockItems(wannabeName);
+    setBestItems(items.filter((i) => i.type === 'BEST'));
+    setWorstItems(items.filter((i) => i.type === 'WORST'));
     setIsLoading(false);
-  }, []);
+  }, [wannabeName]);
 
   useEffect(() => {
     loadData();
@@ -98,7 +100,7 @@ export function useBestWorst(analysisId: string) {
   return {
     bestItems,
     worstItems,
-    wannabeName: 'Carlos Alcaraz',
+    wannabeName,
     isLoading,
     error,
     refetch: loadData,

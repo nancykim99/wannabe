@@ -79,9 +79,13 @@ function Section({
 
 export function BestWorstPage() {
   const router = useRouter();
-  const { analysisId } = useLocalSearchParams<{ analysisId: string }>();
+  const { analysisId, wannabeName: wannabeNameParam } = useLocalSearchParams<{
+    analysisId: string;
+    wannabeName: string;
+  }>();
   const { bestItems, worstItems, wannabeName, isLoading, error, refetch } = useBestWorst(
     analysisId ?? '',
+    wannabeNameParam ?? '',
   );
 
   const hasData = bestItems.length > 0 || worstItems.length > 0;
