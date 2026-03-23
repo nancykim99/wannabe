@@ -51,6 +51,7 @@ export const styles = StyleSheet.create({
     lineHeight: 36,
   },
   listWrapper: {
+    marginTop: 24,
     overflow: 'hidden',
   },
   listContent: {
