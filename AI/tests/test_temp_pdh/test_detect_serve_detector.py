@@ -1,0 +1,925 @@
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+
+ROOT_DIR = Path(__file__).resolve().parents[2]
+MODULE_PATH = ROOT_DIR / "temp_pdh" / "tennis-serve-extractor" / "detect_serve.py"
+MODULE_NAME = "test_detect_serve_runtime_module"
+
+SPEC = importlib.util.spec_from_file_location(MODULE_NAME, MODULE_PATH)
+assert SPEC is not None
+assert SPEC.loader is not None
+detect_serve = importlib.util.module_from_spec(SPEC)
+sys.modules[MODULE_NAME] = detect_serve
+SPEC.loader.exec_module(detect_serve)
+
+
+class PredictorStub:
+    def __init__(self, outputs: list[np.ndarray]) -> None:
+        self.outputs = outputs
+        self.calls = 0
+
+    def __call__(self, _: np.ndarray) -> np.ndarray:
+        self.calls += 1
+        if not self.outputs:
+            return np.array([0.0, 0.0, 0.0, 0.0], dtype=np.float32)
+        idx = min(self.calls - 1, len(self.outputs) - 1)
+        return self.outputs[idx]
+
+
+def _make_movenet_keypoints() -> np.ndarray:
+    keypoints = np.zeros((1, 1, 17, 3), dtype=np.float32)
+    for idx in range(17):
+        keypoints[0, 0, idx, 0] = 0.1 + idx * 0.01
+        keypoints[0, 0, idx, 1] = 0.2 + idx * 0.01
+        keypoints[0, 0, idx, 2] = 1.0
+
+    for idx in (1, 2, 3, 4):
+        keypoints[0, 0, idx, 2] = 0.0
+
+    return keypoints
+
+
+def _make_serve_event(frame_id: int, probability: float = 0.99) -> detect_serve.ServeEvent:
+    return detect_serve.ServeEvent(frame_id=frame_id, serve_probability=probability)
+
+
+def test_build_feature_vector_left_handed_flip() -> None:
+    keypoints = _make_movenet_keypoints()
+
+    right = detect_serve.build_feature_vector(keypoints, left_handed=False)
+    left = detect_serve.build_feature_vector(keypoints, left_handed=True)
+
+    assert right is not None
+    assert left is not None
+    assert right.shape == (26,)
+    assert left.shape == (26,)
+    np.testing.assert_allclose(left[0::2], right[0::2])
+    np.testing.assert_allclose(left[1::2], 1.0 - right[1::2])
+
+
+def test_build_feature_vector_returns_none_when_valid_keypoints_are_short() -> None:
+    keypoints = _make_movenet_keypoints()
+    keypoints[0, 0, 5, 2] = 0.0
+
+    feature = detect_serve.build_feature_vector(keypoints, left_handed=False)
+
+    assert feature is None
+
+
+def test_short_video_result_sets_insufficient_data_true() -> None:
+    predictor = PredictorStub([np.array([0.0, 0.0, 0.0, 0.99], dtype=np.float32)])
+    detector = detect_serve.ServeDetector(
+        predictor, window_size=30, threshold=0.98, cooldown_frames=60
+    )
+    feature = np.ones(26, dtype=np.float32)
+
+    for frame_id in range(1, 30):
+        detector.update(frame_id, feature)
+
+    result = detector.to_result(
+        video_path=Path("dummy.mp4"),
+        frame_count=29,
+        left_handed=False,
+        input_scale="auto",
+    )
+
+    assert predictor.calls == 0
+    assert result["serve_detected"] is False
+    assert result["insufficient_data"] is True
+    assert "valid_frame_count(29) < window_size(30)" in result["insufficient_reason"]
+
+
+def test_exact_window_triggers_first_inference() -> None:
+    predictor = PredictorStub([np.array([0.0, 0.0, 0.0, 0.99], dtype=np.float32)])
+    detector = detect_serve.ServeDetector(
+        predictor, window_size=30, threshold=0.98, cooldown_frames=60
+    )
+    feature = np.ones(26, dtype=np.float32)
+
+    for frame_id in range(1, 31):
+        detector.update(frame_id, feature)
+
+    result = detector.to_result(
+        video_path=Path("dummy.mp4"),
+        frame_count=30,
+        left_handed=False,
+        input_scale="auto",
+    )
+
+    assert predictor.calls == 1
+    assert result["window_count"] == 1
+    assert result["serve_count"] == 1
+    assert result["serve_events"][0]["frame_id"] == 30
+    assert result["insufficient_data"] is False
+
+
+def test_threshold_and_cooldown_gate_serve_events() -> None:
+    predictor = PredictorStub([np.array([0.0, 0.0, 0.0, 0.99], dtype=np.float32)])
+    detector = detect_serve.ServeDetector(
+        predictor, window_size=1, threshold=0.95, cooldown_frames=2
+    )
+    feature = np.ones(26, dtype=np.float32)
+
+    for frame_id in range(1, 5):
+        detector.update(frame_id, feature)
+
+    result = detector.to_result(
+        video_path=Path("dummy.mp4"),
+        frame_count=4,
+        left_handed=False,
+        input_scale="auto",
+    )
+
+    assert predictor.calls == 4
+    assert result["serve_count"] == 2
+    assert [event["frame_id"] for event in result["serve_events"]] == [1, 4]
+
+
+def test_invalid_frames_are_skipped_from_window_pool() -> None:
+    predictor = PredictorStub([np.array([0.0, 0.0, 0.0, 0.99], dtype=np.float32)])
+    detector = detect_serve.ServeDetector(
+        predictor, window_size=2, threshold=0.98, cooldown_frames=60
+    )
+    feature = np.ones(26, dtype=np.float32)
+
+    detector.update(1, feature)
+    detector.update(2, None)
+    detector.update(3, feature)
+
+    result = detector.to_result(
+        video_path=Path("dummy.mp4"),
+        frame_count=3,
+        left_handed=False,
+        input_scale="auto",
+    )
+
+    assert predictor.calls == 1
+    assert result["valid_frame_count"] == 2
+    assert result["window_count"] == 1
+    assert result["serve_count"] == 1
+
+
+def test_build_serve_clip_records_create_two_clips_for_two_events() -> None:
+    records = detect_serve._build_serve_clip_records(
+        [_make_serve_event(100), _make_serve_event(200)],
+        frame_count=300,
+    )
+    start_offset = int(detect_serve.SERVE_CLIP_START_OFFSET_FRAMES)
+    end_offset = int(detect_serve.SERVE_CLIP_END_OFFSET_FRAMES)
+
+    assert len(records) == 2
+    assert [record.event_frame_id for record in records] == [100, 200]
+    assert [(record.clip_start_frame, record.clip_end_frame) for record in records] == [
+        (max(1, 100 - start_offset), min(300, 100 + end_offset)),
+        (max(1, 200 - start_offset), min(300, 200 + end_offset)),
+    ]
+    assert [record.skipped_reason for record in records] == ["", ""]
+
+
+def test_collect_serve_clips_creates_two_records_for_two_events() -> None:
+    original_export = detect_serve._export_serve_clips
+
+    def fake_export(
+        *,
+        video_path: Path,
+        serve_clips_dir: Path,
+        clip_records: list[detect_serve.ServeClipRecord],
+    ) -> list[detect_serve.ServeClipRecord]:
+        assert video_path == Path("dummy.mp4")
+        assert serve_clips_dir == Path("clips")
+        for index, record in enumerate(clip_records, start=1):
+            record.clip_path = str(
+                serve_clips_dir
+                / f"serve_{index}_{record.clip_start_frame}_{record.clip_end_frame}.mp4"
+            )
+            record.skipped_reason = ""
+        return clip_records
+
+    detect_serve._export_serve_clips = fake_export
+    try:
+        clips = detect_serve._collect_serve_clips(
+            video_path=Path("dummy.mp4"),
+            serve_events=[_make_serve_event(100), _make_serve_event(200)],
+            frame_count=300,
+            serve_clips_dir=Path("clips"),
+        )
+    finally:
+        detect_serve._export_serve_clips = original_export
+
+    assert len(clips) == 2
+    assert [clip["event_frame_id"] for clip in clips] == [100, 200]
+    start_offset = int(detect_serve.SERVE_CLIP_START_OFFSET_FRAMES)
+    end_offset = int(detect_serve.SERVE_CLIP_END_OFFSET_FRAMES)
+    expected_ranges = [
+        (max(1, 100 - start_offset), min(300, 100 + end_offset)),
+        (max(1, 200 - start_offset), min(300, 200 + end_offset)),
+    ]
+    assert [clip["clip_path"] for clip in clips] == [
+        str(Path("clips") / f"serve_1_{expected_ranges[0][0]}_{expected_ranges[0][1]}.mp4"),
+        str(Path("clips") / f"serve_2_{expected_ranges[1][0]}_{expected_ranges[1][1]}.mp4"),
+    ]
+    assert [clip["skipped_reason"] for clip in clips] == ["", ""]
+
+
+def test_build_serve_clip_records_clamps_front_boundary() -> None:
+    records = detect_serve._build_serve_clip_records([_make_serve_event(50)], frame_count=400)
+
+    assert len(records) == 1
+    assert records[0].clip_start_frame == 1
+    assert records[0].clip_end_frame == min(
+        400,
+        50 + int(detect_serve.SERVE_CLIP_END_OFFSET_FRAMES),
+    )
+    assert records[0].skipped_reason == ""
+
+
+def test_build_serve_clip_records_clamps_back_boundary() -> None:
+    records = detect_serve._build_serve_clip_records([_make_serve_event(95)], frame_count=100)
+
+    assert len(records) == 1
+    assert records[0].clip_start_frame == 25
+    assert records[0].clip_end_frame == 100
+    assert records[0].skipped_reason == ""
+
+
+def test_build_serve_clip_records_skips_when_range_invalid_after_clamp() -> None:
+    records = detect_serve._build_serve_clip_records([_make_serve_event(20)], frame_count=0)
+
+    assert len(records) == 1
+    assert records[0].clip_start_frame == 1
+    assert records[0].clip_end_frame == 0
+    assert records[0].clip_path == ""
+    assert "invalid_range_after_clamp" in records[0].skipped_reason
+
+
+def test_collect_serve_clips_returns_empty_when_option_is_not_set() -> None:
+    clips = detect_serve._collect_serve_clips(
+        video_path=Path("dummy.mp4"),
+        serve_events=[_make_serve_event(100)],
+        frame_count=300,
+        serve_clips_dir=None,
+    )
+
+    assert clips == []
+
+
+def test_normalize_yolo_rows_handles_shapes_and_transpose() -> None:
+    assert detect_serve._normalize_yolo_rows(np.array([1.0, 2.0], dtype=np.float32)) is None
+
+    rows_2d = np.zeros((4, 6), dtype=np.float32)
+    normalized_2d = detect_serve._normalize_yolo_rows(rows_2d)
+    assert normalized_2d is not None
+    assert normalized_2d.shape == (4, 6)
+
+    rows_3d = np.zeros((1, 6, 10), dtype=np.float32)
+    normalized_3d = detect_serve._normalize_yolo_rows(rows_3d)
+    assert normalized_3d is not None
+    assert normalized_3d.shape == (10, 6)
+
+
+def test_parse_yolo_row_supports_three_output_formats() -> None:
+    row_6 = np.array([1.0, 2.0, 3.0, 4.0, 0.7, 2.0], dtype=np.float32)
+    class_id_6, conf_6, x1_6, y1_6, x2_6, y2_6 = detect_serve._parse_yolo_row(row_6, row_width=6)
+    assert class_id_6 == 2
+    assert np.isclose(conf_6, 0.7)
+    assert (x1_6, y1_6, x2_6, y2_6) == (1.0, 2.0, 3.0, 4.0)
+
+    row_85 = np.zeros(85, dtype=np.float32)
+    row_85[:5] = np.array([10.0, 20.0, 4.0, 6.0, 0.5], dtype=np.float32)
+    row_85[5 + 3] = 0.8
+    class_id_85, conf_85, x1_85, y1_85, x2_85, y2_85 = detect_serve._parse_yolo_row(
+        row_85, row_width=85
+    )
+    assert class_id_85 == 3
+    assert np.isclose(conf_85, 0.4)
+    assert (x1_85, y1_85, x2_85, y2_85) == (8.0, 17.0, 12.0, 23.0)
+
+    row_other = np.array([10.0, 20.0, 4.0, 6.0, 0.1, 0.6, 0.2], dtype=np.float32)
+    class_id_other, conf_other, x1_other, y1_other, x2_other, y2_other = (
+        detect_serve._parse_yolo_row(row_other, row_width=7)
+    )
+    assert class_id_other == 1
+    assert np.isclose(conf_other, 0.6)
+    assert (x1_other, y1_other, x2_other, y2_other) == (8.0, 17.0, 12.0, 23.0)
+
+
+def test_process_single_frame_pose_reject_not_counted_when_hold_recovers() -> None:
+    original_select = detect_serve._select_person_box_with_fallback
+    original_bbox_valid = detect_serve._is_candidate_bbox_valid
+    original_torso_valid = detect_serve._is_torso_pose_valid
+    original_build_feature = detect_serve.build_feature_vector
+    original_extractor_cls = detect_serve.MoveNetPoseExtractor
+
+    class FakeExtractor:
+        def __init__(self, model_path: Path, input_scale: str = "auto") -> None:
+            self.input_width = 192
+            self.input_height = 192
+            self.keypoints_with_scores = np.zeros((1, 1, 17, 3), dtype=np.float32)
+            self.keypoints_pixels_frame = np.zeros((17, 3), dtype=np.float32)
+
+        def extract(self, frame: np.ndarray, *, crop_box: tuple[int, int, int, int]) -> None:
+            return None
+
+        def discard(self, keypoints: tuple[str, ...]) -> None:
+            return None
+
+    torso_states = [False, True]
+    detect_serve.MoveNetPoseExtractor = FakeExtractor
+    detect_serve._select_person_box_with_fallback = lambda frame, detect_person, last_person_box: (
+        (10, 10, 80, 180),
+        "tracked",
+    )
+
+    def fake_is_candidate_bbox_valid(
+        candidate_box: tuple[int, int, int, int],
+        *,
+        frame_width: int,
+        frame_height: int,
+        last_good_box: tuple[int, int, int, int] | None,
+        target_width: int,
+        target_height: int,
+    ) -> tuple[bool, str]:
+        return True, "ok"
+
+    detect_serve._is_candidate_bbox_valid = fake_is_candidate_bbox_valid
+    detect_serve._is_torso_pose_valid = lambda _keypoints: torso_states.pop(0)
+    detect_serve.build_feature_vector = (
+        lambda keypoints_with_scores, left_handed=False: np.ones(26, dtype=np.float32)
+    )
+
+    counters = detect_serve.DetectionCounters()
+    tracking_state = detect_serve.TrackingState(
+        last_person_box=None,
+        last_good_yolo_box=(5, 5, 90, 190),
+        hold_remaining=1,
+        extractor=None,
+    )
+    detector = detect_serve.ServeDetector(
+        PredictorStub([np.array([0.0, 0.0, 0.0, 0.0], dtype=np.float32)]),
+        window_size=30,
+        threshold=0.98,
+        cooldown_frames=60,
+    )
+    fake_yolo_detector = type("FakeYoloDetector", (), {"detect": lambda self, image: []})()
+
+    try:
+        output = detect_serve._process_single_frame(
+            np.zeros((240, 320, 3), dtype=np.uint8),
+            frame_id=1,
+            yolo_detector=fake_yolo_detector,  # type: ignore[arg-type]
+            detector=detector,
+            tracking_state=tracking_state,
+            counters=counters,
+            movenet_path=Path("dummy.tflite"),
+            input_scale="auto",
+            left_handed=False,
+        )
+    finally:
+        detect_serve._select_person_box_with_fallback = original_select
+        detect_serve._is_candidate_bbox_valid = original_bbox_valid
+        detect_serve._is_torso_pose_valid = original_torso_valid
+        detect_serve.build_feature_vector = original_build_feature
+        detect_serve.MoveNetPoseExtractor = original_extractor_cls
+
+    assert output.feature_vector is not None
+    assert output.box_status.startswith("pose_reject->hold:")
+    assert counters.pose_rejected_frames == 0
+
+
+def test_process_single_frame_pose_reject_counted_when_hold_fails() -> None:
+    original_select = detect_serve._select_person_box_with_fallback
+    original_bbox_valid = detect_serve._is_candidate_bbox_valid
+    original_torso_valid = detect_serve._is_torso_pose_valid
+    original_build_feature = detect_serve.build_feature_vector
+    original_extractor_cls = detect_serve.MoveNetPoseExtractor
+
+    class FakeExtractor:
+        def __init__(self, model_path: Path, input_scale: str = "auto") -> None:
+            self.input_width = 192
+            self.input_height = 192
+            self.keypoints_with_scores = np.zeros((1, 1, 17, 3), dtype=np.float32)
+            self.keypoints_pixels_frame = np.zeros((17, 3), dtype=np.float32)
+
+        def extract(self, frame: np.ndarray, *, crop_box: tuple[int, int, int, int]) -> None:
+            return None
+
+        def discard(self, keypoints: tuple[str, ...]) -> None:
+            return None
+
+    torso_states = [False, False]
+    detect_serve.MoveNetPoseExtractor = FakeExtractor
+    detect_serve._select_person_box_with_fallback = lambda frame, detect_person, last_person_box: (
+        (10, 10, 80, 180),
+        "tracked",
+    )
+
+    def fake_is_candidate_bbox_valid(
+        candidate_box: tuple[int, int, int, int],
+        *,
+        frame_width: int,
+        frame_height: int,
+        last_good_box: tuple[int, int, int, int] | None,
+        target_width: int,
+        target_height: int,
+    ) -> tuple[bool, str]:
+        return True, "ok"
+
+    detect_serve._is_candidate_bbox_valid = fake_is_candidate_bbox_valid
+    detect_serve._is_torso_pose_valid = lambda _keypoints: torso_states.pop(0)
+    detect_serve.build_feature_vector = (
+        lambda keypoints_with_scores, left_handed=False: np.ones(26, dtype=np.float32)
+    )
+
+    counters = detect_serve.DetectionCounters()
+    tracking_state = detect_serve.TrackingState(
+        last_person_box=None,
+        last_good_yolo_box=(5, 5, 90, 190),
+        hold_remaining=1,
+        extractor=None,
+    )
+    detector = detect_serve.ServeDetector(
+        PredictorStub([np.array([0.0, 0.0, 0.0, 0.0], dtype=np.float32)]),
+        window_size=30,
+        threshold=0.98,
+        cooldown_frames=60,
+    )
+    fake_yolo_detector = type("FakeYoloDetector", (), {"detect": lambda self, image: []})()
+
+    try:
+        output = detect_serve._process_single_frame(
+            np.zeros((240, 320, 3), dtype=np.uint8),
+            frame_id=1,
+            yolo_detector=fake_yolo_detector,  # type: ignore[arg-type]
+            detector=detector,
+            tracking_state=tracking_state,
+            counters=counters,
+            movenet_path=Path("dummy.tflite"),
+            input_scale="auto",
+            left_handed=False,
+        )
+    finally:
+        detect_serve._select_person_box_with_fallback = original_select
+        detect_serve._is_candidate_bbox_valid = original_bbox_valid
+        detect_serve._is_torso_pose_valid = original_torso_valid
+        detect_serve.build_feature_vector = original_build_feature
+        detect_serve.MoveNetPoseExtractor = original_extractor_cls
+
+    assert output.feature_vector is None
+    assert output.box_status == "hold_pose_invalid"
+    assert counters.pose_rejected_frames == 1
+
+
+def test_process_single_frame_hold_only_failure_counts_pose_reject() -> None:
+    original_select = detect_serve._select_person_box_with_fallback
+    original_torso_valid = detect_serve._is_torso_pose_valid
+    original_build_feature = detect_serve.build_feature_vector
+    original_extractor_cls = detect_serve.MoveNetPoseExtractor
+
+    class FakeExtractor:
+        def __init__(self, model_path: Path, input_scale: str = "auto") -> None:
+            self.input_width = 192
+            self.input_height = 192
+            self.keypoints_with_scores = np.zeros((1, 1, 17, 3), dtype=np.float32)
+            self.keypoints_pixels_frame = np.zeros((17, 3), dtype=np.float32)
+
+        def extract(self, frame: np.ndarray, *, crop_box: tuple[int, int, int, int]) -> None:
+            return None
+
+        def discard(self, keypoints: tuple[str, ...]) -> None:
+            return None
+
+    detect_serve.MoveNetPoseExtractor = FakeExtractor
+    detect_serve._select_person_box_with_fallback = lambda frame, detect_person, last_person_box: (
+        None,
+        "miss",
+    )
+    detect_serve._is_torso_pose_valid = lambda _keypoints: False
+    detect_serve.build_feature_vector = (
+        lambda keypoints_with_scores, left_handed=False: np.ones(26, dtype=np.float32)
+    )
+
+    counters = detect_serve.DetectionCounters()
+    tracking_state = detect_serve.TrackingState(
+        last_person_box=None,
+        last_good_yolo_box=(5, 5, 90, 190),
+        hold_remaining=1,
+        extractor=None,
+    )
+    detector = detect_serve.ServeDetector(
+        PredictorStub([np.array([0.0, 0.0, 0.0, 0.0], dtype=np.float32)]),
+        window_size=30,
+        threshold=0.98,
+        cooldown_frames=60,
+    )
+    fake_yolo_detector = type("FakeYoloDetector", (), {"detect": lambda self, image: []})()
+
+    try:
+        output = detect_serve._process_single_frame(
+            np.zeros((240, 320, 3), dtype=np.uint8),
+            frame_id=1,
+            yolo_detector=fake_yolo_detector,  # type: ignore[arg-type]
+            detector=detector,
+            tracking_state=tracking_state,
+            counters=counters,
+            movenet_path=Path("dummy.tflite"),
+            input_scale="auto",
+            left_handed=False,
+        )
+    finally:
+        detect_serve._select_person_box_with_fallback = original_select
+        detect_serve._is_torso_pose_valid = original_torso_valid
+        detect_serve.build_feature_vector = original_build_feature
+        detect_serve.MoveNetPoseExtractor = original_extractor_cls
+
+    assert output.feature_vector is None
+    assert output.box_status == "hold_pose_invalid"
+    assert counters.pose_rejected_frames == 1
+
+
+def test_mark_all_clips_skipped_preserves_existing_reason() -> None:
+    records = [
+        detect_serve.ServeClipRecord(event_frame_id=1, clip_start_frame=1, clip_end_frame=10),
+        detect_serve.ServeClipRecord(
+            event_frame_id=2,
+            clip_start_frame=11,
+            clip_end_frame=20,
+            skipped_reason="existing_reason",
+        ),
+    ]
+
+    detect_serve._mark_all_clips_skipped(records, reason="common_reason")
+
+    assert records[0].skipped_reason == "common_reason"
+    assert records[1].skipped_reason == "existing_reason"
+
+
+def test_write_single_serve_clip_propagates_writer_open_failure() -> None:
+    original_cv2 = detect_serve.cv2
+
+    class FakeWriter:
+        def isOpened(self) -> bool:  # noqa: N802
+            return False
+
+        def release(self) -> None:
+            return None
+
+    class FakeCv2:
+        CAP_PROP_POS_FRAMES = 1
+
+        @staticmethod
+        def VideoWriter(*args: object, **kwargs: object) -> FakeWriter:  # noqa: N802
+            return FakeWriter()
+
+        @staticmethod
+        def VideoWriter_fourcc(*args: object) -> int:  # noqa: N802
+            return 0
+
+    class FakeCapture:
+        def set(self, prop: int, value: float) -> bool:
+            return True
+
+        def read(self) -> tuple[bool, np.ndarray | None]:
+            return False, None
+
+    detect_serve.cv2 = FakeCv2()
+    record = detect_serve.ServeClipRecord(event_frame_id=5, clip_start_frame=1, clip_end_frame=2)
+    try:
+        detect_serve._write_single_serve_clip(
+            cap=FakeCapture(),
+            serve_clips_dir=Path("clips"),
+            index=1,
+            record=record,
+            width=100,
+            height=100,
+            fps=30.0,
+        )
+    finally:
+        detect_serve.cv2 = original_cv2
+
+    assert record.clip_path == ""
+    assert "failed_to_open_writer:" in record.skipped_reason
+
+
+def test_run_detection_lightweight_regression_preserves_result_schema() -> None:
+    json_path = ROOT_DIR / "temp_pdh" / "tennis-serve-extractor" / "_tmp_run_detection_result.json"
+    args = argparse.Namespace(
+        video="dummy.mp4",
+        yolo="dummy.onnx",
+        movenet="dummy.tflite",
+        rnn="dummy.h5",
+        json_out=str(json_path),
+        serve_clips_dir="",
+        debug_video_out="",
+        debug_crop_video_out="",
+        window_size=30,
+        threshold=0.98,
+        cooldown_frames=60,
+        left_handed=False,
+        input_scale="auto",
+    )
+
+    original_require = detect_serve._require_runtime_dependencies
+    original_resolve = detect_serve._resolve_paths_and_outputs
+    original_validate = detect_serve._validate_required_files
+    original_init = detect_serve._init_runtime_components
+
+    class FakeCap:
+        def isOpened(self) -> bool:  # noqa: N802
+            return False
+
+        def release(self) -> None:
+            return None
+
+    fake_detector = detect_serve.ServeDetector(
+        PredictorStub([np.array([0.0, 0.0, 0.0, 0.0], dtype=np.float32)]),
+        window_size=30,
+        threshold=0.98,
+        cooldown_frames=60,
+    )
+
+    detect_serve._require_runtime_dependencies = lambda: None
+    detect_serve._resolve_paths_and_outputs = lambda _args: detect_serve.DetectionPaths(
+        video_path=Path("dummy.mp4"),
+        yolo_path=Path("dummy.onnx"),
+        movenet_path=Path("dummy.tflite"),
+        rnn_path=Path("dummy.h5"),
+        json_out=json_path,
+        serve_clips_dir=None,
+        debug_video_out=None,
+        debug_crop_video_out=None,
+    )
+    detect_serve._validate_required_files = lambda _paths: None
+    detect_serve._init_runtime_components = lambda *, paths, args: detect_serve.DetectionRuntime(
+        detector=fake_detector,
+        yolo_detector=object(),  # type: ignore[arg-type]
+        cap=FakeCap(),
+        debug_writer=None,
+        debug_crop_writer=None,
+    )
+
+    try:
+        result = detect_serve.run_detection(args)
+    finally:
+        detect_serve._require_runtime_dependencies = original_require
+        detect_serve._resolve_paths_and_outputs = original_resolve
+        detect_serve._validate_required_files = original_validate
+        detect_serve._init_runtime_components = original_init
+
+    assert json_path.exists()
+    saved = json.loads(json_path.read_text(encoding="utf-8"))
+    json_path.unlink(missing_ok=True)
+
+    required_keys = {
+        "video_path",
+        "serve_detected",
+        "serve_count",
+        "serve_events",
+        "max_serve_probability",
+        "frame_count",
+        "valid_frame_count",
+        "window_count",
+        "window_size",
+        "threshold",
+        "cooldown_frames",
+        "left_handed",
+        "input_scale",
+        "insufficient_data",
+        "insufficient_reason",
+        "yolo_model_path",
+        "yolo_detected_frames",
+        "yolo_missed_frames",
+        "bbox_rejected_frames",
+        "hold_used_frames",
+        "pose_rejected_frames",
+        "debug_video_out",
+        "debug_crop_video_out",
+        "serve_clips",
+    }
+    assert required_keys.issubset(result.keys())
+    assert required_keys.issubset(saved.keys())
+    assert isinstance(result["serve_clips"], list)
+    assert isinstance(result["serve_count"], int)
+    assert isinstance(result["serve_detected"], bool)
+
+
+def test_select_lowest_person_box_prefers_bottom_then_confidence() -> None:
+    detections = [
+        detect_serve.PersonDetection(box=(10, 10, 40, 40), confidence=0.99),
+        detect_serve.PersonDetection(box=(20, 50, 60, 90), confidence=0.70),
+        detect_serve.PersonDetection(box=(80, 50, 120, 90), confidence=0.80),
+    ]
+
+    selected = detect_serve._select_lowest_person_box(detections)
+
+    assert selected == (80, 50, 120, 90)
+
+
+def test_select_person_box_with_fallback_uses_tracked_region_first() -> None:
+    calls: list[tuple[int, int, int, int]] = []
+
+    def fake_detect_person(roi: np.ndarray) -> list[detect_serve.PersonDetection]:
+        h, w = roi.shape[:2]
+        calls.append((0, 0, w, h))
+        return [detect_serve.PersonDetection(box=(5, 6, 25, 40), confidence=0.9)]
+
+    frame = np.zeros((100, 120, 3), dtype=np.uint8)
+    selected, mode = detect_serve._select_person_box_with_fallback(
+        frame,
+        detect_person=fake_detect_person,
+        last_person_box=(10, 20, 40, 60),
+    )
+
+    assert mode == "tracked"
+    assert selected == (15, 26, 35, 60)
+    assert len(calls) == 1
+
+
+def test_select_person_box_with_fallback_falls_back_to_full_frame() -> None:
+    calls = {"count": 0}
+
+    def fake_detect_person(roi: np.ndarray) -> list[detect_serve.PersonDetection]:
+        calls["count"] += 1
+        if calls["count"] == 1:
+            return []
+        h, w = roi.shape[:2]
+        return [detect_serve.PersonDetection(box=(10, 20, 30, 70), confidence=0.7)]
+
+    frame = np.zeros((80, 140, 3), dtype=np.uint8)
+    selected, mode = detect_serve._select_person_box_with_fallback(
+        frame,
+        detect_person=fake_detect_person,
+        last_person_box=(50, 10, 70, 30),
+    )
+
+    assert mode == "full"
+    assert selected == (10, 20, 30, 70)
+    assert calls["count"] == 2
+
+
+def test_select_person_box_with_fallback_returns_miss_when_empty() -> None:
+    def fake_detect_person(_: np.ndarray) -> list[detect_serve.PersonDetection]:
+        return []
+
+    frame = np.zeros((60, 90, 3), dtype=np.uint8)
+    selected, mode = detect_serve._select_person_box_with_fallback(
+        frame,
+        detect_person=fake_detect_person,
+        last_person_box=(10, 10, 30, 30),
+    )
+
+    assert selected is None
+    assert mode == "miss"
+
+
+def test_sanitize_crop_box_clips_out_of_bounds_person_box() -> None:
+    crop = detect_serve._sanitize_crop_box(
+        (-10, -20, 200, 150), frame_width=120, frame_height=100
+    )
+    assert crop == (0, 0, 120, 100)
+
+
+def test_sanitize_crop_box_keeps_in_bounds_person_box_unchanged() -> None:
+    person_box = (12, 14, 52, 88)
+    crop = detect_serve._sanitize_crop_box(
+        person_box, frame_width=120, frame_height=100
+    )
+    assert crop == person_box
+
+
+def test_resized_width_after_height_resize_matches_aspect_ratio() -> None:
+    resized_width = detect_serve._resized_width_after_height_resize(
+        source_width=50,
+        source_height=100,
+        target_height=192,
+    )
+    assert resized_width == 96
+
+
+def test_is_candidate_bbox_valid_rejects_sudden_shrink() -> None:
+    valid, reason = detect_serve._is_candidate_bbox_valid(
+        (120, 520, 240, 690),
+        frame_width=1280,
+        frame_height=720,
+        last_good_box=(100, 220, 260, 690),
+    )
+    assert valid is False
+    assert reason in {"shrink_height", "top_drop"}
+
+
+def test_is_candidate_bbox_valid_allows_top_rise_for_serve_motion() -> None:
+    valid, reason = detect_serve._is_candidate_bbox_valid(
+        (210, 170, 360, 700),
+        frame_width=1280,
+        frame_height=720,
+        last_good_box=(200, 240, 360, 700),
+    )
+    assert valid is True
+    assert reason == "ok"
+
+
+def test_is_candidate_bbox_valid_rejects_width_overflow_after_height_resize() -> None:
+    valid, reason = detect_serve._is_candidate_bbox_valid(
+        (100, 200, 316, 400),
+        frame_width=1280,
+        frame_height=720,
+        last_good_box=None,
+        target_width=192,
+        target_height=192,
+    )
+    assert valid is False
+    assert reason == "width_overflow_after_height_resize"
+
+
+def test_is_torso_pose_valid_requires_shoulder_and_hip_visibility() -> None:
+    keypoints = np.zeros((1, 1, 17, 3), dtype=np.float32)
+    keypoints[0, 0, 5, 2] = 0.9
+    keypoints[0, 0, 11, 2] = 0.8
+    keypoints[0, 0, 12, 2] = 0.85
+
+    assert detect_serve._is_torso_pose_valid(keypoints) is True
+
+    keypoints[0, 0, 11, 2] = 0.0
+    keypoints[0, 0, 12, 2] = 0.0
+    assert detect_serve._is_torso_pose_valid(keypoints) is False
+
+
+def test_resize_subframe_by_height_with_center_pad_preserves_shape() -> None:
+    subframe = np.full((100, 100, 3), 7, dtype=np.uint8)
+    padded, pad_x, pad_y, width, height = detect_serve._resize_subframe_by_height_with_center_pad(
+        subframe,
+        target_width=192,
+        target_height=192,
+    )
+    assert padded.shape == (192, 192, 3)
+    assert pad_x == 0
+    assert pad_y == 0
+    assert width == 100
+    assert height == 100
+    assert int(np.max(padded[:, pad_x : pad_x + 192])) == 7
+
+
+def test_resize_subframe_by_height_with_center_pad_centers_narrow_width() -> None:
+    subframe = np.full((100, 50, 3), 9, dtype=np.uint8)
+    padded, pad_x, pad_y, width, height = detect_serve._resize_subframe_by_height_with_center_pad(
+        subframe,
+        target_width=192,
+        target_height=192,
+    )
+    assert padded.shape == (192, 192, 3)
+    assert pad_x == 48
+    assert pad_y == 0
+    assert width == 50
+    assert height == 100
+    np.testing.assert_array_equal(
+        padded[:, pad_x : pad_x + 96],
+        np.full((192, 96, 3), 9, dtype=np.uint8),
+    )
+
+
+def test_zoom_keypoints_to_crop_canvas_maps_to_zoom_space() -> None:
+    keypoints = np.array(
+        [
+            [20.0, 10.0, 1.0],
+            [40.0, 20.0, 1.0],
+            [60.0, 30.0, 1.0],
+        ],
+        dtype=np.float32,
+    )
+    zoomed = detect_serve._zoom_keypoints_to_crop_canvas(
+        keypoints,
+        crop_box=(10, 20, 30, 60),
+        canvas_width=200,
+        canvas_height=100,
+    )
+
+    np.testing.assert_allclose(zoomed[0, :2], np.array([0.0, 0.0], dtype=np.float32))
+    np.testing.assert_allclose(zoomed[1, :2], np.array([50.0, 100.0], dtype=np.float32))
+    np.testing.assert_allclose(zoomed[2, :2], np.array([99.0, 199.0], dtype=np.float32))
+
+
+def test_render_pose_crop_debug_frame_returns_same_shape_for_yolo_miss() -> None:
+    predictor = PredictorStub([np.array([0.0, 0.0, 0.0, 0.0], dtype=np.float32)])
+    detector = detect_serve.ServeDetector(
+        predictor, window_size=30, threshold=0.98, cooldown_frames=60
+    )
+    frame = np.zeros((80, 120, 3), dtype=np.uint8)
+
+    output = detect_serve._render_pose_crop_debug_frame(
+        frame,
+        frame_id=1,
+        detector=detector,
+        pose_crop_box=None,
+        keypoints_pixels_frame=None,
+        yolo_mode="miss",
+        box_status="miss",
+    )
+
+    assert output.shape == frame.shape
+    assert output.dtype == frame.dtype
