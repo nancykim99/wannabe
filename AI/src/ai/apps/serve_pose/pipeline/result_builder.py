@@ -32,20 +32,22 @@ def build_analysis_result(
     video_url: str,
     similarity_report: dict[str, Any],
     phase_info: dict[str, dict[str, float | str]],
-    dense_pose_frames: list[dict[str, Any]],
-    aligned_user_video_path: Path,
+    dense_pose_reference_frames: list[dict[str, Any]],
+    dense_pose_user_frames: list[dict[str, Any]],
+    aligned_timeline_video_path: Path,
 ) -> ServePoseAnalysisResult:
     """최종 callback JSON 모델을 조립한다."""
-    timeline = build_timeline_section(aligned_user_video_path, phase_info)
+    timeline = build_timeline_section(aligned_timeline_video_path, phase_info)
     return ServePoseAnalysisResult(
         # NOTE: 이 필드는 원본 S3 URI(s3://bucket/key)를 담아야 한다.
         # URI 형식 강제 검증은 의도적으로 후속 작업으로 미뤄둔다.
         video=VideoSection(user_serve_video_s3_uri=video_url),
         similarity=build_similarity_section(similarity_report),
         timeline=timeline,
-        pose_2d=build_pose_section(dense_pose_frames, timeline),
+        pose_2d_reference=build_pose_section(dense_pose_reference_frames, timeline),
+        pose_2d_user=build_pose_section(dense_pose_user_frames, timeline),
         meta=MetaSection(
-            schema_version="1.3.0",
+            schema_version="1.4.0",
             generated_at=datetime.now(UTC).isoformat().replace("+00:00", "Z"),
         ),
     )
@@ -80,8 +82,7 @@ def build_similarity_section(report: dict[str, Any]) -> SimilaritySection:
                 worst_joint_error = joint_error
 
     feedback = (
-        f"Overall similarity {total_score:.1f}% - biggest issue in "
-        f"{worst_phase} / {worst_joint}"
+        f"Overall similarity {total_score:.1f}% - biggest issue in {worst_phase} / {worst_joint}"
     )
     return SimilaritySection(
         total_score=total_score,
@@ -93,11 +94,11 @@ def build_similarity_section(report: dict[str, Any]) -> SimilaritySection:
 
 
 def build_timeline_section(
-    aligned_user_video_path: Path,
+    aligned_timeline_video_path: Path,
     phase_info: dict[str, dict[str, float | str]],
 ) -> TimelineSection:
-    """정렬 타임스탬프와 영상 메타데이터로 timeline 섹션을 만든다."""
-    metadata = read_video_metadata(aligned_user_video_path)
+    """Build timeline metadata from aligned phase ranges and timeline-base video."""
+    metadata = read_video_metadata(aligned_timeline_video_path)
     frame_times_ms = [
         round(index * 1000.0 / metadata.fps, 3) for index in range(metadata.total_frames)
     ]

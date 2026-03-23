@@ -33,6 +33,7 @@ def get_fps(video_path: str) -> float:
 
     return fps
 
+
 def _atempo_chain(factor: float) -> str:
     """
     atempo 필터는 0.5~2.0 범위만 지원하므로,
@@ -61,6 +62,7 @@ def _atempo_chain(factor: float) -> str:
     # 예: "atempo=0.5,atempo=0.5,atempo=0.266667"
     return ",".join(filters)
 
+
 def slow_video(input_path: str, output_path: str) -> None:
     """
     영상을 fps배 슬로우로 변환한다.
@@ -79,20 +81,26 @@ def slow_video(input_path: str, output_path: str) -> None:
     total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     cap.release()
 
-    original_duration_sec = total_frames / fps          # 원본 영상 길이 (초)
+    original_duration_sec = total_frames / fps  # 원본 영상 길이 (초)
     slowed_duration_sec = original_duration_sec * factor  # 슬로우 영상 길이 (초)
-    frames_at_1fps = int(slowed_duration_sec)    # 슬로우 영상에서 1fps 추출 시 프레임 수
-    
+    frames_at_1fps = int(slowed_duration_sec)  # 슬로우 영상에서 1fps 추출 시 프레임 수
+
     # ── 음성 트랙 존재 여부 확인 ─────────────────────────────────────────────
     probe = subprocess.run(
         [
-            "ffprobe", "-v", "error",
-            "-select_streams", "a:0",
-            "-show_entries", "stream=codec_type",
-            "-of", "default=noprint_wrappers=1",
+            "ffprobe",
+            "-v",
+            "error",
+            "-select_streams",
+            "a:0",
+            "-show_entries",
+            "stream=codec_type",
+            "-of",
+            "default=noprint_wrappers=1",
             input_path,
         ],
-        capture_output=True, text=True,
+        capture_output=True,
+        text=True,
     )
     has_audio = "codec_type=audio" in probe.stdout
     print(f"[INFO] 음성 트랙: {'있음' if has_audio else '없음'}")
@@ -104,12 +112,19 @@ def slow_video(input_path: str, output_path: str) -> None:
     #                 (0.5 × 0.4 = 0.2 = 1/5배속)
     # -crf 18       : 거의 무손실 품질
     cmd = [
-        "ffmpeg", "-y", # 파일 덮어쓰기
-        "-i", input_path, # 입력 파일 경로
-        "-vf", f"setpts={factor:.1f}*PTS", # 각 프레임 표시된 시각
-        *(["-af", _atempo_chain(factor)] if has_audio else ["-an"]), # 음성 있으면, 음성도 같이 슬로우 처린
-        "-c:v", "libx264", # 출력 코덱 : H.264
-        "-crf", "18", # 화질 설정 : 18 (거의 무손실)
+        "ffmpeg",
+        "-y",  # 파일 덮어쓰기
+        "-i",
+        input_path,  # 입력 파일 경로
+        "-vf",
+        f"setpts={factor:.1f}*PTS",  # 각 프레임 표시된 시각
+        *(
+            ["-af", _atempo_chain(factor)] if has_audio else ["-an"]
+        ),  # 음성 있으면, 음성도 같이 슬로우 처린
+        "-c:v",
+        "libx264",  # 출력 코덱 : H.264
+        "-crf",
+        "18",  # 화질 설정 : 18 (거의 무손실)
         output_path,
     ]
 
@@ -125,14 +140,14 @@ def slow_video(input_path: str, output_path: str) -> None:
 
     # ── 메타데이터 JSON 저장 ──────────────────────────────────────────────────
     meta = {
-        "input_path":           input_path, # 입력된 영상
-        "output_path":          output_path, # 출력된 영상 : 슬로우 처리 된
-        "original_fps":         fps, # 기존 fps
-        "slow_factor":          factor, # 슬로우 배속
-        "total_frames":         total_frames, # 영상 기존 프레임 수
-        "original_duration_sec": original_duration_sec, # 기존 영상 길이
-        "slowed_duration_sec":  slowed_duration_sec, # 배속 처리된 영상 길이
-        "frames_at_1fps":       frames_at_1fps,  # 슬로우 영상을 1fps로 추출 시 나오는 프레임 수
+        "input_path": input_path,  # 입력된 영상
+        "output_path": output_path,  # 출력된 영상 : 슬로우 처리 된
+        "original_fps": fps,  # 기존 fps
+        "slow_factor": factor,  # 슬로우 배속
+        "total_frames": total_frames,  # 영상 기존 프레임 수
+        "original_duration_sec": original_duration_sec,  # 기존 영상 길이
+        "slowed_duration_sec": slowed_duration_sec,  # 배속 처리된 영상 길이
+        "frames_at_1fps": frames_at_1fps,  # 슬로우 영상을 1fps로 추출 시 나오는 프레임 수
     }
 
     meta_path = os.path.splitext(output_path)[0] + "_meta.json"
@@ -141,4 +156,3 @@ def slow_video(input_path: str, output_path: str) -> None:
 
     print(f"[DONE] 메타데이터 저장: {meta_path}")
     print(f"[INFO] 슬로우 영상 1fps 추출 시 프레임 수: {frames_at_1fps}장")
-

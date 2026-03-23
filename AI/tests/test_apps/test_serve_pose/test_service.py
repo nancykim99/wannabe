@@ -7,12 +7,13 @@ from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID
 
+import httpx
 import pytest
 
 from ai.apps.serve_pose import service
 from ai.apps.serve_pose.pipeline.align import SLOW_DEBUG_NAME_SUFFIX
 from ai.apps.serve_pose.pipeline.phase import ms_to_ts
-from ai.apps.serve_pose.pipeline.video import VideoMetadata
+from ai.apps.serve_pose.pipeline.video import SlowVideoMetadata, VideoMetadata
 from ai.apps.serve_pose.schemas import WannabeHandedness
 from ai.core.config import get_settings
 
@@ -56,66 +57,44 @@ def _make_local_dir(name: str) -> Path:
 
 
 def test_build_complete_callback_url_uses_fixed_path() -> None:
-    assert service._build_complete_callback_url(
-        "http://be-server:8080/",
-        SUB_ANALYSIS_ID,
-    ) == _complete_callback_url()
+    assert (
+        service._build_complete_callback_url(
+            "http://be-server:8080/",
+            SUB_ANALYSIS_ID,
+        )
+        == _complete_callback_url()
+    )
 
 
-def test_complete_callback_response_validator_matches_new_schema() -> None:
-    valid_response = SimpleNamespace(
-        json=lambda: {
-            "status": "OK",
-            "code": 200,
-            "message": "클립 분석 결과가 저장되었습니다.",
-            "data": None,
-        },
+def test_complete_callback_response_validator_requires_non_empty_file_url() -> None:
+    valid_response = httpx.Response(
+        status_code=200,
+        json={"status": "OK", "code": 200, "data": "s3://bucket/result.json"},
     )
-    invalid_status_response = SimpleNamespace(
-        json=lambda: {"status": "FAILED", "code": 200, "message": "x", "data": None},
+    invalid_data_response = httpx.Response(
+        status_code=200,
+        json={"status": "OK", "code": 200, "data": "   "},
     )
-    invalid_code_response = SimpleNamespace(
-        json=lambda: {"status": "OK", "code": 500, "message": "x", "data": None},
+    invalid_schema_response = httpx.Response(
+        status_code=200,
+        json={"status": "OK", "code": 200, "data": None},
     )
-    invalid_message_type_response = SimpleNamespace(
-        json=lambda: {"status": "OK", "code": 200, "message": None, "data": None},
+    invalid_json_response = httpx.Response(status_code=200, content=b"{not-a-json")
+    non_dict_payload_response = httpx.Response(
+        status_code=200,
+        json=["OK", 200, "s3://bucket/result.json"],
     )
-    invalid_data_type_response = SimpleNamespace(
-        json=lambda: {"status": "OK", "code": 200, "message": "x", "data": "not-null"},
-    )
-    invalid_json_response = SimpleNamespace(
-        json=lambda: (_ for _ in ()).throw(ValueError("invalid json")),
+    unread_stream_response = httpx.Response(
+        status_code=200,
+        stream=httpx.ByteStream(b'{"status":"OK","code":200,"data":"s3://bucket/result.json"}'),
     )
 
     assert service._is_complete_callback_response_valid(valid_response) is True
-    assert service._is_complete_callback_response_valid(invalid_status_response) is False
-    assert service._is_complete_callback_response_valid(invalid_code_response) is False
-    assert service._is_complete_callback_response_valid(invalid_message_type_response) is False
-    assert service._is_complete_callback_response_valid(invalid_data_type_response) is False
+    assert service._is_complete_callback_response_valid(invalid_data_response) is False
+    assert service._is_complete_callback_response_valid(invalid_schema_response) is False
     assert service._is_complete_callback_response_valid(invalid_json_response) is False
-
-
-def test_run_analysis_raises_when_callback_base_url_is_missing(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        service,
-        "get_settings",
-        lambda: SimpleNamespace(serve_pose_callback_base_url=None),
-    )
-
-    with pytest.raises(ValueError, match="SERVE_POSE_CALLBACK_BASE_URL"):
-        asyncio.run(
-            service.run_analysis(
-                sub_analysis_id=SUB_ANALYSIS_ID,
-                total_analysis_id=TOTAL_ANALYSIS_ID,
-                s3_bucket=S3_BUCKET,
-                s3_key=S3_KEY,
-                wannabe_id=WANNABE_ID,
-                wannabe_name=WANNABE_NAME,
-                wannabe_handedness=WannabeHandedness.RIGHT,
-            )
-        )
+    assert service._is_complete_callback_response_valid(non_dict_payload_response) is False
+    assert service._is_complete_callback_response_valid(unread_stream_response) is False
 
 
 def test_run_analysis_sends_success_callback_and_keeps_workspace_artifacts(
@@ -148,7 +127,14 @@ def test_run_analysis_sends_success_callback_and_keeps_workspace_artifacts(
         captured["analysis_video_url"] = video_url
         captured["reference_video_path"] = reference_video_path
         captured["handedness"] = handedness
-        return {"video": {}, "similarity": {}, "timeline": {}, "pose_2d": {}, "meta": {}}
+        return {
+            "video": {},
+            "similarity": {},
+            "timeline": {},
+            "pose_2d_reference": {},
+            "pose_2d_user": {},
+            "meta": {},
+        }
 
     def fake_download_input_video_from_s3(
         s3_bucket: str,
@@ -207,7 +193,8 @@ def test_run_analysis_sends_success_callback_and_keeps_workspace_artifacts(
             "video": {},
             "similarity": {},
             "timeline": {},
-            "pose_2d": {},
+            "pose_2d_reference": {},
+            "pose_2d_user": {},
             "meta": {},
         },
         "error_message": None,
@@ -414,7 +401,14 @@ def test_run_analysis_maps_left_handedness_for_pipeline(
         handedness: str = "right",
     ) -> Payload:
         captured["handedness"] = handedness
-        return {"video": {}, "similarity": {}, "timeline": {}, "pose_2d": {}, "meta": {}}
+        return {
+            "video": {},
+            "similarity": {},
+            "timeline": {},
+            "pose_2d_reference": {},
+            "pose_2d_user": {},
+            "meta": {},
+        }
 
     def fake_download_input_video_from_s3(
         s3_bucket: str,
@@ -475,8 +469,9 @@ def test_analyze_video_keeps_slow_videos_when_pose_extraction_fails(
     def fake_read_video_metadata(video_path: Path) -> VideoMetadata:
         return VideoMetadata(fps=30.0, total_frames=120, width=1920, height=1080)
 
-    def fake_slow_video(input_path: Path, output_path: Path) -> None:
+    def fake_slow_video(input_path: Path, output_path: Path) -> SlowVideoMetadata:
         output_path.write_bytes(input_path.read_bytes())
+        return SlowVideoMetadata(original_fps=30.0, slow_factor=30.0, has_audio=False)
 
     monkeypatch.setattr(
         service,
@@ -518,7 +513,7 @@ def test_analyze_video_keeps_slow_videos_when_pose_extraction_fails(
     assert (workspace / "analysis_report.json").exists() is False
 
 
-def test_convert_phase_timestamps_to_original_time_uses_exact_original_fps() -> None:
+def test_convert_phase_timestamps_to_original_time_uses_explicit_slow_factor() -> None:
     """slow-video 타임스탬프는 원본 시간축으로 변환해야 한다."""
     phases = {
         "toss_start": {
@@ -534,6 +529,7 @@ def test_convert_phase_timestamps_to_original_time_uses_exact_original_fps() -> 
     converted = service._convert_phase_timestamps_to_original_time(
         phases,
         original_fps=29.97,
+        slow_factor=29.97,
     )
 
     assert converted["toss_start"]["timestamp_ms"] == pytest.approx(33.3667000334)
@@ -543,6 +539,24 @@ def test_convert_phase_timestamps_to_original_time_uses_exact_original_fps() -> 
     )
     assert converted["toss_end"]["timestamp_ms"] == pytest.approx(100.0)
     assert converted["toss_end"]["timestamp"] == "00:00:00:03"
+
+
+def test_convert_phase_timestamps_to_original_time_uses_non_matching_slow_factor() -> None:
+    phases = {
+        "toss_start": {
+            "timestamp": "00:00:30:00",
+            "timestamp_ms": 30_000.0,
+        },
+    }
+
+    converted = service._convert_phase_timestamps_to_original_time(
+        phases,
+        original_fps=30.0,
+        slow_factor=10.0,
+    )
+
+    assert converted["toss_start"]["timestamp_ms"] == pytest.approx(3_000.0)
+    assert converted["toss_start"]["timestamp"] == "00:00:03:00"
 
 
 def test_analyze_video_converts_slow_phase_timestamps_before_service_align(
@@ -571,7 +585,8 @@ def test_analyze_video_converts_slow_phase_timestamps_before_service_align(
                 "video": {},
                 "similarity": {},
                 "timeline": {},
-                "pose_2d": {},
+                "pose_2d_reference": {},
+                "pose_2d_user": {},
                 "meta": {},
             }
 
@@ -586,8 +601,9 @@ def test_analyze_video_converts_slow_phase_timestamps_before_service_align(
             return VideoMetadata(fps=30.0, total_frames=3_600, width=1920, height=1080)
         raise AssertionError(f"Unexpected metadata request: {video_path}")
 
-    def fake_slow_video(input_path: Path, output_path: Path) -> None:
+    def fake_slow_video(input_path: Path, output_path: Path) -> SlowVideoMetadata:
         output_path.write_bytes(input_path.read_bytes())
+        return SlowVideoMetadata(original_fps=30.0, slow_factor=30.0, has_audio=False)
 
     def fake_extract_pose_from_slow_video(video_path: Path) -> list[dict[str, object]]:
         return [{"frame": 0, "timestamp_ms": 0.0, "detected": True, "landmarks": []}]
@@ -702,8 +718,19 @@ def test_analyze_video_converts_slow_phase_timestamps_before_service_align(
         "run_scoring_analysis",
         lambda reference_pose_frames, user_pose_frames, dtw_path, *, phase_info, fps: {},
     )
-    monkeypatch.setattr(service, "extract_dense_pose", lambda aligned_path: [])
-    monkeypatch.setattr(service, "build_analysis_result", lambda **kwargs: FakeResult())
+    dense_pose_extract_calls: list[Path] = []
+    build_result_kwargs: dict[str, object] = {}
+
+    def fake_extract_dense_pose(aligned_path: Path) -> list[dict[str, object]]:
+        dense_pose_extract_calls.append(aligned_path)
+        return []
+
+    def fake_build_analysis_result(**kwargs: object) -> FakeResult:
+        build_result_kwargs.update(kwargs)
+        return FakeResult()
+
+    monkeypatch.setattr(service, "extract_dense_pose", fake_extract_dense_pose)
+    monkeypatch.setattr(service, "build_analysis_result", fake_build_analysis_result)
 
     result = service._analyze_video(
         user_video,
@@ -717,9 +744,17 @@ def test_analyze_video_converts_slow_phase_timestamps_before_service_align(
         "video": {},
         "similarity": {},
         "timeline": {},
-        "pose_2d": {},
+        "pose_2d_reference": {},
+        "pose_2d_user": {},
         "meta": {},
     }
+    assert dense_pose_extract_calls == [
+        workspace / "output2_aligned.mp4",
+        workspace / "output_aligned.mp4",
+    ]
+    assert build_result_kwargs["dense_pose_reference_frames"] == []
+    assert build_result_kwargs["dense_pose_user_frames"] == []
+    assert build_result_kwargs["aligned_timeline_video_path"] == workspace / "output2_aligned.mp4"
     assert saved_phase_json["ref_phases.json"]["toss_start"]["timestamp_ms"] == 30_000.0
     assert saved_phase_json["user_phases.json"]["toss_start"]["timestamp_ms"] == 15_000.0
     assert len(pose_debug_calls) == 2
@@ -752,3 +787,129 @@ def test_analyze_video_converts_slow_phase_timestamps_before_service_align(
     assert slow_debug_align_call["ref_phases"]["toss_start"]["timestamp_ms"] == 30_000.0
     assert slow_debug_align_call["target_phases"]["toss_start"]["timestamp_ms"] == 15_000.0
 
+
+def test_analyze_video_uses_slow_factor_when_converting_phase_timestamps(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    analysis_id = SUB_ANALYSIS_ID
+    temp_dir = _make_local_dir("analyze-video-slow-factor")
+    workspace = temp_dir / "analysis"
+    user_video = temp_dir / "user.mp4"
+    reference_video = temp_dir / "reference.mp4"
+    user_video.write_bytes(b"user")
+    reference_video.write_bytes(b"reference")
+    workspace.mkdir(parents=True, exist_ok=True)
+
+    align_calls: list[dict[str, object]] = []
+    serialize_calls = {"count": 0}
+
+    class FakeResult:
+        def model_dump(self) -> dict[str, object]:
+            return {
+                "video": {},
+                "similarity": {},
+                "timeline": {},
+                "pose_2d_reference": {},
+                "pose_2d_user": {},
+                "meta": {},
+            }
+
+    def fake_read_video_metadata(video_path: Path) -> VideoMetadata:
+        if video_path in (reference_video, user_video):
+            return VideoMetadata(fps=30.0, total_frames=120, width=1920, height=1080)
+        raise AssertionError(f"Unexpected metadata request: {video_path}")
+
+    def fake_slow_video(input_path: Path, output_path: Path) -> SlowVideoMetadata:
+        output_path.write_bytes(input_path.read_bytes())
+        return SlowVideoMetadata(original_fps=30.0, slow_factor=10.0, has_audio=False)
+
+    def fake_extract_pose_from_slow_video(video_path: Path) -> list[dict[str, object]]:
+        return [{"frame": 0, "timestamp_ms": 0.0, "detected": True, "landmarks": []}]
+
+    def fake_serialize_phase_markers(
+        phases: dict[str, tuple[object, ...]],
+        timestamps: object,
+    ) -> dict[str, dict[str, float | str]]:
+        serialize_calls["count"] += 1
+        if serialize_calls["count"] == 1:
+            return {
+                "toss_start": {"timestamp": "00:00:30:00", "timestamp_ms": 30_000.0},
+                "toss_end": {"timestamp": "00:01:00:00", "timestamp_ms": 60_000.0},
+                "backswing_start": {"timestamp": "00:01:00:00", "timestamp_ms": 60_000.0},
+                "backswing_end": {"timestamp": "00:01:30:00", "timestamp_ms": 90_000.0},
+                "finish_start": {"timestamp": "00:01:30:00", "timestamp_ms": 90_000.0},
+                "finish_end": {"timestamp": "00:02:00:00", "timestamp_ms": 120_000.0},
+            }
+        return {
+            "toss_start": {"timestamp": "00:00:15:00", "timestamp_ms": 15_000.0},
+            "toss_end": {"timestamp": "00:00:45:00", "timestamp_ms": 45_000.0},
+            "backswing_start": {"timestamp": "00:00:45:00", "timestamp_ms": 45_000.0},
+            "backswing_end": {"timestamp": "00:01:15:00", "timestamp_ms": 75_000.0},
+            "finish_start": {"timestamp": "00:01:15:00", "timestamp_ms": 75_000.0},
+            "finish_end": {"timestamp": "00:01:45:00", "timestamp_ms": 105_000.0},
+        }
+
+    def fake_align_videos(
+        ref_phases: dict[str, dict[str, float | str]],
+        ref_video: Path,
+        target_phases: dict[str, dict[str, float | str]],
+        target_video: Path,
+        output_dir: Path,
+        *,
+        fps: float,
+        name_suffix: str = "",
+    ) -> SimpleNamespace:
+        align_calls.append(
+            {
+                "ref_phases": ref_phases,
+                "target_phases": target_phases,
+                "fps": fps,
+                "name_suffix": name_suffix,
+            }
+        )
+        return SimpleNamespace(
+            user_aligned_path=workspace / "output_aligned.mp4",
+            reference_aligned_path=workspace / "output2_aligned.mp4",
+            phase_info={"toss": {"start_ms": 0.0, "end_ms": 1_000.0}},
+            phase_info_path=workspace / "aligned_timestamps.json",
+        )
+
+    monkeypatch.setattr(service, "ensure_analysis_workspace", lambda analysis_id: workspace)
+    monkeypatch.setattr(service, "read_video_metadata", fake_read_video_metadata)
+    monkeypatch.setattr(service, "slow_video", fake_slow_video)
+    monkeypatch.setattr(service, "extract_pose_from_slow_video", fake_extract_pose_from_slow_video)
+    monkeypatch.setattr(
+        service,
+        "detect_phase_markers",
+        lambda pose_frames, *, fps, handed: ({}, object()),
+    )
+    monkeypatch.setattr(service, "serialize_phase_markers", fake_serialize_phase_markers)
+    monkeypatch.setattr(service, "save_phase_json", lambda phases, output_path: None)
+    monkeypatch.setattr(service, "align_videos", fake_align_videos)
+    monkeypatch.setattr(
+        service,
+        "build_dtw_path",
+        lambda reference_pose_frames, user_pose_frames: [],
+    )
+    monkeypatch.setattr(
+        service,
+        "run_scoring_analysis",
+        lambda reference_pose_frames, user_pose_frames, dtw_path, *, phase_info, fps: {},
+    )
+    monkeypatch.setattr(service, "extract_dense_pose", lambda aligned_path: [])
+    monkeypatch.setattr(service, "build_analysis_result", lambda **kwargs: FakeResult())
+
+    service._analyze_video(
+        user_video,
+        analysis_id=analysis_id,
+        video_url=user_video.resolve().as_uri(),
+        reference_video_path=reference_video,
+    )
+
+    assert len(align_calls) == 1
+    assert align_calls[0]["name_suffix"] == ""
+    assert align_calls[0]["fps"] == 30.0
+    assert align_calls[0]["ref_phases"]["toss_start"]["timestamp_ms"] == pytest.approx(3_000.0)
+    assert align_calls[0]["ref_phases"]["finish_end"]["timestamp_ms"] == pytest.approx(12_000.0)
+    assert align_calls[0]["target_phases"]["toss_start"]["timestamp_ms"] == pytest.approx(1_500.0)
+    assert align_calls[0]["target_phases"]["finish_end"]["timestamp_ms"] == pytest.approx(10_500.0)

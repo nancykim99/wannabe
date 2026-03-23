@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from ai.core.config import get_settings
 from ai.core.logging import get_logger
 
 logger = get_logger(__name__)
@@ -25,6 +26,15 @@ class VideoMetadata:
         if self.fps <= 0:
             return 0.0
         return float(self.total_frames) * 1000.0 / self.fps
+
+
+@dataclass(slots=True)
+class SlowVideoMetadata:
+    """슬로우 영상 변환 시 실제 적용된 파라미터."""
+
+    original_fps: float
+    slow_factor: float
+    has_audio: bool
 
 
 def read_video_metadata(video_path: Path) -> VideoMetadata:
@@ -116,10 +126,31 @@ def _atempo_chain(factor: float) -> str:
     return ",".join(filters)
 
 
-def slow_video(input_path: Path, output_path: Path) -> None:
+def _resolve_slow_factor(original_fps: float, *, slow_factor: float | None) -> float:
+    configured_slow_factor = get_settings().serve_pose_slow_factor
+    resolved_slow_factor = (
+        slow_factor
+        if slow_factor is not None
+        else configured_slow_factor
+        if configured_slow_factor is not None
+        else original_fps
+    )
+    if resolved_slow_factor <= 0:
+        raise RuntimeError(
+            f"Invalid slow factor: {resolved_slow_factor}. Expected a positive number."
+        )
+    return resolved_slow_factor
+
+
+def slow_video(
+    input_path: Path,
+    output_path: Path,
+    *,
+    slow_factor: float | None = None,
+) -> SlowVideoMetadata:
     """원본 영상을 슬로우 모션 영상으로 변환한다."""
     metadata = read_video_metadata(input_path)
-    factor = metadata.fps
+    factor = _resolve_slow_factor(metadata.fps, slow_factor=slow_factor)
     has_audio = _probe_has_audio(input_path)
 
     command: list[str] = [
@@ -137,12 +168,19 @@ def slow_video(input_path: Path, output_path: Path) -> None:
     command.extend(["-c:v", "libx264", "-crf", "18", str(output_path)])
 
     run_media_command(command, description=f"slow-video transform for {input_path.name}")
+    output_size_kb = output_path.stat().st_size // 1024 if output_path.exists() else -1
     logger.info(
-        "슬로우 영상 생성 완료: input=%s output=%s factor=%.3f size_kb=%d",
+        "슬로우 영상 생성 완료: input=%s output=%s original_fps=%.3f slow_factor=%.3f size_kb=%d",
         input_path,
         output_path,
+        metadata.fps,
         factor,
-        output_path.stat().st_size // 1024 if output_path.exists() else -1,
+        output_size_kb,
+    )
+    return SlowVideoMetadata(
+        original_fps=metadata.fps,
+        slow_factor=factor,
+        has_audio=has_audio,
     )
 
 

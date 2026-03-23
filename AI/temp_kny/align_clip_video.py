@@ -1,14 +1,13 @@
 import json
 import os
 import subprocess
-import sys
 
 from detect_serve_phases import ms_to_ts
 
 SEGMENTS = [
-    ("toss",      "토스",   "toss_start",      "toss_end"),
-    ("backswing", "백스윙", "backswing_start",  "backswing_end"),
-    ("finish",    "피니쉬", "finish_start",     "finish_end"),
+    ("toss", "토스", "toss_start", "toss_end"),
+    ("backswing", "백스윙", "backswing_start", "backswing_end"),
+    ("finish", "피니쉬", "finish_start", "finish_end"),
 ]
 
 
@@ -19,7 +18,6 @@ def load_phases(path: str) -> dict:
 
 def duration_ms(phases: dict, s_key: str, e_key: str) -> float:
     return phases[e_key]["timestamp_ms"] - phases[s_key]["timestamp_ms"]
-
 
 
 def clip(
@@ -37,14 +35,21 @@ def clip(
     pts_scale = 1.0 / speed  # setpts: 클수록 느려짐
 
     cmd = [
-        "ffmpeg", "-y",
-        "-ss", f"{start_ms / 1000:.3f}",
-        "-i", video,
-        "-t", f"{dur_ms / 1000:.3f}",
-        "-filter:v", f"setpts={pts_scale:.6f}*PTS",
+        "ffmpeg",
+        "-y",
+        "-ss",
+        f"{start_ms / 1000:.3f}",
+        "-i",
+        video,
+        "-t",
+        f"{dur_ms / 1000:.3f}",
+        "-filter:v",
+        f"setpts={pts_scale:.6f}*PTS",
         "-an",
-        "-c:v", "libx264",
-        "-avoid_negative_ts", "make_zero",
+        "-c:v",
+        "libx264",
+        "-avoid_negative_ts",
+        "make_zero",
         out,
     ]
 
@@ -66,10 +71,16 @@ def concat(clip_paths: list, out_path: str) -> bool:
             f.write(f"file '{os.path.abspath(p)}'\n")
 
     cmd = [
-        "ffmpeg", "-y",
-        "-f", "concat", "-safe", "0",
-        "-i", concat_list_path,
-        "-c", "copy",
+        "ffmpeg",
+        "-y",
+        "-f",
+        "concat",
+        "-safe",
+        "0",
+        "-i",
+        concat_list_path,
+        "-c",
+        "copy",
         out_path,
     ]
 
@@ -95,13 +106,13 @@ def align(
 ) -> dict:
     os.makedirs(out_dir, exist_ok=True)
 
-    ref_clips    = []
+    ref_clips = []
     target_clips = []
     ref_durs: dict = {}  # key → ms (합본 타임스탬프 계산용)
 
     # ── 구간별 클리핑 ────────────────────────────────
     for key, label, s_key, e_key in SEGMENTS:
-        ref_dur_ms    = duration_ms(ref_phases,    s_key, e_key)
+        ref_dur_ms = duration_ms(ref_phases, s_key, e_key)
         target_dur_ms = duration_ms(target_phases, s_key, e_key)
 
         if ref_dur_ms <= 0:
@@ -115,7 +126,7 @@ def align(
         else:
             print("  →  타겟 구간 없음 (SKIP)")
 
-        ref_clip_path    = os.path.join(out_dir, f"{key}_ref.mp4")
+        ref_clip_path = os.path.join(out_dir, f"{key}_ref.mp4")
         target_clip_path = os.path.join(out_dir, f"{key}_target.mp4")
 
         ref_clipped = clip(
@@ -142,9 +153,9 @@ def align(
 
     # ── 합본 생성 ─────────────────────────────────────
     print("\n[합본 생성]")
-    ref_merged_path    = os.path.join(out_dir, "output2_aligned.mp4")
+    ref_merged_path = os.path.join(out_dir, "output2_aligned.mp4")
     target_merged_path = os.path.join(out_dir, "output_aligned.mp4")
-    concat(ref_clips,    ref_merged_path)
+    concat(ref_clips, ref_merged_path)
     concat(target_clips, target_merged_path)
 
     # ── 타임스탬프 JSON ───────────────────────────────
@@ -156,9 +167,9 @@ def align(
         phase_dur_ms = ref_durs[key]
         timestamps[key] = {
             "start_ms": elapsed_ms,
-            "end_ms":   elapsed_ms + phase_dur_ms,
-            "start":    ms_to_ts(elapsed_ms, fps),
-            "end":      ms_to_ts(elapsed_ms + phase_dur_ms, fps),
+            "end_ms": elapsed_ms + phase_dur_ms,
+            "start": ms_to_ts(elapsed_ms, fps),
+            "end": ms_to_ts(elapsed_ms + phase_dur_ms, fps),
         }
         elapsed_ms += phase_dur_ms
 

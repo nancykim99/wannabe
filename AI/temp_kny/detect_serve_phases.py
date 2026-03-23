@@ -1,5 +1,4 @@
 import json
-import sys
 
 import numpy as np
 from scipy.ndimage import gaussian_filter1d
@@ -7,11 +6,11 @@ from scipy.signal import find_peaks
 
 # ── 관절 ID ─────────────────────────────────────────
 L_SHOULDER, R_SHOULDER = 11, 12
-L_ELBOW,    R_ELBOW    = 13, 14
-L_WRIST,    R_WRIST    = 15, 16
+L_ELBOW, R_ELBOW = 13, 14
+L_WRIST, R_WRIST = 15, 16
 
-TOSS_WRIST   = L_WRIST    # 오른손잡이: 왼손=토스
-HIT_WRIST    = R_WRIST    # 오른손잡이: 오른손=스윙
+TOSS_WRIST = L_WRIST  # 오른손잡이: 왼손=토스
+HIT_WRIST = R_WRIST  # 오른손잡이: 오른손=스윙
 HIT_SHOULDER = R_SHOULDER
 
 
@@ -28,16 +27,13 @@ def ms_to_ts(ms: float, fps: float) -> str:
     return f"{h:02d}:{m:02d}:{s:02d}:{f:02d}"
 
 
-def extract_series(
-    data: list, joint_id: int
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def extract_series(data: list, joint_id: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     rows = [
-        (d["frame"], d["timestamp_ms"], d["landmarks"][joint_id])
-        for d in data if d["detected"]
+        (d["frame"], d["timestamp_ms"], d["landmarks"][joint_id]) for d in data if d["detected"]
     ]
-    frames     = np.array([r[0] for r in rows])
+    frames = np.array([r[0] for r in rows])
     timestamps = np.array([r[1] for r in rows], dtype=float)
-    y          = np.array([r[2]["y"] for r in rows])
+    y = np.array([r[2]["y"] for r in rows])
     return frames, timestamps, y
 
 
@@ -58,13 +54,13 @@ def detect_phases(
         TOSS_WRIST, HIT_WRIST = R_WRIST, L_WRIST
         HIT_SHOULDER = L_SHOULDER
 
-    frames, ts, toss_y  = extract_series(data, TOSS_WRIST)
-    _,      _,  swing_y = extract_series(data, HIT_WRIST)
+    frames, ts, toss_y = extract_series(data, TOSS_WRIST)
+    _, _, swing_y = extract_series(data, HIT_WRIST)
 
-    toss_y_smooth  = smooth(toss_y)
+    toss_y_smooth = smooth(toss_y)
     swing_y_smooth = smooth(swing_y)
-    toss_vel       = vel(toss_y_smooth)
-    swing_vel      = vel(swing_y_smooth)
+    toss_vel = vel(toss_y_smooth)
+    swing_vel = vel(swing_y_smooth)
     n_frames = len(frames)
 
     def stamp(idx: int) -> str:
@@ -86,20 +82,23 @@ def detect_phases(
     #   [갭 있음] Mediapipe 빠른 스윙 감지 실패 → 갭 직전 마지막 프레임 + 갭 내 연장
     #   [갭 없음] RAW 손목 궤도 첫 번째 prominent peak = 임팩트
     #             (smooth 사용 시 follow-through와 뭉개져 오감지 → raw 사용)
-    HIT_AFTER_TOSS_MIN       = 5
-    HIT_AFTER_TOSS_MAX_TIGHT = 30   # 갭 없을 때 탐색 범위 (follow-through 방지)
-    HIT_AFTER_TOSS_MAX_WIDE  = 60   # 갭 감지용 프로브 범위
-    IMPACT_GAP_THRESHOLD_MS  = 15_000  # 15s slow = 0.25s original
-    GAP_FRACTION             = 0.15    # 갭의 15%를 백스윙에 추가
-    GAP_EXTRA_MS             = 2_000   # 추가 2 프레임 (1fps 슬로우 기준)
+    HIT_AFTER_TOSS_MIN = 5
+    HIT_AFTER_TOSS_MAX_TIGHT = 30  # 갭 없을 때 탐색 범위 (follow-through 방지)
+    HIT_AFTER_TOSS_MAX_WIDE = 60  # 갭 감지용 프로브 범위
+    IMPACT_GAP_THRESHOLD_MS = 15_000  # 15s slow = 0.25s original
+    GAP_FRACTION = 0.15  # 갭의 15%를 백스윙에 추가
+    GAP_EXTRA_MS = 2_000  # 추가 2 프레임 (1fps 슬로우 기준)
 
     impact_s = min(toss_peak + HIT_AFTER_TOSS_MIN, n_frames - 1)
 
     # 넓은 창에서 대형 감지 갭 먼저 탐색
     probe_e = min(toss_peak + HIT_AFTER_TOSS_MAX_WIDE, n_frames)
     gap_idx = next(
-        (i for i in range(impact_s, probe_e)
-         if i > 0 and ts[i] - ts[i - 1] > IMPACT_GAP_THRESHOLD_MS),
+        (
+            i
+            for i in range(impact_s, probe_e)
+            if i > 0 and ts[i] - ts[i - 1] > IMPACT_GAP_THRESHOLD_MS
+        ),
         None,
     )
 
@@ -110,8 +109,8 @@ def detect_phases(
         backswing_end_ts = float(ts[impact]) + gap_ms * GAP_FRACTION + GAP_EXTRA_MS
     else:
         # 갭 없음: 탐색 창 내 raw 손목 y 최솟값 = 손목 최고점 = 임팩트
-        impact_e   = min(toss_peak + HIT_AFTER_TOSS_MAX_TIGHT, n_frames)
-        raw_sub    = swing_y[impact_s:impact_e]
+        impact_e = min(toss_peak + HIT_AFTER_TOSS_MAX_TIGHT, n_frames)
+        raw_sub = swing_y[impact_s:impact_e]
         raw_impact = impact_s + int(np.argmin(raw_sub))
         impact = raw_impact
         backswing_end_ts = float(ts[impact])
@@ -121,49 +120,48 @@ def detect_phases(
     # ── 3. 토스 시작 = 팔이 올라가기 시작하는 시점 ───
     # toss_peak에서 역방향으로 toss_vel > 0 (내려가는) 구간 마지막 프레임 이후
     search_start = max(0, toss_peak - 90)
-    seg_before  = toss_vel[search_start:toss_peak]
+    seg_before = toss_vel[search_start:toss_peak]
     down_before = np.where(seg_before > 0.003)[0]
-    toss_start  = (
-        search_start + int(down_before[-1]) + 1
-        if len(down_before) else search_start
-    )
+    toss_start = search_start + int(down_before[-1]) + 1 if len(down_before) else search_start
     toss_end = toss_peak
 
     # ── 4. 백스윙 시작 = 토스 종료와 동일 (트로피 자세 진입 시점)
     backswing_start = toss_end
 
     # ── 5. 피니쉬 시작 = 백스윙 종료 시점 ──────────────
-    FINISH_DROP    = 0.04
+    FINISH_DROP = 0.04
     impact_y_smooth = swing_y_smooth[impact]
-    finish_start   = backswing_end
+    finish_start = backswing_end
 
     # ── 6. 피니쉬 종료 ───────────────────────────────
     # 충분히 내려온 후 팔이 다시 위로 올라가기 시작하는 시점 = 팔로우스루 완료
     # (멈추는 시점이 아닌 다음 동작 시작 시점으로 정의)
-    FINISH_UP_VEL      = -0.008  # 팔이 다시 올라가는 속도 임계값
     FINISH_MAX_SLOW_MS = 90_000  # 슬로우 영상 90s 캡
-    finish_start_ms    = float(ts[finish_start])
-    in_window          = ts[finish_start:] <= finish_start_ms + FINISH_MAX_SLOW_MS
-    finish_search_e    = max(finish_start + int(np.sum(in_window)), finish_start + 1)
+    finish_start_ms = float(ts[finish_start])
+    in_window = ts[finish_start:] <= finish_start_ms + FINISH_MAX_SLOW_MS
+    finish_search_e = max(finish_start + int(np.sum(in_window)), finish_start + 1)
     seg_vel = swing_vel[finish_start:finish_search_e]
-    seg_y   = swing_y_smooth[finish_start:finish_search_e]
-    fallen     = seg_y > impact_y_smooth + FINISH_DROP
+    seg_y = swing_y_smooth[finish_start:finish_search_e]
+    fallen = seg_y > impact_y_smooth + FINISH_DROP
     FINISH_STOP_VEL = 0.005
-    slow       = np.abs(seg_vel) < FINISH_STOP_VEL
-    done       = np.where(fallen & slow)[0]
-    finish_end = (
-        finish_start + int(done[0]) if len(done)
-        else finish_search_e - 1
-    )
+    slow = np.abs(seg_vel) < FINISH_STOP_VEL
+    done = np.where(fallen & slow)[0]
+    finish_end = finish_start + int(done[0]) if len(done) else finish_search_e - 1
 
-    return {
-        "toss_start":      (toss_start,     stamp(toss_start)),
-        "toss_end":        (toss_end,        stamp(toss_end)),
-        "backswing_start": (backswing_start, stamp(backswing_start)),
-        "backswing_end":   (backswing_end,   ms_to_ts(backswing_end_ts, fps), backswing_end_ts),
-        "finish_start":    (finish_start,    ms_to_ts(backswing_end_ts, fps), backswing_end_ts),
-        "finish_end":      (finish_end,      stamp(finish_end)),
-    }, frames, ts, toss_y_smooth, swing_y_smooth
+    return (
+        {
+            "toss_start": (toss_start, stamp(toss_start)),
+            "toss_end": (toss_end, stamp(toss_end)),
+            "backswing_start": (backswing_start, stamp(backswing_start)),
+            "backswing_end": (backswing_end, ms_to_ts(backswing_end_ts, fps), backswing_end_ts),
+            "finish_start": (finish_start, ms_to_ts(backswing_end_ts, fps), backswing_end_ts),
+            "finish_end": (finish_end, stamp(finish_end)),
+        },
+        frames,
+        ts,
+        toss_y_smooth,
+        swing_y_smooth,
+    )
 
 
 # ── 출력 ────────────────────────────────────────────
@@ -173,21 +171,9 @@ def print_result(phases: dict, frames: np.ndarray) -> None:
     print("━" * 54)
     print(f"  {'구간':<14}  {'시작':>13}  {'종료':>13}")
     print("━" * 54)
-    print(
-        f"  {'[VIDEO] 토스':<14}"
-        f"  {p['toss_start'][1]:>13}"
-        f"  {p['toss_end'][1]:>13}"
-    )
-    print(
-        f"  {'[VIDEO] 백스윙':<14}"
-        f"  {p['backswing_start'][1]:>13}"
-        f"  {p['backswing_end'][1]:>13}"
-    )
-    print(
-        f"  {'[VIDEO] 피니쉬':<14}"
-        f"  {p['finish_start'][1]:>13}"
-        f"  {p['finish_end'][1]:>13}"
-    )
+    print(f"  {'[VIDEO] 토스':<14}  {p['toss_start'][1]:>13}  {p['toss_end'][1]:>13}")
+    print(f"  {'[VIDEO] 백스윙':<14}  {p['backswing_start'][1]:>13}  {p['backswing_end'][1]:>13}")
+    print(f"  {'[VIDEO] 피니쉬':<14}  {p['finish_start'][1]:>13}  {p['finish_end'][1]:>13}")
     print("━" * 54)
     print()
 
@@ -204,6 +190,7 @@ def plot_debug(
     try:
         import matplotlib
         import matplotlib.pyplot as plt
+
         matplotlib.rcParams["font.family"] = "Malgun Gothic"
         matplotlib.use("Agg")
     except ImportError:
@@ -213,22 +200,21 @@ def plot_debug(
     t = ts / 1000.0
 
     fig, ax = plt.subplots(figsize=(13, 4))
-    ax.plot(t, toss_y_smooth,  color="steelblue",  label="토스 손목 (smooth)")
+    ax.plot(t, toss_y_smooth, color="steelblue", label="토스 손목 (smooth)")
     ax.plot(t, swing_y_smooth, color="darkorange", label="스윙 손목 (smooth)")
 
     markers = [
-        ("toss_start",      "토스 시작",   "green",      "--"),
-        ("toss_end",        "토스 종료",   "steelblue",  "--"),
-        ("backswing_start", "백스윙 시작", "purple",     "--"),
-        ("backswing_end",   "백스윙 종료", "darkorange", "--"),
-        ("finish_start",    "피니쉬 시작", "brown",      "--"),
-        ("finish_end",      "피니쉬 종료", "gray",       "--"),
+        ("toss_start", "토스 시작", "green", "--"),
+        ("toss_end", "토스 종료", "steelblue", "--"),
+        ("backswing_start", "백스윙 시작", "purple", "--"),
+        ("backswing_end", "백스윙 종료", "darkorange", "--"),
+        ("finish_start", "피니쉬 시작", "brown", "--"),
+        ("finish_end", "피니쉬 종료", "gray", "--"),
     ]
     for key, label, color, ls in markers:
         idx = phases[key][0]
         ax.axvline(x=t[idx], color=color, linestyle=ls, alpha=0.85, linewidth=1.4)
-        ax.text(t[idx] + 0.01, 0.08, label, rotation=90,
-                color=color, fontsize=7.5, va="bottom")
+        ax.text(t[idx] + 0.01, 0.08, label, rotation=90, color=color, fontsize=7.5, va="bottom")
 
     ax.invert_yaxis()
     ax.set_xlabel("시간 (초)")
@@ -245,11 +231,11 @@ def plot_debug(
 def save_json(phases: dict, ts: np.ndarray, out_path: str) -> None:
     result = {}
     for phase_key, phase_data in phases.items():
-        idx       = phase_data[0]
+        idx = phase_data[0]
         timestamp = phase_data[1]
-        ts_ms     = phase_data[2] if len(phase_data) > 2 else float(ts[idx])
+        ts_ms = phase_data[2] if len(phase_data) > 2 else float(ts[idx])
         result[phase_key] = {
-            "timestamp":    timestamp,
+            "timestamp": timestamp,
             "timestamp_ms": ts_ms,
         }
     with open(out_path, "w", encoding="utf-8") as f:

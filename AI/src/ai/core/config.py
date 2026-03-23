@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 
+from pydantic import Field
 from pydantic_settings import BaseSettings
 
 
@@ -26,6 +27,7 @@ class Settings(BaseSettings):
     s3_secret_access_key: str | None = None
     s3_region_name: str = "us-east-1"
     s3_addressing_style: str = "path"
+    serve_pose_slow_factor: float | None = Field(default=None, gt=0)
 
     # TODO: 추후 변경 필요
     download_timeout: int = 120  # seconds

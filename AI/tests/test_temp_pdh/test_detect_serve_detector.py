@@ -350,8 +350,8 @@ def test_process_single_frame_pose_reject_not_counted_when_hold_recovers() -> No
 
     detect_serve._is_candidate_bbox_valid = fake_is_candidate_bbox_valid
     detect_serve._is_torso_pose_valid = lambda _keypoints: torso_states.pop(0)
-    detect_serve.build_feature_vector = (
-        lambda keypoints_with_scores, left_handed=False: np.ones(26, dtype=np.float32)
+    detect_serve.build_feature_vector = lambda keypoints_with_scores, left_handed=False: np.ones(
+        26, dtype=np.float32
     )
 
     counters = detect_serve.DetectionCounters()
@@ -433,8 +433,8 @@ def test_process_single_frame_pose_reject_counted_when_hold_fails() -> None:
 
     detect_serve._is_candidate_bbox_valid = fake_is_candidate_bbox_valid
     detect_serve._is_torso_pose_valid = lambda _keypoints: torso_states.pop(0)
-    detect_serve.build_feature_vector = (
-        lambda keypoints_with_scores, left_handed=False: np.ones(26, dtype=np.float32)
+    detect_serve.build_feature_vector = lambda keypoints_with_scores, left_handed=False: np.ones(
+        26, dtype=np.float32
     )
 
     counters = detect_serve.DetectionCounters()
@@ -501,8 +501,8 @@ def test_process_single_frame_hold_only_failure_counts_pose_reject() -> None:
         "miss",
     )
     detect_serve._is_torso_pose_valid = lambda _keypoints: False
-    detect_serve.build_feature_vector = (
-        lambda keypoints_with_scores, left_handed=False: np.ones(26, dtype=np.float32)
+    detect_serve.build_feature_vector = lambda keypoints_with_scores, left_handed=False: np.ones(
+        26, dtype=np.float32
     )
 
     counters = detect_serve.DetectionCounters()
@@ -779,17 +779,13 @@ def test_select_person_box_with_fallback_returns_miss_when_empty() -> None:
 
 
 def test_sanitize_crop_box_clips_out_of_bounds_person_box() -> None:
-    crop = detect_serve._sanitize_crop_box(
-        (-10, -20, 200, 150), frame_width=120, frame_height=100
-    )
+    crop = detect_serve._sanitize_crop_box((-10, -20, 200, 150), frame_width=120, frame_height=100)
     assert crop == (0, 0, 120, 100)
 
 
 def test_sanitize_crop_box_keeps_in_bounds_person_box_unchanged() -> None:
     person_box = (12, 14, 52, 88)
-    crop = detect_serve._sanitize_crop_box(
-        person_box, frame_width=120, frame_height=100
-    )
+    crop = detect_serve._sanitize_crop_box(person_box, frame_width=120, frame_height=100)
     assert crop == person_box
 
 

@@ -87,25 +87,20 @@ def test_main_runs_local_analysis_with_explicit_analysis_id(
     assert f"analysis_report={report_path}" in captured_output.out
     slow_debug_paths = build_alignment_output_paths(workspace, name_suffix=SLOW_DEBUG_NAME_SUFFIX)
     assert (
-        "user_aligned_slow_debug="
-        f"{slow_debug_paths.user_aligned_path.resolve()}"
+        f"user_aligned_slow_debug={slow_debug_paths.user_aligned_path.resolve()}"
     ) in captured_output.out
     assert (
-        "reference_aligned_slow_debug="
-        f"{slow_debug_paths.reference_aligned_path.resolve()}"
+        f"reference_aligned_slow_debug={slow_debug_paths.reference_aligned_path.resolve()}"
     ) in captured_output.out
     assert (
-        "aligned_timestamps_slow_debug="
-        f"{slow_debug_paths.phase_info_path.resolve()}"
+        f"aligned_timestamps_slow_debug={slow_debug_paths.phase_info_path.resolve()}"
     ) in captured_output.out
     pose_debug_paths = build_pose_debug_output_paths(workspace)
     assert (
-        "user_pose_slow_debug="
-        f"{pose_debug_paths.user_pose_debug_path.resolve()}"
+        f"user_pose_slow_debug={pose_debug_paths.user_pose_debug_path.resolve()}"
     ) in captured_output.out
     assert (
-        "reference_pose_slow_debug="
-        f"{pose_debug_paths.reference_pose_debug_path.resolve()}"
+        f"reference_pose_slow_debug={pose_debug_paths.reference_pose_debug_path.resolve()}"
     ) in captured_output.out
     assert captured_output.err == ""
 

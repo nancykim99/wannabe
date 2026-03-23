@@ -77,8 +77,8 @@ def _analyze_video(
 
     reference_slow_path = workspace / "reference_slow.mp4"
     user_slow_path = workspace / "user_slow.mp4"
-    slow_video(reference_video_path, reference_slow_path)
-    slow_video(user_video_path, user_slow_path)
+    reference_slow_metadata = slow_video(reference_video_path, reference_slow_path)
+    user_slow_metadata = slow_video(user_video_path, user_slow_path)
 
     reference_pose_frames = extract_pose_from_slow_video(reference_slow_path)
     user_pose_frames = extract_pose_from_slow_video(user_slow_path)
@@ -117,10 +117,12 @@ def _analyze_video(
     reference_phases_on_original_timeline = _convert_phase_timestamps_to_original_time(
         reference_phases,
         original_fps=reference_metadata.fps,
+        slow_factor=reference_slow_metadata.slow_factor,
     )
     user_phases_on_original_timeline = _convert_phase_timestamps_to_original_time(
         user_phases,
         original_fps=user_metadata.fps,
+        slow_factor=user_slow_metadata.slow_factor,
     )
 
     alignment = align_videos(
@@ -152,13 +154,15 @@ def _analyze_video(
         fps=user_metadata.fps,
     )
 
-    dense_pose_frames = extract_dense_pose(alignment.user_aligned_path)
+    dense_pose_reference_frames = extract_dense_pose(alignment.reference_aligned_path)
+    dense_pose_user_frames = extract_dense_pose(alignment.user_aligned_path)
     result = build_analysis_result(
         video_url=video_url,
         similarity_report=similarity_report,
         phase_info=alignment.phase_info,
-        dense_pose_frames=dense_pose_frames,
-        aligned_user_video_path=alignment.user_aligned_path,
+        dense_pose_reference_frames=dense_pose_reference_frames,
+        dense_pose_user_frames=dense_pose_user_frames,
+        aligned_timeline_video_path=alignment.reference_aligned_path,
     )
     _save_json(workspace / "analysis_report.json", result.model_dump())
     return result.model_dump()
@@ -168,11 +172,15 @@ def _convert_phase_timestamps_to_original_time(
     phases: dict[str, dict[str, float | str]],
     *,
     original_fps: float,
+    slow_factor: float,
 ) -> dict[str, dict[str, float | str]]:
     """slow-video phase 타임스탬프를 원본 영상 시간축으로 되돌린다."""
+    if slow_factor <= 0:
+        raise ValueError(f"slow_factor must be positive: {slow_factor}")
+
     converted: dict[str, dict[str, float | str]] = {}
     for phase_name, payload in phases.items():
-        original_ms = float(payload["timestamp_ms"]) / original_fps
+        original_ms = float(payload["timestamp_ms"]) / slow_factor
         converted[phase_name] = {
             "timestamp": ms_to_ts(original_ms, original_fps),
             "timestamp_ms": original_ms,
@@ -281,17 +289,38 @@ def _is_complete_callback_response_valid(response: httpx.Response) -> bool:
     """완료 콜백 응답이 명세와 일치하는지 검증한다."""
     try:
         payload = response.json()
+    except httpx.ResponseNotRead:
+        # Streaming body가 읽히지 않은 상태에서는 스키마 검증을 진행할 수 없다.
+        logger.warning("complete callback response body is unread (streaming response)")
+        return False
     except ValueError:
+        # json.JSONDecodeError는 ValueError 하위 타입이다.
+        logger.warning("complete callback response body is not valid JSON")
+        return False
+
+    if not isinstance(payload, dict):
+        logger.warning(
+            "complete callback response payload must be an object: got=%s",
+            type(payload).__name__,
+        )
         return False
 
     message = payload.get("message")
     data = payload.get("data")
-    return (
+    is_valid = (
         payload.get("status") == "OK"
         and payload.get("code") == 200
         and isinstance(message, str)
         and data is None
     )
+    if not is_valid:
+        logger.warning(
+            "complete callback response schema mismatch: status=%r code=%r data_type=%s",
+            payload.get("status"),
+            payload.get("code"),
+            type(data).__name__,
+        )
+    return is_valid
 
 
 def _execute_sub_analysis(
