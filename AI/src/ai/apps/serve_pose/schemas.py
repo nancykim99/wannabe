@@ -48,6 +48,64 @@ class SubAnalysisStartAccepted(BaseModel):
     status: str = "accepted"
 
 
+class TotalAnalysisStartRequest(BaseModel):
+    """Total 분석 시작 요청."""
+
+    model_config = ConfigDict(
+        populate_by_name=True,
+        json_schema_extra={
+            "example": {
+                "total_analysis_id": "8f2a1b3c-e29b-41d4-a716-446655440000",
+                "s3_bucket": "total",
+                "s3_key": "total/user-1/8f2a1b3c/serve.mp4",
+                "player_info": {
+                    "serve_start_time": 1.23,
+                    "player_index": 0,
+                    "keypoints": [],
+                },
+                "wannabe_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "wannabe_name": "Carlos Alcaraz",
+                "wannabe_handedness": "RIGHT",
+            }
+        },
+    )
+
+    total_analysis_id: UUID
+    s3_bucket: str
+    s3_key: str
+    player_info: dict[str, Any]
+    wannabe_id: UUID
+    wannabe_name: str
+    wannabe_handedness: WannabeHandedness
+
+
+class TotalAnalysisStartAccepted(BaseModel):
+    """즉시 반환되는 total-start 202 응답."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    total_analysis_id: UUID
+    status: str = "accepted"
+
+
+class BestWorst(StrEnum):
+    BEST1 = "BEST1"
+    BEST2 = "BEST2"
+    BEST3 = "BEST3"
+    WORST1 = "WORST1"
+    WORST2 = "WORST2"
+    WORST3 = "WORST3"
+
+
+class ClipUploadForm(BaseModel):
+    """BE multipart 업로드 시작 호출에 필요한 clip 메타데이터."""
+
+    file_name: str
+    best_worst: BestWorst
+    part_count: int = Field(ge=1)
+    local_clip_path: str | None = None
+
+
 class VideoSection(BaseModel):
     """callback payload에 포함되는 원본 영상 메타데이터."""
 
