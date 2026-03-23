@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.ssafy.wannabe.common.exception.BusinessException;
@@ -18,6 +19,8 @@ import com.ssafy.wannabe.common.response.ApiResponse;
 import com.ssafy.wannabe.domain.analysis.dto.request.SubAnalysisCompleteRequest;
 import com.ssafy.wannabe.domain.analysis.dto.request.TotalAnalysisCompleteRequest;
 import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisDetailResponse;
+import com.ssafy.wannabe.domain.analysis.dto.response.TotalAnalysisListResponse;
+import com.ssafy.wannabe.domain.analysis.entity.enums.AnalysisStatus;
 import com.ssafy.wannabe.domain.analysis.service.AnalysisService;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -40,6 +43,76 @@ public class AnalysisController {
 
 	@Value("${ai.api-key}")
 	private String aiApiKey;
+
+	@Operation(
+		summary = "전체 분석 목록 조회",
+		description = """
+			total_analyses 테이블에서 user_id 기준 분석 목록을 조회합니다.
+			
+			- page 기본값: 0
+			- size 기본값: 20
+			- status 허용값: PROCESSING | SUCCEEDED | FAILED
+			- 정렬: created_at DESC
+			"""
+	)
+	@ApiResponses({
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(
+			responseCode = "200",
+			description = "분석 목록 조회 성공"
+		),
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(
+			responseCode = "400",
+			description = "잘못된 요청 (X-User-Id 형식 오류, page/size 오류, status 허용값 오류)",
+			content = @Content(schema = @Schema())
+		)
+	})
+	@GetMapping
+	public ResponseEntity<ApiResponse<TotalAnalysisListResponse>> getTotalAnalyses(
+		@Parameter(
+			name = "X-User-Id",
+			description = "요청 사용자 UUID",
+			required = true,
+			in = ParameterIn.HEADER,
+			schema = @Schema(type = "string", format = "uuid")
+		)
+		@RequestHeader("X-User-Id") String xUserId,
+		@Parameter(
+			name = "page",
+			description = "페이지 번호 (0-base)",
+			in = ParameterIn.QUERY,
+			schema = @Schema(type = "integer", defaultValue = "0", minimum = "0")
+		)
+		@RequestParam(name = "page", defaultValue = "0") int page,
+		@Parameter(
+			name = "size",
+			description = "페이지 크기",
+			in = ParameterIn.QUERY,
+			schema = @Schema(type = "integer", defaultValue = "20", minimum = "1")
+		)
+		@RequestParam(name = "size", defaultValue = "20") int size,
+		@Parameter(
+			name = "status",
+			description = "상태 필터",
+			in = ParameterIn.QUERY,
+			schema = @Schema(
+				type = "string",
+				allowableValues = {"PROCESSING", "SUCCEEDED", "FAILED"}
+			)
+		)
+		@RequestParam(name = "status", required = false) String status
+	) {
+		UUID requestUserId = parseUserId(xUserId);
+		AnalysisStatus parsedStatus = parseListStatus(status);
+
+		TotalAnalysisListResponse response = analysisService.getTotalAnalyses(
+			requestUserId,
+			page,
+			size,
+			parsedStatus
+		);
+
+		return ResponseEntity.ok(ApiResponse.ok("분석 목록 조회 성공", response));
+	}
 
 	// ── 클립 분석 상세 조회 ───────────────────────────────────────────────────
 
@@ -161,5 +234,31 @@ public class AnalysisController {
 
 		analysisService.completeTotalAnalysis(totalAnalysisId, request);
 		return ResponseEntity.ok(ApiResponse.ok("분석 완료 처리 성공", null));
+	}
+
+	private UUID parseUserId(String xUserId) {
+		try {
+			return UUID.fromString(xUserId);
+		} catch (IllegalArgumentException e) {
+			throw new BusinessException(ErrorCode.INVALID_INPUT);
+		}
+	}
+
+	private AnalysisStatus parseListStatus(String status) {
+		if (status == null) {
+			return null;
+		}
+
+		try {
+			AnalysisStatus parsed = AnalysisStatus.valueOf(status);
+			if (parsed != AnalysisStatus.PROCESSING
+				&& parsed != AnalysisStatus.SUCCEEDED
+				&& parsed != AnalysisStatus.FAILED) {
+				throw new BusinessException(ErrorCode.INVALID_INPUT);
+			}
+			return parsed;
+		} catch (IllegalArgumentException e) {
+			throw new BusinessException(ErrorCode.INVALID_INPUT);
+		}
 	}
 }

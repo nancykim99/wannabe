@@ -6,9 +6,22 @@ import com.ssafy.wannabe.domain.analysis.dto.request.SubAnalysisCompleteRequest;
 import com.ssafy.wannabe.domain.analysis.dto.request.TotalAnalysisCompleteRequest;
 import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisDetailResponse;
 import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisUploadInfo;
+import com.ssafy.wannabe.domain.analysis.dto.response.TotalAnalysisListResponse;
 import com.ssafy.wannabe.domain.analysis.dto.response.TotalAnalysisUploadInfo;
+import com.ssafy.wannabe.domain.analysis.entity.enums.AnalysisStatus;
 
 public interface AnalysisService {
+
+	/**
+	 * 전체 분석 목록 조회
+	 *
+	 * @param requestUserId 요청 사용자 ID
+	 * @param page          페이지 번호 (0-base)
+	 * @param size          페이지 크기
+	 * @param status        상태 필터 (PROCESSING | SUCCEEDED | FAILED), null 허용
+	 * @return 분석 목록 응답
+	 */
+	TotalAnalysisListResponse getTotalAnalyses(UUID requestUserId, int page, int size, AnalysisStatus status);
 
 	/**
 	 * 클립 분석 상세 조회
