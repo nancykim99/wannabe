@@ -8,12 +8,13 @@ ai-deploy:
   script:
     - cd /project
     - git config --global --add safe.directory /project
-    - git pull origin $CI_COMMIT_BRANCH
     - cd INFRA
     - docker compose -f docker-compose.ai.yml up -d --build
   rules:
     - if: '$CI_COMMIT_BRANCH =~ /^release\//'
       changes:
         - AI/**/*
+        - INFRA/docker-compose.ai.yml
+        - .gitlab/ci/ai/*
   tags:
     - docker

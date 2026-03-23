@@ -9,5 +9,7 @@ be-lint:
     - if: '$CI_COMMIT_BRANCH'
       changes:
         - BE/**/*
+        - INFRA/docker-compose.backend.yml
+        - .gitlab/ci/be/*
   tags:
     - docker

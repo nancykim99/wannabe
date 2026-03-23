@@ -9,6 +9,8 @@ ai-lint:
     - if: '$CI_COMMIT_BRANCH'
       changes:
         - AI/**/*
+        - INFRA/docker-compose.ai.yml
+        - .gitlab/ci/ai/*
   tags:
     - docker
 
