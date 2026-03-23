@@ -1,5 +1,6 @@
 ai-deploy:
   stage: deploy
+  needs: []
   image: docker:24.0.5
   variables:
     DOCKER_HOST: unix:///var/run/docker.sock
@@ -12,9 +13,5 @@ ai-deploy:
     - docker compose -f docker-compose.ai.yml up -d --build
   rules:
     - if: '$CI_COMMIT_BRANCH =~ /^release\//'
-      changes:
-        - AI/**/*
-        - INFRA/docker-compose.ai.yml
-        - .gitlab/ci/ai/*
   tags:
     - docker
