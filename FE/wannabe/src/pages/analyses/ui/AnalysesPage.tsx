@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   View,
   Text,
@@ -15,7 +16,6 @@ import { NoAnalysesView } from './NoAnalysesView';
 import type { AnalysisListItemDto } from '@/entities/analysis/types/analysisList';
 import { styles } from './AnalysesPage.styles';
 
-const NAV_HEIGHT = 75;
 const ITEM_HEIGHT = 68 + 10; // height + marginBottom
 const LIST_MAX_HEIGHT = 6 * ITEM_HEIGHT + 8; // 6 items + paddingTop
 
@@ -24,7 +24,7 @@ export function AnalysesPage() {
     useAnalysesList();
   const { nickname } = useUserMe();
   const insets = useSafeAreaInsets();
-  const bottomSpacing = NAV_HEIGHT + insets.bottom;
+  const [isAtEnd, setIsAtEnd] = useState(false);
 
   if (isLoading && items.length === 0) {
     return (
@@ -69,8 +69,10 @@ export function AnalysesPage() {
           }
           contentContainerStyle={[styles.listContent, { paddingBottom: 40 }]}
           onEndReached={() => {
+            setIsAtEnd(true);
             if (hasMore && !isFetchingMore) fetchMore();
           }}
+          onScrollBeginDrag={() => setIsAtEnd(false)}
           onEndReachedThreshold={0.2}
           showsVerticalScrollIndicator={false}
           refreshControl={
@@ -84,22 +86,22 @@ export function AnalysesPage() {
         />
       </View>
 
-      {items.length > 6 && (
+      {items.length > 6 && !isAtEnd && (
         <>
           <LinearGradient
             colors={['transparent', 'rgba(15,27,42,0.92)']}
-            style={[styles.bottomBlur, { bottom: bottomSpacing + 100 }]}
+            style={[styles.bottomBlur, { bottom: 100 }]}
             pointerEvents="none"
           />
           <LinearGradient
             colors={['rgba(223,255,0,0)', 'rgba(223,255,0,1)']}
-            style={[styles.bottomFade, { bottom: bottomSpacing }]}
+            style={[styles.bottomFade, { bottom: 0 }]}
             pointerEvents="none"
           />
         </>
       )}
 
-      <View style={{ height: bottomSpacing }} />
+      <View style={{ height: insets.bottom }} />
     </View>
   );
 }

@@ -8,9 +8,9 @@ type Params = {
   subAnalysisId?: string;
 };
 
-export const STATIC_USER_ID = 'eb3246ac-9747-4216-b5cb-103231611cca';
-export const STATIC_TOTAL_ANALYSIS_ID = '8f2a1b3c-e29b-41d4-a716-446655440000';
-export const STATIC_SUB_ANALYSIS_ID = 'dddddddd-0000-0000-0000-000000000001';
+export const STATIC_USER_ID = 'aaaaaaaa-0000-0000-0000-000000000001';
+export const STATIC_TOTAL_ANALYSIS_ID = 'cccccccc-0000-0000-0000-000000000555';
+export const STATIC_SUB_ANALYSIS_ID = 'dddddddd-0000-0000-0000-000000000444';
 
 export function useAnalysisDetailPage({ totalAnalysisId, subAnalysisId }: Params) {
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
