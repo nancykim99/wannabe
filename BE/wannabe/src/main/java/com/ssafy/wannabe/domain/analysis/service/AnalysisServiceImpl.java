@@ -1,7 +1,11 @@
 package com.ssafy.wannabe.domain.analysis.service;
 
+import java.util.List;
 import java.util.UUID;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -12,6 +16,8 @@ import com.ssafy.wannabe.domain.analysis.dto.request.SubAnalysisCompleteRequest;
 import com.ssafy.wannabe.domain.analysis.dto.request.TotalAnalysisCompleteRequest;
 import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisDetailResponse;
 import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisUploadInfo;
+import com.ssafy.wannabe.domain.analysis.dto.response.TotalAnalysisListItemResponse;
+import com.ssafy.wannabe.domain.analysis.dto.response.TotalAnalysisListResponse;
 import com.ssafy.wannabe.domain.analysis.dto.response.TotalAnalysisUploadInfo;
 import com.ssafy.wannabe.domain.analysis.entity.SubAnalyses;
 import com.ssafy.wannabe.domain.analysis.entity.TotalAnalyses;
@@ -19,6 +25,7 @@ import com.ssafy.wannabe.domain.analysis.entity.enums.AnalysisCallbackStatus;
 import com.ssafy.wannabe.domain.analysis.entity.enums.AnalysisStatus;
 import com.ssafy.wannabe.domain.analysis.repository.SubAnalysisRepository;
 import com.ssafy.wannabe.domain.analysis.repository.TotalAnalysisRepository;
+import com.ssafy.wannabe.domain.user.service.UserService;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -32,11 +39,41 @@ public class AnalysisServiceImpl implements AnalysisService {
 	// ── 같은 도메인(analysis) 의 Repository 만 직접 주입 ─────────────────────
 	private final SubAnalysisRepository subAnalysisRepository;
 	private final TotalAnalysisRepository totalAnalysisRepository;
-
+	
 	// ── 다른 도메인 데이터가 필요하면 해당 도메인 Service 를 주입 ─────────────
 	// (현재는 S3 공통 유틸만 사용)
 	private final S3PresignService s3PresignService;
+	private final UserService userService;
 	// ── 클립 분석 상세 조회 ───────────────────────────────────────────────────
+
+	@Override
+	public TotalAnalysisListResponse getTotalAnalyses(UUID requestUserId, int page, int size, AnalysisStatus status) {
+		// 1) page/size 기본 유효성 검증
+		//    - page: 0 이상
+		//    - size: 1 이상
+		if (page < 0 || size < 1) {
+			throw new BusinessException(ErrorCode.INVALID_INPUT);
+		}
+
+		// 2) 요청 사용자 존재 여부를 user 도메인 service를 통해 확인
+		userService.validateUserExists(requestUserId);
+
+		// 3) createdAt 내림차순으로 페이징 조건 구성
+		PageRequest pageRequest = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
+
+		// 4) status가 없으면 전체, 있으면 상태 필터를 적용해 조회
+		Page<TotalAnalyses> totalAnalysisPage = (status == null)
+			? totalAnalysisRepository.findAllByUserId(requestUserId, pageRequest)
+			: totalAnalysisRepository.findAllByUserIdAndStatus(requestUserId, status, pageRequest);
+
+		// 5) 엔티티 목록을 API 응답 DTO로 변환
+		List<TotalAnalysisListItemResponse> content = totalAnalysisPage.getContent().stream()
+			.map(TotalAnalysisListItemResponse::from)
+			.toList();
+
+		// 6) content + totalElements 형태로 최종 응답 생성
+		return TotalAnalysisListResponse.of(content, totalAnalysisPage.getTotalElements());
+	}
 
 	@Override
 	public SubAnalysisDetailResponse getSubAnalysisDetail(UUID requestUserId, UUID subAnalysisId) {

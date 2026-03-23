@@ -1,9 +1,12 @@
-package com.ssafy.wannabe.domain.analysis.repository;
+﻿package com.ssafy.wannabe.domain.analysis.repository;
 
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -17,6 +20,16 @@ public interface TotalAnalysisRepository extends JpaRepository<TotalAnalyses, UU
 
 	// 앱 킬 후 재진입 시 중단된 업로드 복구용
 	List<TotalAnalyses> findAllByUserIdAndStatus(UUID userId, AnalysisStatus status);
+
+	// GET /analyses 목록 조회용 (페이징)
+	// wannabe_name 매핑 시 N+1을 피하기 위해 wannabe 연관 엔티티를 함께 로딩
+	@EntityGraph(attributePaths = "wannabe")
+	Page<TotalAnalyses> findAllByUserId(UUID userId, Pageable pageable);
+
+	// GET /analyses 목록 조회용 (페이징 + 상태 필터)
+	// wannabe_name 매핑 시 N+1을 피하기 위해 wannabe 연관 엔티티를 함께 로딩
+	@EntityGraph(attributePaths = "wannabe")
+	Page<TotalAnalyses> findAllByUserIdAndStatus(UUID userId, AnalysisStatus status, Pageable pageable);
 
 	// upload-complete 통보 시 s3_key 기준 레코드 조회 (wannabe 정보까지 한 번에 FETCH JOIN)
 	@Query("""

@@ -1,0 +1,21 @@
+be-deploy:
+  stage: deploy
+  image: docker:24.0.5
+  variables:
+    DOCKER_HOST: unix:///var/run/docker.sock
+  before_script:
+    - apk add --no-cache git
+  script:
+    - cd /project
+    - git config --global --add safe.directory /project
+    - cd INFRA
+    - docker compose -f docker-compose.backend.yml up -d --build
+  rules:
+    - if: '$CI_COMMIT_BRANCH =~ /^release\//'
+      changes:
+        - BE/**/*
+        - INFRA/docker-compose.backend.yml
+        - .gitlab/ci/be/*
+  tags:
+    - docker
+

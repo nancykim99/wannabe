@@ -7,14 +7,15 @@ export const styles = StyleSheet.create({
     left: 0,
     right: 0,
     zIndex: 10,
-    alignItems: 'center',
+    alignItems: 'flex-start',
   },
   titleBlock: {
     paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingVertical: 5,
+    paddingLeft: 20,
   },
   title: {
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: '700',
     color: '#FFFFFF',
   },

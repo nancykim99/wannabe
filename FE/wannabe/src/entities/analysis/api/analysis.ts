@@ -59,6 +59,7 @@ export async function fetchAnalysisDetail(analysisId: string): Promise<{
 }
 
 export async function fetchSubAnalysisDetail(
+  _totalAnalysisId: string,
   subAnalysisId: string,
   options?: FetchSubAnalysisDetailOptions,
 ): Promise<{

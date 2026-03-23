@@ -21,6 +21,12 @@ class Settings(BaseSettings):
     weights_dir: str = "weights"
     serve_pose_reference_dir: str = "serve_pose/references"
     serve_pose_analysis_dir: str = "serve_pose/analyses"
+    serve_pose_callback_base_url: str | None = None
+    s3_endpoint_url: str | None = None
+    s3_access_key_id: str | None = None
+    s3_secret_access_key: str | None = None
+    s3_region_name: str = "us-east-1"
+    s3_addressing_style: str = "path"
     serve_pose_slow_factor: float | None = Field(default=None, gt=0)
 
     # TODO: 추후 변경 필요
