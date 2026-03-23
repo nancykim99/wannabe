@@ -22,7 +22,7 @@ export function useGoogleLogin(onSuccess: () => void) {
       const userInfo = await GoogleSignin.signIn();
       const idToken = userInfo.data?.idToken;
 
-      console.log('✅ idToken 수신:', idToken?.slice(0, 30) + '...');
+      console.log('✅ idToken 수신 완료');
 
       if (!idToken) {
         console.error('❌ idToken 없음');
