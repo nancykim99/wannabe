@@ -12,9 +12,5 @@ ai-deploy:
     - docker compose -f docker-compose.ai.yml up -d --build
   rules:
     - if: '$CI_COMMIT_BRANCH =~ /^release\//'
-      changes:
-        - AI/**/*
-        - INFRA/docker-compose.ai.yml
-        - .gitlab/ci/ai/*
   tags:
     - docker

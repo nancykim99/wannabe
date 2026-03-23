@@ -12,10 +12,6 @@ be-deploy:
     - docker compose -f docker-compose.backend.yml up -d --build
   rules:
     - if: '$CI_COMMIT_BRANCH =~ /^release\//'
-      changes:
-        - BE/**/*
-        - INFRA/docker-compose.backend.yml
-        - .gitlab/ci/be/*
   tags:
     - docker
 
