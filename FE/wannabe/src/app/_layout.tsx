@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { View } from 'react-native';
 import { Stack } from 'expo-router';
 import BottomNavBar from '@/shared/ui/bottom-nav/BottomNavBar';
