@@ -2,7 +2,7 @@ package com.ssafy.wannabe.domain.user.service;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.*;
+import static org.mockito.BDDMockito.*;
 
 import java.time.LocalDateTime;
 import java.util.Optional;
@@ -15,11 +15,14 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.http.HttpStatus;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import com.ssafy.wannabe.domain.user.dto.request.RegisterUserRequest;
+import com.ssafy.wannabe.common.exception.BusinessException;
+import com.ssafy.wannabe.common.exception.ErrorCode;
+import com.ssafy.wannabe.domain.user.dto.response.GoogleUserInfo;
+import com.ssafy.wannabe.domain.user.dto.response.UserMeResponse;
 import com.ssafy.wannabe.domain.user.entity.User;
+import com.ssafy.wannabe.domain.user.entity.enums.OAuthProvider;
 import com.ssafy.wannabe.domain.user.repository.UserRepository;
 
 @ExtendWith(MockitoExtension.class)
@@ -32,63 +35,115 @@ class UserServiceImplTest {
 	@InjectMocks
 	private UserServiceImpl userService;
 
-	private static final UUID USER_ID = UUID.fromString("550e8400-e29b-41d4-a716-446655440000");
+	private static final UUID USER_ID = UUID.fromString("aaaaaaaa-0000-0000-0000-000000000001");
 
-	// BaseEntity의 createdAt/updatedAt은 JPA가 주입하므로 ReflectionTestUtils로 세팅
 	private User makeUser() {
-		User user = User.builder().id(USER_ID).build();
-		ReflectionTestUtils.setField(user, "createdAt", LocalDateTime.now());
-		ReflectionTestUtils.setField(user, "updatedAt", LocalDateTime.now());
+		User user = User.builder()
+			.id(USER_ID)
+			.provider(OAuthProvider.GOOGLE)
+			.providerId("google-123")
+			.email("test@example.com")
+			.nickname("테스트유저")
+			.build();
+		ReflectionTestUtils.setField(user, "createdAt", LocalDateTime.of(2024, 1, 1, 0, 0, 0));
 		return user;
 	}
 
+	// ════════════════════════════════════════════════════════════════════════
+	// 1. getMe()
+	// ════════════════════════════════════════════════════════════════════════
+
 	@Nested
-	@DisplayName("유저 등록")
-	class Register {
+	@DisplayName("내 정보 조회 (getMe)")
+	class GetMe {
 
 		@Test
-		@DisplayName("신규 사용자 → save 호출, CREATED 반환")
-		void register_신규사용자_등록_CREATED반환() {
-			RegisterUserRequest request = new RegisterUserRequest(USER_ID);
-			User savedUser = makeUser();
+		@DisplayName("존재하는 userId → UserMeResponse 반환")
+		void getMe_존재하는유저_응답반환() {
+			User user = makeUser();
+			given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));
 
-			when(userRepository.findById(USER_ID)).thenReturn(Optional.empty());
-			when(userRepository.save(any(User.class))).thenReturn(savedUser);
+			UserMeResponse response = userService.getMe(USER_ID);
 
-			UserService.RegisterResult result = userService.register(request);
-
-			// RegisterResult(response, httpStatus) 순서
-			assertThat(result.httpStatus()).isEqualTo(HttpStatus.CREATED);
-			assertThat(result.response().userId()).isEqualTo(USER_ID);
-			assertThat(result.response().status()).isEqualTo("ACTIVE");
-			verify(userRepository).save(any(User.class));
+			assertThat(response.id()).isEqualTo(USER_ID);
+			assertThat(response.email()).isEqualTo("test@example.com");
+			assertThat(response.nickname()).isEqualTo("테스트유저");
+			assertThat(response.provider()).isEqualTo(OAuthProvider.GOOGLE);
 		}
 
 		@Test
-		@DisplayName("기존 사용자 → save 미호출, OK 반환")
-		void register_기존사용자_조회_OK반환() {
-			RegisterUserRequest request = new RegisterUserRequest(USER_ID);
+		@DisplayName("존재하지 않는 userId → USER_NOT_FOUND 예외")
+		void getMe_존재하지않는유저_예외() {
+			given(userRepository.findById(USER_ID)).willReturn(Optional.empty());
+
+			assertThatThrownBy(() -> userService.getMe(USER_ID))
+				.isInstanceOf(BusinessException.class)
+				.satisfies(e ->
+					assertThat(((BusinessException) e).getErrorCode())
+						.isEqualTo(ErrorCode.USER_NOT_FOUND));
+		}
+	}
+
+	// ════════════════════════════════════════════════════════════════════════
+	// 2. findOrCreateUser()
+	// ════════════════════════════════════════════════════════════════════════
+
+	@Nested
+	@DisplayName("유저 조회 또는 생성 (findOrCreateUser)")
+	class FindOrCreateUser {
+
+		private final GoogleUserInfo userInfo =
+			new GoogleUserInfo("google-123", "test@example.com", "테스트유저");
+
+		@Test
+		@DisplayName("기존 유저 → save 호출 없이 기존 유저 반환")
+		void findOrCreateUser_기존유저_반환() {
 			User existingUser = makeUser();
+			given(userRepository.findByProviderAndProviderId(OAuthProvider.GOOGLE, "google-123"))
+				.willReturn(Optional.of(existingUser));
 
-			when(userRepository.findById(USER_ID)).thenReturn(Optional.of(existingUser));
+			User result = userService.findOrCreateUser(OAuthProvider.GOOGLE, userInfo);
 
-			UserService.RegisterResult result = userService.register(request);
-
-			assertThat(result.httpStatus()).isEqualTo(HttpStatus.OK);
-			assertThat(result.response().userId()).isEqualTo(USER_ID);
-			assertThat(result.response().status()).isEqualTo("ACTIVE");
+			assertThat(result.getId()).isEqualTo(USER_ID);
 			verify(userRepository, never()).save(any(User.class));
 		}
 
 		@Test
-		@DisplayName("userId null → IllegalArgumentException 발생")
-		void register_userId_null_예외발생() {
-			RegisterUserRequest request = new RegisterUserRequest(null);
+		@DisplayName("신규 유저 → 새 유저 저장 후 반환")
+		void findOrCreateUser_신규유저_저장후반환() {
+			User savedUser = makeUser();
+			given(userRepository.findByProviderAndProviderId(OAuthProvider.GOOGLE, "google-123"))
+				.willReturn(Optional.empty());
+			given(userRepository.save(any(User.class))).willReturn(savedUser);
 
-			doThrow(IllegalArgumentException.class).when(userRepository).findById(null);
+			User result = userService.findOrCreateUser(OAuthProvider.GOOGLE, userInfo);
 
-			assertThatThrownBy(() -> userService.register(request))
-				.isInstanceOf(IllegalArgumentException.class);
+			assertThat(result.getEmail()).isEqualTo("test@example.com");
+			verify(userRepository).save(any(User.class));
+		}
+	}
+
+	@Nested
+	@DisplayName("유저 존재 검증 (validateUserExists)")
+	class ValidateUserExists {
+
+		@Test
+		@DisplayName("존재하는 userId는 예외 없이 통과한다")
+		void validateUserExists_success() {
+			given(userRepository.findById(USER_ID)).willReturn(Optional.of(makeUser()));
+
+			assertThatCode(() -> userService.validateUserExists(USER_ID))
+				.doesNotThrowAnyException();
+		}
+
+		@Test
+		@DisplayName("존재하지 않는 userId는 USER_NOT_FOUND 예외를 던진다")
+		void validateUserExists_notFound() {
+			given(userRepository.findById(USER_ID)).willReturn(Optional.empty());
+
+			assertThatThrownBy(() -> userService.validateUserExists(USER_ID))
+				.isInstanceOf(BusinessException.class)
+				.satisfies(e -> assertThat(((BusinessException)e).getErrorCode()).isEqualTo(ErrorCode.USER_NOT_FOUND));
 		}
 	}
 }

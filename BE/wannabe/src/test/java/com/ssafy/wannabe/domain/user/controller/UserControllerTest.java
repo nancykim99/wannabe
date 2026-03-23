@@ -6,7 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-import java.time.OffsetDateTime;
+import java.time.LocalDateTime;
 import java.util.UUID;
 
 import org.junit.jupiter.api.DisplayName;
@@ -16,14 +16,14 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.data.jpa.mapping.JpaMetamodelMappingContext;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.ssafy.wannabe.domain.user.dto.response.RegisterUserResponse;
+import com.ssafy.wannabe.common.exception.BusinessException;
+import com.ssafy.wannabe.common.exception.ErrorCode;
+import com.ssafy.wannabe.domain.user.dto.response.UserMeResponse;
+import com.ssafy.wannabe.domain.user.entity.enums.OAuthProvider;
+import com.ssafy.wannabe.domain.user.entity.enums.Role;
 import com.ssafy.wannabe.domain.user.service.UserService;
-import com.ssafy.wannabe.domain.user.service.UserService.RegisterResult;
 
 @WebMvcTest(UserController.class)
 @MockBean(JpaMetamodelMappingContext.class)
@@ -33,77 +33,69 @@ class UserControllerTest {
 	@Autowired
 	private MockMvc mockMvc;
 
-	@Autowired
-	private ObjectMapper objectMapper;
-
 	@MockBean
 	private UserService userService;
 
-	private static final UUID USER_ID = UUID.fromString("550e8400-e29b-41d4-a716-446655440000");
-	private static final String BASE_URL = "/users";
+	private static final UUID USER_ID = UUID.fromString("aaaaaaaa-0000-0000-0000-000000000001");
 
-	// RegisterUserResponse(userId, status, createdAt, updatedAt)
-	private RegisterUserResponse makeResponse() {
-		return new RegisterUserResponse(
+	private UserMeResponse makeResponse() {
+		return new UserMeResponse(
 			USER_ID,
-			"ACTIVE",
-			OffsetDateTime.now(),
-			OffsetDateTime.now()
+			"test@example.com",
+			"테스트유저",
+			OAuthProvider.GOOGLE,
+			Role.USER,
+			LocalDateTime.of(2024, 1, 1, 0, 0, 0)
 		);
 	}
 
+	// ════════════════════════════════════════════════════════════════════════
+	// GET /users/me — 내 정보 조회
+	// ════════════════════════════════════════════════════════════════════════
+
 	@Nested
-	@DisplayName("유저 등록")
-	class RegisterUser {
+	@DisplayName("내 정보 조회")
+	class GetMe {
+
+		private static final String URL = "/users/me";
 
 		@Test
-		@DisplayName("신규 사용자 등록 → 201 Created")
-		void register_신규사용자_201반환() throws Exception {
-			// RegisterResult(response, httpStatus) 순서 주의
-			given(userService.register(any()))
-				.willReturn(new RegisterResult(makeResponse(), HttpStatus.CREATED));
+		@DisplayName("정상 요청 → 200 OK, 응답 필드 검증")
+		void getMe_정상_200반환() throws Exception {
+			given(userService.getMe(USER_ID)).willReturn(makeResponse());
 
-			mockMvc.perform(post(BASE_URL)
-					.contentType(MediaType.APPLICATION_JSON)
-					.content("""
-						{"user_id": "%s"}
-						""".formatted(USER_ID)))
-				.andDo(print())
-				.andExpect(status().isCreated())
-				.andExpect(jsonPath("$.code").value(201))
-				.andExpect(jsonPath("$.data.user_id").value(USER_ID.toString()))
-				.andExpect(jsonPath("$.data.status").value("ACTIVE"))
-				.andExpect(jsonPath("$.data.created_at").exists())
-				.andExpect(jsonPath("$.data.updated_at").exists());
-		}
-
-		@Test
-		@DisplayName("기존 사용자 재등록 → 200 OK (멱등성)")
-		void register_기존사용자_멱등성_200반환() throws Exception {
-			given(userService.register(any()))
-				.willReturn(new RegisterResult(makeResponse(), HttpStatus.OK));
-
-			mockMvc.perform(post(BASE_URL)
-					.contentType(MediaType.APPLICATION_JSON)
-					.content("""
-						{"user_id": "%s"}
-						""".formatted(USER_ID)))
+			mockMvc.perform(get(URL)
+					.header("X-User-Id", USER_ID.toString()))
 				.andDo(print())
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.code").value(200))
-				.andExpect(jsonPath("$.data.user_id").value(USER_ID.toString()))
-				.andExpect(jsonPath("$.data.status").value("ACTIVE"));
+				.andExpect(jsonPath("$.id").value(USER_ID.toString()))
+				.andExpect(jsonPath("$.email").value("test@example.com"))
+				.andExpect(jsonPath("$.nickname").value("테스트유저"))
+				.andExpect(jsonPath("$.provider").value("GOOGLE"))
+				.andExpect(jsonPath("$.role").value("USER"))
+				.andExpect(jsonPath("$.createdAt").exists());
 		}
 
 		@Test
-		@DisplayName("user_id 누락 → 400 Bad Request")
-		void register_userId_누락_400반환() throws Exception {
-			mockMvc.perform(post(BASE_URL)
-					.contentType(MediaType.APPLICATION_JSON)
-					.content("{}"))
+		@DisplayName("X-User-Id 헤더 누락 → 400 Bad Request")
+		void getMe_헤더누락_400반환() throws Exception {
+			mockMvc.perform(get(URL))
 				.andDo(print())
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.code").value(400));
+		}
+
+		@Test
+		@DisplayName("존재하지 않는 userId → 404 Not Found")
+		void getMe_존재하지않는유저_404반환() throws Exception {
+			given(userService.getMe(USER_ID))
+				.willThrow(new BusinessException(ErrorCode.USER_NOT_FOUND));
+
+			mockMvc.perform(get(URL)
+					.header("X-User-Id", USER_ID.toString()))
+				.andDo(print())
+				.andExpect(status().isNotFound())
+				.andExpect(jsonPath("$.code").value(404));
 		}
 	}
 }

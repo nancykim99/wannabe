@@ -4,13 +4,15 @@ import type { AnalysisPhaseDto, AnalysisTimelineDto } from '@/entities/analysis/
 import type { MotionFrame } from '@/entities/analysis/types/analysis';
 
 type Params = {
-  analysisId?: string;
+  totalAnalysisId?: string;
+  subAnalysisId?: string;
 };
 
-const STATIC_USER_ID = 'eb3246ac-9747-4216-b5cb-103231611cca';
-const STATIC_SUB_ANALYSIS_ID = 'dddddddd-0000-0000-0000-000000000001';
+export const STATIC_USER_ID = 'eb3246ac-9747-4216-b5cb-103231611cca';
+export const STATIC_TOTAL_ANALYSIS_ID = '8f2a1b3c-e29b-41d4-a716-446655440000';
+export const STATIC_SUB_ANALYSIS_ID = 'dddddddd-0000-0000-0000-000000000001';
 
-export function useAnalysisDetailPage({ analysisId }: Params) {
+export function useAnalysisDetailPage({ totalAnalysisId, subAnalysisId }: Params) {
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [timeline, setTimeline] = useState<AnalysisTimelineDto | null>(null);
   const [phases, setPhases] = useState<AnalysisPhaseDto[]>([]);
@@ -19,7 +21,7 @@ export function useAnalysisDetailPage({ analysisId }: Params) {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!analysisId) {
+    if (!totalAnalysisId || !subAnalysisId) {
       setIsLoading(false);
       setErrorMessage('analysis id가 없습니다.');
       return;
@@ -32,9 +34,11 @@ export function useAnalysisDetailPage({ analysisId }: Params) {
         setIsLoading(true);
         setErrorMessage(null);
 
-        const subAnalysisResult = await fetchSubAnalysisDetail(STATIC_SUB_ANALYSIS_ID, {
-          userId: STATIC_USER_ID,
-        });
+        const subAnalysisResult = await fetchSubAnalysisDetail(
+          STATIC_TOTAL_ANALYSIS_ID,
+          STATIC_SUB_ANALYSIS_ID,
+          { userId: STATIC_USER_ID },
+        );
 
         if (!isMounted) return;
 
@@ -61,7 +65,7 @@ export function useAnalysisDetailPage({ analysisId }: Params) {
     return () => {
       isMounted = false;
     };
-  }, [analysisId]);
+  }, [totalAnalysisId, subAnalysisId]);
 
   return {
     videoUrl,
