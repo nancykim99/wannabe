@@ -19,7 +19,6 @@ export function HeroCard({ item, analysisId }: Props) {
   const router = useRouter();
   const isBest = item.type === 'BEST';
   const accentColor = isBest ? '#DFFF00' : '#FF4B4B';
-  const badgeBg = isBest ? '#DFFF00' : '#FF4B4B';
   const badgeTextColor = isBest ? '#0a1a0a' : '#fff';
   const feedbackFallback = isBest ? '좋은 자세예요!' : '개선이 필요해요';
 
@@ -42,7 +41,7 @@ export function HeroCard({ item, analysisId }: Props) {
         pointerEvents="none"
       />
 
-      <View style={[styles.badge, { backgroundColor: badgeBg }]}>
+      <View style={[styles.badge, { backgroundColor: accentColor }]}>
         <Text style={[styles.badgeText, { color: badgeTextColor }]}>
           {item.type} {item.rank}
         </Text>

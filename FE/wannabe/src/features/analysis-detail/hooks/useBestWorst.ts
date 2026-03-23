@@ -1,9 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import type { ParsedSubAnalysis } from '@/entities/analysis/types/bestWorst';
-import {
-  STATIC_TOTAL_ANALYSIS_ID,
-  STATIC_SUB_ANALYSIS_ID,
-} from '@/features/analysis-detail/hooks/useAnalysisDetail';
+import { STATIC_SUB_ANALYSIS_ID } from '@/features/analysis-detail/hooks/useAnalysisDetail';
 
 // TODO: API 연결 후 제거
 function buildMockItems(wannabeName: string): ParsedSubAnalysis[] {
@@ -81,16 +78,22 @@ export function useBestWorst(analysisId: string, wannabeName: string) {
   const [bestItems, setBestItems] = useState<ParsedSubAnalysis[]>([]);
   const [worstItems, setWorstItems] = useState<ParsedSubAnalysis[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [error] = useState<Error | null>(null);
+  const [error, setError] = useState<Error | null>(null);
 
   const loadData = useCallback(() => {
     setIsLoading(true);
-    // TODO: API 연결 시 실제 fetch로 교체
-    // GET /api/v1/analyses/${analysisId}/sub-analyses
-    const items = buildMockItems(wannabeName);
-    setBestItems(items.filter((i) => i.type === 'BEST'));
-    setWorstItems(items.filter((i) => i.type === 'WORST'));
-    setIsLoading(false);
+    setError(null);
+    try {
+      // TODO: API 연결 시 실제 fetch로 교체
+      // GET /api/v1/analyses/${analysisId}/sub-analyses
+      const items = buildMockItems(wannabeName);
+      setBestItems(items.filter((i) => i.type === 'BEST'));
+      setWorstItems(items.filter((i) => i.type === 'WORST'));
+    } catch (e) {
+      setError(e instanceof Error ? e : new Error('데이터를 불러오지 못했습니다.'));
+    } finally {
+      setIsLoading(false);
+    }
   }, [wannabeName]);
 
   useEffect(() => {
@@ -106,5 +109,3 @@ export function useBestWorst(analysisId: string, wannabeName: string) {
     refetch: loadData,
   };
 }
-
-export { STATIC_TOTAL_ANALYSIS_ID };

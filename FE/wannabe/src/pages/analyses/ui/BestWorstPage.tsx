@@ -10,10 +10,6 @@ import {
 } from 'react-native';
 import { useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-
-if (Platform.OS === 'android') {
-  UIManager.setLayoutAnimationEnabledExperimental?.(true);
-}
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter, useLocalSearchParams } from 'expo-router';
@@ -22,6 +18,10 @@ import type { ParsedSubAnalysis } from '@/entities/analysis/types/bestWorst';
 import { HeroCard } from './HeroCard';
 import { MiniCard } from './MiniCard';
 import { styles } from './BestWorstPage.styles';
+
+if (Platform.OS === 'android') {
+  UIManager.setLayoutAnimationEnabledExperimental?.(true);
+}
 
 function SectionLabel({ type }: { type: 'BEST' | 'WORST' }) {
   const color = type === 'BEST' ? '#DFFF00' : '#FF4B4B';
