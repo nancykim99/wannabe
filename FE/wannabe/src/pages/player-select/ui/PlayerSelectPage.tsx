@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { Text, TouchableOpacity, View } from 'react-native';
+import { useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { usePlayerSelect } from '@/features/create-analysis/hooks/usePlayerSelect';
 import OverlayHeader from '@/shared/ui/header/OverlayHeader';
 import PlayerCardList from '@/widgets/player-card-list/ui/PlayerCardList';
 import { PlayerItem } from '@/widgets/player-card-list/model/types';
@@ -27,9 +29,12 @@ export default function PlayerSelectPage() {
   // 현재 선택된 플레이어 id. 초기값은 첫 번째 카드
   const [selectedId, setSelectedId] = useState<string>(MOCK_PLAYERS[0]?.id ?? '');
   const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const { savePlayer } = usePlayerSelect({ selectedId, playerList: MOCK_PLAYERS });
 
   const onPressNext = () => {
-    // TODO: 선택한 플레이어의 label, bbox를 워너비 선택 페이지로 전달
+    savePlayer();
+    router.push('/wannabe-select' as Href);
   };
 
   return (

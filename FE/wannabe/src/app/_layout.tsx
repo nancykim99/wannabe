@@ -28,12 +28,13 @@ export default function RootLayout() {
       {/* Stack이 남은 공간을 모두 차지하도록 flex: 1 View로 감쌈
           (Stack 컴포넌트 자체는 style prop을 지원하지 않음) */}
       <View style={styles.stack}>
-        <Stack screenOptions={{ headerShown: false }}>
+        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#0A0F1E' } }}>
           <Stack.Screen name="index" />
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="analyses/index" />
           <Stack.Screen name="analyses/[analysisId]/index" />
           <Stack.Screen name="analyses/[analysisId]/[itemId]" />
+          <Stack.Screen name="player-select/index" />
           <Stack.Screen name="wannabe-select/index" />
         </Stack>
       </View>
