@@ -7,6 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID
 
+import httpx
 import pytest
 
 from ai.apps.serve_pose import service
@@ -51,23 +52,34 @@ def test_build_complete_callback_url_uses_fixed_path() -> None:
 
 
 def test_complete_callback_response_validator_requires_non_empty_file_url() -> None:
-    valid_response = SimpleNamespace(
-        json=lambda: {"status": "OK", "code": 200, "data": "s3://bucket/result.json"},
+    valid_response = httpx.Response(
+        status_code=200,
+        json={"status": "OK", "code": 200, "data": "s3://bucket/result.json"},
     )
-    invalid_data_response = SimpleNamespace(
-        json=lambda: {"status": "OK", "code": 200, "data": "   "},
+    invalid_data_response = httpx.Response(
+        status_code=200,
+        json={"status": "OK", "code": 200, "data": "   "},
     )
-    invalid_schema_response = SimpleNamespace(
-        json=lambda: {"status": "OK", "code": 200, "data": None},
+    invalid_schema_response = httpx.Response(
+        status_code=200,
+        json={"status": "OK", "code": 200, "data": None},
     )
-    invalid_json_response = SimpleNamespace(
-        json=lambda: (_ for _ in ()).throw(ValueError("invalid json")),
+    invalid_json_response = httpx.Response(status_code=200, content=b"{not-a-json")
+    non_dict_payload_response = httpx.Response(
+        status_code=200,
+        json=["OK", 200, "s3://bucket/result.json"],
+    )
+    unread_stream_response = httpx.Response(
+        status_code=200,
+        stream=httpx.ByteStream(b'{"status":"OK","code":200,"data":"s3://bucket/result.json"}'),
     )
 
     assert service._is_complete_callback_response_valid(valid_response) is True
     assert service._is_complete_callback_response_valid(invalid_data_response) is False
     assert service._is_complete_callback_response_valid(invalid_schema_response) is False
     assert service._is_complete_callback_response_valid(invalid_json_response) is False
+    assert service._is_complete_callback_response_valid(non_dict_payload_response) is False
+    assert service._is_complete_callback_response_valid(unread_stream_response) is False
 
 
 def test_run_analysis_sends_success_callback_and_keeps_workspace_artifacts(
@@ -612,7 +624,10 @@ def test_analyze_video_converts_slow_phase_timestamps_before_service_align(
         "pose_2d_user": {},
         "meta": {},
     }
-    assert dense_pose_extract_calls == [workspace / "output2_aligned.mp4", workspace / "output_aligned.mp4"]
+    assert dense_pose_extract_calls == [
+        workspace / "output2_aligned.mp4",
+        workspace / "output_aligned.mp4",
+    ]
     assert build_result_kwargs["dense_pose_reference_frames"] == []
     assert build_result_kwargs["dense_pose_user_frames"] == []
     assert build_result_kwargs["aligned_timeline_video_path"] == workspace / "output2_aligned.mp4"
