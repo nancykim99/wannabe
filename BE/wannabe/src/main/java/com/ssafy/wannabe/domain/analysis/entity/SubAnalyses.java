@@ -36,7 +36,7 @@ public class SubAnalyses extends BaseEntity {
 
 	@Id
 	@GeneratedValue(strategy = GenerationType.UUID)
-	@Column(columnDefinition = "uuid ", updatable = false)
+	@Column(columnDefinition = "uuid", updatable = false)
 	private UUID id;
 
 	@ManyToOne(fetch = FetchType.LAZY)
@@ -140,5 +140,9 @@ public class SubAnalyses extends BaseEntity {
 
 	public void updateS3Key(String s3Key) {
 		this.s3Key = s3Key;
+	}
+
+	public void updateBestWorst(BestWorst bestWorst) {
+		this.bestWorst = bestWorst;
 	}
 }
