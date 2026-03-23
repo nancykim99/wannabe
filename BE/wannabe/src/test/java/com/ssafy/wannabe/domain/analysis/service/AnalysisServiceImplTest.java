@@ -114,6 +114,8 @@ class AnalysisServiceImplTest {
 			objectMapper.readTree("{\"phase_scores\":{\"trophy\":82}}")
 		);
 		given(mockSubAnalysis.getErrorMsg()).willReturn(null);
+		// totalScore 기본값 설정
+		given(mockSubAnalysis.getTotalScore()).willReturn(null);
 	}
 
 	@Nested
@@ -434,6 +436,57 @@ class AnalysisServiceImplTest {
 					AnalysisCallbackStatus.SUCCEEDED, resultJson, null
 				);
 				given(mockSubAnalysis.getStatus()).willReturn(AnalysisStatus.PROCESSING);
+				given(subAnalysisRepository.findById(SUB_ANALYSIS_ID))
+					.willReturn(Optional.of(mockSubAnalysis));
+
+				analysisService.completeSubAnalysis(SUB_ANALYSIS_ID, request);
+
+				verify(mockSubAnalysis).succeed(resultJson);
+				verify(mockSubAnalysis, never()).fail(any());
+			}
+
+			@Test
+			@DisplayName("SUCCEEDED 요청 (similarity.total_score 포함) → succeed() 호출 후 totalScore 로그 출력")
+			void completeSubAnalysis_succeeded_withTotalScore() throws Exception {
+				// similarity.total_score가 포함된 실제 AI 응답 형태의 JSON
+				JsonNode resultJson = objectMapper.readTree(
+					"{\"video\":{\"user_serve_video_s3_uri\":\"s3://sub/test.mp4\"}," +
+						"\"similarity\":{\"total_score\":85.5,\"phase_scores\":{\"trophy\":82,\"swing\":75}}," +
+						"\"feedback\":[\"팔꿈치 각도를 더 높게 유지하세요\"]}"
+				);
+				SubAnalysisCompleteRequest request = new SubAnalysisCompleteRequest(
+					AnalysisCallbackStatus.SUCCEEDED, resultJson, null
+				);
+				given(mockSubAnalysis.getStatus()).willReturn(AnalysisStatus.PROCESSING);
+				given(mockSubAnalysis.getTotalScore()).willReturn(85.5);  // succeed() 호출 후 반환값
+				given(subAnalysisRepository.findById(SUB_ANALYSIS_ID))
+					.willReturn(Optional.of(mockSubAnalysis));
+
+				analysisService.completeSubAnalysis(SUB_ANALYSIS_ID, request);
+
+				// succeed()가 올바른 resultJson으로 호출되었는지 검증
+				ArgumentCaptor<JsonNode> jsonCaptor = ArgumentCaptor.forClass(JsonNode.class);
+				verify(mockSubAnalysis).succeed(jsonCaptor.capture());
+
+				JsonNode capturedJson = jsonCaptor.getValue();
+				assertThat(capturedJson.has("similarity")).isTrue();
+				assertThat(capturedJson.get("similarity").get("total_score").asDouble()).isEqualTo(85.5);
+
+				verify(mockSubAnalysis, never()).fail(any());
+			}
+
+			@Test
+			@DisplayName("SUCCEEDED 요청 (similarity 없는 JSON) → succeed() 호출, totalScore는 null")
+			void completeSubAnalysis_succeeded_withoutSimilarity() throws Exception {
+				// similarity 필드가 없는 JSON
+				JsonNode resultJson = objectMapper.readTree(
+					"{\"phase_scores\":{\"trophy\":82},\"feedback\":[\"Good serve!\"]}"
+				);
+				SubAnalysisCompleteRequest request = new SubAnalysisCompleteRequest(
+					AnalysisCallbackStatus.SUCCEEDED, resultJson, null
+				);
+				given(mockSubAnalysis.getStatus()).willReturn(AnalysisStatus.PROCESSING);
+				given(mockSubAnalysis.getTotalScore()).willReturn(null);  // similarity 없으면 null
 				given(subAnalysisRepository.findById(SUB_ANALYSIS_ID))
 					.willReturn(Optional.of(mockSubAnalysis));
 
