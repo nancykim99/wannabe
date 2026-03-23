@@ -73,6 +73,13 @@ springdoc:
     - url: https://api.wannabe.p-e.kr/api/v1
       description: Production Server
 
+# Google OAuth
+oauth:
+  google:
+    client-id: ${GOOGLE_CLIENT_ID}
+    client-secret: ${GOOGLE_CLIENT_SECRET}
+    redirect-uri: ${GOOGLE_REDIRECT_URI}
+
 # 로깅
 logging:
   level:
