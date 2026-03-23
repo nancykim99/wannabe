@@ -14,7 +14,7 @@ export function GlassCard({ style, hasBackground = true, children }: Props) {
     <View style={[styles.wrapper, style]}>
       {hasBackground && (
         <LinearGradient
-          colors={['rgba(255,255,255,0.14)', 'rgba(255,255,255,0.06)']}
+          colors={['rgba(255,255,255,0.22)', 'rgba(255,255,255,0.08)']}
           style={StyleSheet.absoluteFill}
         />
       )}

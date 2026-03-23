@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { useAuthStore } from '@/shared/store/authStore';
-// ⚠️ TODO: mock — API 구현 후 아래 주석 해제
-// import { fetchAnalysesList } from '@/entities/analysis/api/analysisList';
+import { fetchAnalysesList } from '@/entities/analysis/api/analysisList';
 import type { AnalysisListItemDto } from '@/entities/analysis/types/analysisList';
 
 const POLL_INTERVAL_MS = 3000;
-const PAGE_SIZE = 20;
+const PAGE_SIZE = 6;
 
 type UseAnalysesListResult = {
   items: AnalysisListItemDto[];
@@ -39,79 +38,11 @@ export function useAnalysesList(): UseAnalysesListResult {
 
   const load = useCallback(
     async (pageNum = 0, append = false) => {
-      if (!userId) return null;
+      if (!userId) {
+        return null;
+      }
       try {
-        // ⚠️ TODO: mock — API 구현 후 아래 주석 해제하고 mock 제거
-        // const result = await fetchAnalysesList({ userId, page: pageNum, size: PAGE_SIZE });
-
-        const allMockItems: AnalysisListItemDto[] = [
-          {
-            total_analysis_id: '1',
-            wannabe_id: 'aaaa-0001',
-            wannabe_name: 'Carlos Alcaraz',
-            analysis_name: '알카라스처럼 서브',
-            status: 'SUCCEEDED',
-            progress_pct: 100,
-            created_at: '2026-03-18T10:00:00Z',
-          },
-          {
-            total_analysis_id: '2',
-            wannabe_id: 'aaaa-0001',
-            wannabe_name: 'Rafael Nadal',
-            analysis_name: '나달 포핸드 분석',
-            status: 'PROCESSING',
-            progress_pct: 45,
-            created_at: '2026-03-17T10:00:00Z',
-          },
-          {
-            total_analysis_id: '3',
-            wannabe_id: 'aaaa-0003',
-            wannabe_name: 'Novak Djokovic',
-            analysis_name: '조코비치 백핸드',
-            status: 'QUEUED',
-            progress_pct: 0,
-            created_at: '2026-03-16T10:00:00Z',
-          },
-          {
-            total_analysis_id: '4',
-            wannabe_id: 'aaaa-0004',
-            wannabe_name: 'Andy Murray',
-            analysis_name: '머레이 서브 분석',
-            status: 'FAILED',
-            progress_pct: null,
-            created_at: '2026-03-15T10:00:00Z',
-          },
-          {
-            total_analysis_id: '5',
-            wannabe_id: 'aaaa-0005',
-            wannabe_name: 'Daniil Medvedev',
-            analysis_name: '메드베데프 서브',
-            status: 'CANCELLED',
-            progress_pct: null,
-            created_at: '2026-03-14T10:00:00Z',
-          },
-          {
-            total_analysis_id: '6',
-            wannabe_id: 'aaaa-0001',
-            wannabe_name: 'Carlos Alcaraz',
-            analysis_name: '알카라스 2차 분석',
-            status: 'SUCCEEDED',
-            progress_pct: 100,
-            created_at: '2026-03-13T10:00:00Z',
-          },
-          {
-            total_analysis_id: '7',
-            wannabe_id: 'aaaa-0002',
-            wannabe_name: 'Rafael Nadal',
-            analysis_name: '나달 서브 2차',
-            status: 'SUCCEEDED',
-            progress_pct: 100,
-            created_at: '2026-03-12T10:00:00Z',
-          },
-        ];
-        const start = pageNum * PAGE_SIZE;
-        const pageItems = allMockItems.slice(start, start + PAGE_SIZE);
-        const result = { items: pageItems, totalElements: allMockItems.length };
+        const result = await fetchAnalysesList({ userId, page: pageNum, size: PAGE_SIZE });
 
         if (append) {
           setItems((prev) => [...prev, ...result.items]);
@@ -121,14 +52,13 @@ export function useAnalysesList(): UseAnalysesListResult {
         setTotalElements(result.totalElements);
         setError(null);
 
-        const allItems = append ? [...items, ...result.items] : result.items;
-        return allItems;
+        return result.items;
       } catch (err) {
         setError(err instanceof Error ? err : new Error('목록을 불러오지 못했습니다.'));
         return null;
       }
     },
-    [userId, items],
+    [userId],
   );
 
   const refetch = useCallback(async () => {
