@@ -4,6 +4,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import nadalImage from '@/assets/images/wannabe/Rafael_Nadal.jpg';
 import sabalenkaImage from '@/assets/images/wannabe/Aryna_Sabalenka.jpg';
+import { useSubmitAnalysis } from '@/features/create-analysis/hooks/useSubmitAnalysis';
+import { useWannabeSelect } from '@/features/create-analysis/hooks/useWannabeSelect';
 import OverlayHeader from '@/shared/ui/header/OverlayHeader';
 import WannabeCardList from '@/widgets/wannabe-card-list/ui/WannabeCardList';
 import { WannabeItem } from '@/widgets/wannabe-card-list/model/types';
@@ -26,6 +28,14 @@ export default function WannabeSelectPage() {
   const [selectedId, setSelectedId] = useState<string>(WANNABE_LIST[0].id);
   const insets = useSafeAreaInsets();
 
+  const { saveWannabe } = useWannabeSelect({ selectedId, wannabeList: WANNABE_LIST });
+  const { handleAnalyze } = useSubmitAnalysis();
+
+  const onPressAnalyze = () => {
+    saveWannabe();
+    handleAnalyze();
+  };
+
   return (
     <View style={styles.container}>
       <View style={styles.content}>
@@ -34,7 +44,8 @@ export default function WannabeSelectPage() {
       </View>
 
       <View style={[styles.footer, { paddingBottom: insets.bottom + 20 }]}>
-        <TouchableOpacity style={styles.analyzeButton} activeOpacity={0.8}>
+        {/* OnPress : 웹의 onClick 역할. 사용자가 탭했을 때 실행할 함수 전달. */}
+        <TouchableOpacity style={styles.analyzeButton} activeOpacity={0.8} onPress={onPressAnalyze}>
           <Text style={styles.analyzeButtonText}>분석</Text>
         </TouchableOpacity>
       </View>
