@@ -7,15 +7,6 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 
-class BestWorst(StrEnum):
-    BEST1 = "BEST1"
-    BEST2 = "BEST2"
-    BEST3 = "BEST3"
-    WORST1 = "WORST1"
-    WORST2 = "WORST2"
-    WORST3 = "WORST3"
-
-
 class WannabeHandedness(StrEnum):
     RIGHT = "RIGHT"
     LEFT = "LEFT"
@@ -24,17 +15,28 @@ class WannabeHandedness(StrEnum):
 class SubAnalysisStartRequest(BaseModel):
     """클립 분석 시작 요청."""
 
-    model_config = ConfigDict(populate_by_name=True)
+    model_config = ConfigDict(
+        populate_by_name=True,
+        json_schema_extra={
+            "example": {
+                "sub_analysis_id": "aabb1234-e29b-41d4-a716-446655440000",
+                "total_analysis_id": "8f2a1b3c-e29b-41d4-a716-446655440000",
+                "s3_bucket": "sub",
+                "s3_key": "sub/{totalAnalysisId}/{subAnalysisId}/clip_best1.mp4",
+                "wannabe_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "wannabe_name": "Carlos Alcaraz",
+                "wannabe_handedness": "RIGHT",
+            }
+        },
+    )
 
     sub_analysis_id: UUID
     total_analysis_id: UUID
     s3_bucket: str
     s3_key: str
-    best_worst: BestWorst
     wannabe_id: UUID
     wannabe_name: str
     wannabe_handedness: WannabeHandedness
-    callback_base_url: str
 
 
 class SubAnalysisStartAccepted(BaseModel):
@@ -145,34 +147,6 @@ class ServePoseAnalysisResult(BaseModel):
     meta: MetaSection
 
 
-class AnalysisCallbackPayload(BaseModel):
-    """callback으로 Spring Boot에 전달하는 결과 payload."""
-
-    status: Literal["SUCCEEDED", "FAILED"]
-    progress_pct: int | None = Field(default=None, ge=0, le=100)
-    result_json: dict[str, Any] | None = None
-    error_message: str | None = None
-
-    @classmethod
-    def success(
-        cls,
-        result_json: dict[str, Any],
-        *,
-        progress_pct: int = 100,
-    ) -> AnalysisCallbackPayload:
-        """성공 결과 payload를 생성한다."""
-        return cls(
-            status="SUCCEEDED",
-            progress_pct=progress_pct,
-            result_json=result_json,
-        )
-
-    @classmethod
-    def failure(cls, error_message: str) -> AnalysisCallbackPayload:
-        """실패 결과 payload를 생성한다."""
-        return cls(status="FAILED", error_message=error_message)
-
-
 class SubAnalysisCompletePayload(BaseModel):
     """서브 분석 완료 콜백 payload."""
 
@@ -199,8 +173,3 @@ class SubAnalysisCompletePayload(BaseModel):
         )
 
 
-AnalysisRequest = SubAnalysisStartRequest
-AnalysisAccepted = SubAnalysisStartAccepted
-ServePoseRequest = SubAnalysisStartRequest
-ServePoseAccepted = SubAnalysisStartAccepted
-ServePoseResult = AnalysisCallbackPayload

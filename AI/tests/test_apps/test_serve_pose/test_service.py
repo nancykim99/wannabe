@@ -13,7 +13,8 @@ from ai.apps.serve_pose import service
 from ai.apps.serve_pose.pipeline.align import SLOW_DEBUG_NAME_SUFFIX
 from ai.apps.serve_pose.pipeline.phase import ms_to_ts
 from ai.apps.serve_pose.pipeline.video import VideoMetadata
-from ai.apps.serve_pose.schemas import BestWorst, WannabeHandedness
+from ai.apps.serve_pose.schemas import WannabeHandedness
+from ai.core.config import get_settings
 
 Payload = dict[str, object]
 
@@ -25,6 +26,17 @@ CALLBACK_BASE_URL = "http://be-server:8080"
 S3_BUCKET = "sub"
 S3_KEY = "sub/8f2a1b3c/3fa85f64/clip_best1.mp4"
 TMP_DIR = Path("tests/.tmp/serve_pose_service")
+
+
+@pytest.fixture(autouse=True)
+def _configure_callback_base_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    get_settings.cache_clear()
+    monkeypatch.setenv("SERVE_POSE_CALLBACK_BASE_URL", CALLBACK_BASE_URL)
+    monkeypatch.setenv("S3_ENDPOINT_URL", "http://minio:9000")
+    monkeypatch.setenv("S3_ACCESS_KEY_ID", "minio")
+    monkeypatch.setenv("S3_SECRET_ACCESS_KEY", "miniopass")
+    yield
+    get_settings.cache_clear()
 
 
 def _complete_callback_url(sub_analysis_id: UUID = SUB_ANALYSIS_ID) -> str:
@@ -50,24 +62,60 @@ def test_build_complete_callback_url_uses_fixed_path() -> None:
     ) == _complete_callback_url()
 
 
-def test_complete_callback_response_validator_requires_non_empty_file_url() -> None:
+def test_complete_callback_response_validator_matches_new_schema() -> None:
     valid_response = SimpleNamespace(
-        json=lambda: {"status": "OK", "code": 200, "data": "s3://bucket/result.json"},
+        json=lambda: {
+            "status": "OK",
+            "code": 200,
+            "message": "클립 분석 결과가 저장되었습니다.",
+            "data": None,
+        },
     )
-    invalid_data_response = SimpleNamespace(
-        json=lambda: {"status": "OK", "code": 200, "data": "   "},
+    invalid_status_response = SimpleNamespace(
+        json=lambda: {"status": "FAILED", "code": 200, "message": "x", "data": None},
     )
-    invalid_schema_response = SimpleNamespace(
-        json=lambda: {"status": "OK", "code": 200, "data": None},
+    invalid_code_response = SimpleNamespace(
+        json=lambda: {"status": "OK", "code": 500, "message": "x", "data": None},
+    )
+    invalid_message_type_response = SimpleNamespace(
+        json=lambda: {"status": "OK", "code": 200, "message": None, "data": None},
+    )
+    invalid_data_type_response = SimpleNamespace(
+        json=lambda: {"status": "OK", "code": 200, "message": "x", "data": "not-null"},
     )
     invalid_json_response = SimpleNamespace(
         json=lambda: (_ for _ in ()).throw(ValueError("invalid json")),
     )
 
     assert service._is_complete_callback_response_valid(valid_response) is True
-    assert service._is_complete_callback_response_valid(invalid_data_response) is False
-    assert service._is_complete_callback_response_valid(invalid_schema_response) is False
+    assert service._is_complete_callback_response_valid(invalid_status_response) is False
+    assert service._is_complete_callback_response_valid(invalid_code_response) is False
+    assert service._is_complete_callback_response_valid(invalid_message_type_response) is False
+    assert service._is_complete_callback_response_valid(invalid_data_type_response) is False
     assert service._is_complete_callback_response_valid(invalid_json_response) is False
+
+
+def test_run_analysis_raises_when_callback_base_url_is_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        service,
+        "get_settings",
+        lambda: SimpleNamespace(serve_pose_callback_base_url=None),
+    )
+
+    with pytest.raises(ValueError, match="SERVE_POSE_CALLBACK_BASE_URL"):
+        asyncio.run(
+            service.run_analysis(
+                sub_analysis_id=SUB_ANALYSIS_ID,
+                total_analysis_id=TOTAL_ANALYSIS_ID,
+                s3_bucket=S3_BUCKET,
+                s3_key=S3_KEY,
+                wannabe_id=WANNABE_ID,
+                wannabe_name=WANNABE_NAME,
+                wannabe_handedness=WannabeHandedness.RIGHT,
+            )
+        )
 
 
 def test_run_analysis_sends_success_callback_and_keeps_workspace_artifacts(
@@ -77,7 +125,6 @@ def test_run_analysis_sends_success_callback_and_keeps_workspace_artifacts(
     workspace = _make_workspace()
     local_input_file = workspace / "input.mp4"
     reference_file = workspace / "reference.mp4"
-    local_input_file.write_bytes(b"video")
     captured: Payload = {}
 
     def fake_workspace(analysis_id: UUID) -> Path:
@@ -103,6 +150,16 @@ def test_run_analysis_sends_success_callback_and_keeps_workspace_artifacts(
         captured["handedness"] = handedness
         return {"video": {}, "similarity": {}, "timeline": {}, "pose_2d": {}, "meta": {}}
 
+    def fake_download_input_video_from_s3(
+        s3_bucket: str,
+        s3_key: str,
+        destination_path: Path,
+    ) -> None:
+        captured["download_bucket"] = s3_bucket
+        captured["download_key"] = s3_key
+        captured["download_destination"] = destination_path
+        destination_path.write_bytes(b"video")
+
     async def fake_send_callback_async(
         callback_url: str,
         payload: Payload,
@@ -115,6 +172,7 @@ def test_run_analysis_sends_success_callback_and_keeps_workspace_artifacts(
 
     monkeypatch.setattr(service, "ensure_analysis_workspace", fake_workspace)
     monkeypatch.setattr(service, "get_reference_video_path", fake_get_reference_video_path)
+    monkeypatch.setattr(service, "_download_input_video_from_s3", fake_download_input_video_from_s3)
     monkeypatch.setattr(service, "_analyze_video", fake_analyze_video)
     monkeypatch.setattr(service, "send_callback_async", fake_send_callback_async)
 
@@ -124,17 +182,18 @@ def test_run_analysis_sends_success_callback_and_keeps_workspace_artifacts(
             total_analysis_id=TOTAL_ANALYSIS_ID,
             s3_bucket=S3_BUCKET,
             s3_key=S3_KEY,
-            best_worst=BestWorst.BEST1,
             wannabe_id=WANNABE_ID,
             wannabe_name=WANNABE_NAME,
             wannabe_handedness=WannabeHandedness.RIGHT,
-            callback_base_url=CALLBACK_BASE_URL,
         )
     )
 
     assert captured["video_path"] == local_input_file
     assert captured["analysis_id"] == SUB_ANALYSIS_ID
     assert captured["analysis_video_url"] == f"s3://{S3_BUCKET}/{S3_KEY}"
+    assert captured["download_bucket"] == S3_BUCKET
+    assert captured["download_key"] == S3_KEY
+    assert captured["download_destination"] == local_input_file
     assert captured["reference_lookup_wannabe_id"] == WANNABE_ID
     assert captured["reference_video_path"] == reference_file
     assert captured["handedness"] == "right"
@@ -153,20 +212,27 @@ def test_run_analysis_sends_success_callback_and_keeps_workspace_artifacts(
         },
         "error_message": None,
     }
-    assert local_input_file.exists() is True
+    assert local_input_file.exists() is False
 
 
-def test_run_analysis_sends_failed_callback_when_local_clip_is_missing(
+def test_run_analysis_sends_failed_callback_when_download_fails_and_cleans_temp_file(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """로컬 입력 클립이 없으면 FAILED callback payload로 매핑해야 한다."""
+    """S3 다운로드 실패를 FAILED callback으로 매핑하고 `.part` 정리를 검증한다."""
     workspace = _make_workspace()
     local_input_file = workspace / "input.mp4"
-    if local_input_file.exists():
-        local_input_file.unlink()
+    part_file = Path(f"{local_input_file}.part")
     captured: Payload = {}
 
     monkeypatch.setattr(service, "ensure_analysis_workspace", lambda analysis_id: workspace)
+
+    def fake_download_input_video_from_s3(
+        s3_bucket: str,
+        s3_key: str,
+        destination_path: Path,
+    ) -> None:
+        part_file.write_bytes(b"partial")
+        raise RuntimeError("download exploded")
 
     async def fake_send_callback_async(
         callback_url: str,
@@ -178,6 +244,7 @@ def test_run_analysis_sends_failed_callback_when_local_clip_is_missing(
         captured["callback_kwargs"] = kwargs
         return True
 
+    monkeypatch.setattr(service, "_download_input_video_from_s3", fake_download_input_video_from_s3)
     monkeypatch.setattr(service, "send_callback_async", fake_send_callback_async)
 
     asyncio.run(
@@ -186,11 +253,9 @@ def test_run_analysis_sends_failed_callback_when_local_clip_is_missing(
             total_analysis_id=TOTAL_ANALYSIS_ID,
             s3_bucket=S3_BUCKET,
             s3_key=S3_KEY,
-            best_worst=BestWorst.BEST1,
             wannabe_id=WANNABE_ID,
             wannabe_name=WANNABE_NAME,
             wannabe_handedness=WannabeHandedness.RIGHT,
-            callback_base_url=CALLBACK_BASE_URL,
         )
     )
 
@@ -199,7 +264,67 @@ def test_run_analysis_sends_failed_callback_when_local_clip_is_missing(
     assert captured["callback_kwargs"]["retry_on_client_errors"] is False
     assert captured["payload"]["status"] == "FAILED"
     assert captured["payload"]["result_json"] is None
-    assert "Input clip not found:" in str(captured["payload"]["error_message"])
+    assert "download exploded" in str(captured["payload"]["error_message"])
+    assert local_input_file.exists() is False
+    assert part_file.exists() is False
+
+
+def test_run_analysis_normalizes_s3_key_before_download(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    workspace = _make_workspace()
+    reference_file = workspace / "reference.mp4"
+    captured: Payload = {}
+
+    monkeypatch.setattr(service, "ensure_analysis_workspace", lambda analysis_id: workspace)
+    monkeypatch.setattr(service, "get_reference_video_path", lambda wannabe_id: reference_file)
+
+    def fake_download_input_video_from_s3(
+        s3_bucket: str,
+        s3_key: str,
+        destination_path: Path,
+    ) -> None:
+        captured["download_bucket"] = s3_bucket
+        captured["download_key"] = s3_key
+        destination_path.write_bytes(b"video")
+
+    def fake_analyze_video(
+        user_video_path: Path,
+        *,
+        analysis_id: UUID,
+        video_url: str,
+        reference_video_path: Path,
+        handedness: str = "right",
+    ) -> Payload:
+        captured["analysis_video_url"] = video_url
+        return {"video": {}, "similarity": {}, "timeline": {}, "pose_2d": {}, "meta": {}}
+
+    async def fake_send_callback_async(
+        callback_url: str,
+        payload: Payload,
+        **kwargs: object,
+    ) -> bool:
+        return True
+
+    monkeypatch.setattr(service, "_download_input_video_from_s3", fake_download_input_video_from_s3)
+    monkeypatch.setattr(service, "_analyze_video", fake_analyze_video)
+    monkeypatch.setattr(service, "send_callback_async", fake_send_callback_async)
+
+    asyncio.run(
+        service.run_analysis(
+            sub_analysis_id=SUB_ANALYSIS_ID,
+            total_analysis_id=TOTAL_ANALYSIS_ID,
+            s3_bucket=S3_BUCKET,
+            s3_key=f"/{S3_KEY}",
+            wannabe_id=WANNABE_ID,
+            wannabe_name=WANNABE_NAME,
+            wannabe_handedness=WannabeHandedness.RIGHT,
+        )
+    )
+
+    assert captured["download_bucket"] == S3_BUCKET
+    assert captured["download_key"] == S3_KEY
+    assert captured["analysis_video_url"] == f"s3://{S3_BUCKET}/{S3_KEY}"
 
 
 def test_run_analysis_sends_failed_callback_when_analysis_raises(
@@ -209,7 +334,6 @@ def test_run_analysis_sends_failed_callback_when_analysis_raises(
     workspace = _make_workspace()
     local_input_file = workspace / "input.mp4"
     reference_file = workspace / "reference.mp4"
-    local_input_file.write_bytes(b"video")
     captured: Payload = {}
 
     monkeypatch.setattr(service, "ensure_analysis_workspace", lambda analysis_id: workspace)
@@ -224,6 +348,13 @@ def test_run_analysis_sends_failed_callback_when_analysis_raises(
     ) -> Payload:
         raise ValueError("analysis exploded")
 
+    def fake_download_input_video_from_s3(
+        s3_bucket: str,
+        s3_key: str,
+        destination_path: Path,
+    ) -> None:
+        destination_path.write_bytes(b"video")
+
     async def fake_send_callback_async(
         callback_url: str,
         payload: Payload,
@@ -235,6 +366,7 @@ def test_run_analysis_sends_failed_callback_when_analysis_raises(
         return True
 
     monkeypatch.setattr(service, "get_reference_video_path", lambda wannabe_id: reference_file)
+    monkeypatch.setattr(service, "_download_input_video_from_s3", fake_download_input_video_from_s3)
     monkeypatch.setattr(service, "_analyze_video", fake_analyze_video)
     monkeypatch.setattr(service, "send_callback_async", fake_send_callback_async)
 
@@ -244,11 +376,9 @@ def test_run_analysis_sends_failed_callback_when_analysis_raises(
             total_analysis_id=TOTAL_ANALYSIS_ID,
             s3_bucket=S3_BUCKET,
             s3_key=S3_KEY,
-            best_worst=BestWorst.BEST1,
             wannabe_id=WANNABE_ID,
             wannabe_name=WANNABE_NAME,
             wannabe_handedness=WannabeHandedness.RIGHT,
-            callback_base_url=CALLBACK_BASE_URL,
         )
     )
 
@@ -260,7 +390,7 @@ def test_run_analysis_sends_failed_callback_when_analysis_raises(
     assert captured["callback_url"] == _complete_callback_url()
     assert captured["callback_kwargs"]["api_key_header_name"] == "X-AI-Key"
     assert captured["callback_kwargs"]["retry_on_client_errors"] is False
-    assert local_input_file.exists() is True
+    assert local_input_file.exists() is False
 
 
 def test_run_analysis_maps_left_handedness_for_pipeline(
@@ -270,7 +400,6 @@ def test_run_analysis_maps_left_handedness_for_pipeline(
     workspace = _make_workspace()
     local_input_file = workspace / "input.mp4"
     reference_file = workspace / "reference.mp4"
-    local_input_file.write_bytes(b"video")
     captured: Payload = {}
 
     monkeypatch.setattr(service, "ensure_analysis_workspace", lambda analysis_id: workspace)
@@ -287,6 +416,13 @@ def test_run_analysis_maps_left_handedness_for_pipeline(
         captured["handedness"] = handedness
         return {"video": {}, "similarity": {}, "timeline": {}, "pose_2d": {}, "meta": {}}
 
+    def fake_download_input_video_from_s3(
+        s3_bucket: str,
+        s3_key: str,
+        destination_path: Path,
+    ) -> None:
+        destination_path.write_bytes(b"video")
+
     async def fake_send_callback_async(
         callback_url: str,
         payload: Payload,
@@ -297,6 +433,7 @@ def test_run_analysis_maps_left_handedness_for_pipeline(
         captured["callback_kwargs"] = kwargs
         return True
 
+    monkeypatch.setattr(service, "_download_input_video_from_s3", fake_download_input_video_from_s3)
     monkeypatch.setattr(service, "_analyze_video", fake_analyze_video)
     monkeypatch.setattr(service, "send_callback_async", fake_send_callback_async)
 
@@ -306,11 +443,9 @@ def test_run_analysis_maps_left_handedness_for_pipeline(
             total_analysis_id=TOTAL_ANALYSIS_ID,
             s3_bucket=S3_BUCKET,
             s3_key=S3_KEY,
-            best_worst=BestWorst.WORST1,
             wannabe_id=WANNABE_ID,
             wannabe_name=WANNABE_NAME,
             wannabe_handedness=WannabeHandedness.LEFT,
-            callback_base_url=CALLBACK_BASE_URL,
         )
     )
 
@@ -319,6 +454,7 @@ def test_run_analysis_maps_left_handedness_for_pipeline(
     assert captured["callback_kwargs"]["api_key_header_name"] == "X-AI-Key"
     assert captured["callback_kwargs"]["retry_on_client_errors"] is False
     assert captured["payload"]["error_message"] is None
+    assert local_input_file.exists() is False
 
 
 def test_analyze_video_keeps_slow_videos_when_pose_extraction_fails(
@@ -615,3 +751,4 @@ def test_analyze_video_converts_slow_phase_timestamps_before_service_align(
     assert slow_debug_align_call["name_suffix"] == SLOW_DEBUG_NAME_SUFFIX
     assert slow_debug_align_call["ref_phases"]["toss_start"]["timestamp_ms"] == 30_000.0
     assert slow_debug_align_call["target_phases"]["toss_start"]["timestamp_ms"] == 15_000.0
+

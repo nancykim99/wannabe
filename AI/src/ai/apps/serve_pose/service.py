@@ -1,10 +1,23 @@
 from __future__ import annotations
 
+import contextlib
 import json
 from pathlib import Path
 from uuid import UUID
 
 import httpx
+
+try:
+    import boto3
+    from botocore.client import BaseClient
+    from botocore.config import Config as BotoConfig
+    from botocore.exceptions import BotoCoreError, ClientError
+except ModuleNotFoundError:  # pragma: no cover - install-time dependency guard
+    boto3 = None
+    BaseClient = object
+    BotoConfig = None
+    BotoCoreError = Exception
+    ClientError = Exception
 
 from ai.apps.serve_pose.pipeline.align import SLOW_DEBUG_NAME_SUFFIX, align_videos
 from ai.apps.serve_pose.pipeline.dtw import build_dtw_path
@@ -27,12 +40,9 @@ from ai.apps.serve_pose.pipeline.reference import (
 from ai.apps.serve_pose.pipeline.result_builder import build_analysis_result
 from ai.apps.serve_pose.pipeline.score import run_scoring_analysis
 from ai.apps.serve_pose.pipeline.video import read_video_metadata, slow_video
-from ai.apps.serve_pose.schemas import (
-    BestWorst,
-    SubAnalysisCompletePayload,
-    WannabeHandedness,
-)
+from ai.apps.serve_pose.schemas import SubAnalysisCompletePayload, WannabeHandedness
 from ai.core.callback import send_callback_async
+from ai.core.config import get_settings
 from ai.core.logging import get_logger
 
 logger = get_logger(__name__)
@@ -103,6 +113,7 @@ def _analyze_video(
     user_phases = serialize_phase_markers(user_phase_markers, user_timestamps)
     save_phase_json(reference_phases, workspace / "ref_phases.json")
     save_phase_json(user_phases, workspace / "user_phases.json")
+
     reference_phases_on_original_timeline = _convert_phase_timestamps_to_original_time(
         reference_phases,
         original_fps=reference_metadata.fps,
@@ -131,6 +142,7 @@ def _analyze_video(
             fps=slow_metadata.fps,
             name_suffix=SLOW_DEBUG_NAME_SUFFIX,
         )
+
     dtw_path = build_dtw_path(reference_pose_frames, user_pose_frames)
     similarity_report = run_scoring_analysis(
         reference_pose_frames,
@@ -169,6 +181,7 @@ def _convert_phase_timestamps_to_original_time(
 
 
 def _to_pipeline_handedness(wannabe_handedness: WannabeHandedness) -> str:
+    """요청 handedness를 파이프라인 내부 표현으로 변환한다."""
     if wannabe_handedness == WannabeHandedness.LEFT:
         return "left"
     return "right"
@@ -180,6 +193,90 @@ def _build_complete_callback_url(callback_base_url: str, sub_analysis_id: UUID) 
     return f"{callback_base_url.rstrip('/')}{callback_path}"
 
 
+def _get_required_callback_base_url() -> str:
+    """완료 콜백 base URL 환경변수를 읽고 필수값 여부를 검증한다."""
+    callback_base_url = get_settings().serve_pose_callback_base_url
+    if callback_base_url is None or not callback_base_url.strip():
+        raise ValueError("SERVE_POSE_CALLBACK_BASE_URL is not configured")
+    return callback_base_url
+
+
+def _build_s3_client() -> BaseClient:
+    """MinIO(S3 API) 요청용 S3 client를 생성한다."""
+    if boto3 is None:
+        raise RuntimeError("boto3 is not installed")
+
+    settings = get_settings()
+    endpoint_url = settings.s3_endpoint_url
+    access_key_id = settings.s3_access_key_id
+    secret_access_key = settings.s3_secret_access_key
+    if endpoint_url is None or not endpoint_url.strip():
+        raise ValueError("S3_ENDPOINT_URL is not configured")
+    if access_key_id is None or not access_key_id.strip():
+        raise ValueError("S3_ACCESS_KEY_ID is not configured")
+    if secret_access_key is None or not secret_access_key.strip():
+        raise ValueError("S3_SECRET_ACCESS_KEY is not configured")
+
+    return boto3.client(
+        "s3",
+        endpoint_url=endpoint_url,
+        aws_access_key_id=access_key_id,
+        aws_secret_access_key=secret_access_key,
+        region_name=settings.s3_region_name,
+        config=BotoConfig(
+            s3={"addressing_style": settings.s3_addressing_style},
+        ),
+    )
+
+
+def _download_input_video_from_s3(
+    s3_bucket: str,
+    s3_key: str,
+    destination_path: Path,
+) -> None:
+    """S3(bucket/key) 영상을 내려받아 input.mp4로 안전하게 교체한다."""
+    bucket = s3_bucket.strip()
+    key = s3_key.lstrip("/")
+    if not bucket:
+        raise ValueError("s3_bucket must not be empty")
+    if not key:
+        raise ValueError("s3_key must not be empty")
+
+    temp_path = Path(f"{destination_path}.part")
+    temp_path.parent.mkdir(parents=True, exist_ok=True)
+    with contextlib.suppress(FileNotFoundError):
+        temp_path.unlink()
+
+    s3_client = _build_s3_client()
+    try:
+        s3_client.download_file(bucket, key, str(temp_path))
+        temp_path.replace(destination_path)
+    except (BotoCoreError, ClientError) as exc:
+        with contextlib.suppress(FileNotFoundError):
+            temp_path.unlink()
+        raise RuntimeError(f"Failed to download s3://{bucket}/{key}") from exc
+
+    logger.info(
+        "Downloaded input clip from s3: bucket=%s key=%s destination=%s",
+        bucket,
+        key,
+        destination_path,
+    )
+
+
+def _cleanup_input_video_files(input_video_path: Path) -> None:
+    """콜백 전송 완료 이후 input 영상과 .part 임시 파일을 정리한다."""
+    for path in (input_video_path, Path(f"{input_video_path}.part")):
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            continue
+        except OSError:
+            logger.warning("Failed to cleanup input artifact: path=%s", path)
+        else:
+            logger.info("Cleaned up input artifact: path=%s", path)
+
+
 def _is_complete_callback_response_valid(response: httpx.Response) -> bool:
     """완료 콜백 응답이 명세와 일치하는지 검증한다."""
     try:
@@ -187,12 +284,39 @@ def _is_complete_callback_response_valid(response: httpx.Response) -> bool:
     except ValueError:
         return False
 
+    message = payload.get("message")
     data = payload.get("data")
     return (
         payload.get("status") == "OK"
         and payload.get("code") == 200
-        and isinstance(data, str)
-        and bool(data.strip())
+        and isinstance(message, str)
+        and data is None
+    )
+
+
+def _execute_sub_analysis(
+    *,
+    sub_analysis_id: UUID,
+    s3_bucket: str,
+    normalized_s3_key: str,
+    local_video_path: Path,
+    source_video_s3_uri: str,
+    wannabe_id: UUID,
+    wannabe_handedness: WannabeHandedness,
+) -> dict[str, object]:
+    """입력 다운로드와 분석 파이프라인 실행을 담당한다."""
+    _download_input_video_from_s3(
+        s3_bucket=s3_bucket,
+        s3_key=normalized_s3_key,
+        destination_path=local_video_path,
+    )
+    reference_video_path = get_reference_video_path(wannabe_id)
+    return _analyze_video(
+        local_video_path,
+        analysis_id=sub_analysis_id,
+        video_url=source_video_s3_uri,
+        reference_video_path=reference_video_path,
+        handedness=_to_pipeline_handedness(wannabe_handedness),
     )
 
 
@@ -201,39 +325,36 @@ async def run_analysis(
     total_analysis_id: UUID,
     s3_bucket: str,
     s3_key: str,
-    best_worst: BestWorst,
     wannabe_id: UUID,
     wannabe_name: str,
     wannabe_handedness: WannabeHandedness,
-    callback_base_url: str,
 ) -> None:
     """서브 분석 단위로 serve-pose를 실행하고 callback payload를 전송한다."""
     logger.info(
-        "serve-pose analysis started: sub_analysis_id=%s total_analysis_id=%s best_worst=%s "
+        "serve-pose analysis started: sub_analysis_id=%s total_analysis_id=%s "
         "wannabe_id=%s wannabe_name=%s",
         sub_analysis_id,
         total_analysis_id,
-        best_worst.value,
         wannabe_id,
         wannabe_name,
     )
 
+    callback_base_url = _get_required_callback_base_url()
+    complete_callback_url = _build_complete_callback_url(callback_base_url, sub_analysis_id)
     workspace = ensure_analysis_workspace(sub_analysis_id)
     local_video_path = workspace / "input.mp4"
-    source_video_s3_uri = f"s3://{s3_bucket}/{s3_key.lstrip('/')}"
-    complete_callback_url = _build_complete_callback_url(callback_base_url, sub_analysis_id)
+    normalized_s3_key = s3_key.lstrip("/")
+    source_video_s3_uri = f"s3://{s3_bucket}/{normalized_s3_key}"
 
     try:
-        if not local_video_path.exists():
-            raise FileNotFoundError(f"Input clip not found: {local_video_path}")
-
-        reference_video_path = get_reference_video_path(wannabe_id)
-        result_json = _analyze_video(
-            local_video_path,
-            analysis_id=sub_analysis_id,
-            video_url=source_video_s3_uri,
-            reference_video_path=reference_video_path,
-            handedness=_to_pipeline_handedness(wannabe_handedness),
+        result_json = _execute_sub_analysis(
+            sub_analysis_id=sub_analysis_id,
+            s3_bucket=s3_bucket,
+            normalized_s3_key=normalized_s3_key,
+            local_video_path=local_video_path,
+            source_video_s3_uri=source_video_s3_uri,
+            wannabe_id=wannabe_id,
+            wannabe_handedness=wannabe_handedness,
         )
         logger.info(
             "serve-pose analysis completed: sub_analysis_id=%s local_video=%s workspace=%s",
@@ -250,16 +371,19 @@ async def run_analysis(
         )
         payload = SubAnalysisCompletePayload.failure(str(exc))
 
-    callback_succeeded = await send_callback_async(
-        complete_callback_url,
-        payload.model_dump(),
-        api_key_header_name="X-AI-Key",
-        retry_on_client_errors=False,
-        response_validator=_is_complete_callback_response_valid,
-    )
-    if not callback_succeeded:
-        logger.error(
-            "serve-pose complete callback failed: sub_analysis_id=%s url=%s",
-            sub_analysis_id,
+    try:
+        callback_succeeded = await send_callback_async(
             complete_callback_url,
+            payload.model_dump(),
+            api_key_header_name="X-AI-Key",
+            retry_on_client_errors=False,
+            response_validator=_is_complete_callback_response_valid,
         )
+        if not callback_succeeded:
+            logger.error(
+                "serve-pose complete callback failed: sub_analysis_id=%s url=%s",
+                sub_analysis_id,
+                complete_callback_url,
+            )
+    finally:
+        _cleanup_input_video_files(local_video_path)
