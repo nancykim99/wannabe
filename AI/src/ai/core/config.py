@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 
+from pydantic import Field
 from pydantic_settings import BaseSettings
 
 
@@ -20,6 +21,7 @@ class Settings(BaseSettings):
     weights_dir: str = "weights"
     serve_pose_reference_dir: str = "serve_pose/references"
     serve_pose_analysis_dir: str = "serve_pose/analyses"
+    serve_pose_slow_factor: float | None = Field(default=None, gt=0)
 
     # TODO: 추후 변경 필요
     download_timeout: int = 120  # seconds
