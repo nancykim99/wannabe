@@ -67,8 +67,8 @@ def _analyze_video(
 
     reference_slow_path = workspace / "reference_slow.mp4"
     user_slow_path = workspace / "user_slow.mp4"
-    slow_video(reference_video_path, reference_slow_path)
-    slow_video(user_video_path, user_slow_path)
+    reference_slow_metadata = slow_video(reference_video_path, reference_slow_path)
+    user_slow_metadata = slow_video(user_video_path, user_slow_path)
 
     reference_pose_frames = extract_pose_from_slow_video(reference_slow_path)
     user_pose_frames = extract_pose_from_slow_video(user_slow_path)
@@ -106,10 +106,12 @@ def _analyze_video(
     reference_phases_on_original_timeline = _convert_phase_timestamps_to_original_time(
         reference_phases,
         original_fps=reference_metadata.fps,
+        slow_factor=reference_slow_metadata.slow_factor,
     )
     user_phases_on_original_timeline = _convert_phase_timestamps_to_original_time(
         user_phases,
         original_fps=user_metadata.fps,
+        slow_factor=user_slow_metadata.slow_factor,
     )
 
     alignment = align_videos(
@@ -158,11 +160,15 @@ def _convert_phase_timestamps_to_original_time(
     phases: dict[str, dict[str, float | str]],
     *,
     original_fps: float,
+    slow_factor: float,
 ) -> dict[str, dict[str, float | str]]:
     """slow-video phase 타임스탬프를 원본 영상 시간축으로 되돌린다."""
+    if slow_factor <= 0:
+        raise ValueError(f"slow_factor must be positive: {slow_factor}")
+
     converted: dict[str, dict[str, float | str]] = {}
     for phase_name, payload in phases.items():
-        original_ms = float(payload["timestamp_ms"]) / original_fps
+        original_ms = float(payload["timestamp_ms"]) / slow_factor
         converted[phase_name] = {
             "timestamp": ms_to_ts(original_ms, original_fps),
             "timestamp_ms": original_ms,
