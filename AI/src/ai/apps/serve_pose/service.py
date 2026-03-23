@@ -186,16 +186,37 @@ def _is_complete_callback_response_valid(response: httpx.Response) -> bool:
     """완료 콜백 응답이 명세와 일치하는지 검증한다."""
     try:
         payload = response.json()
+    except httpx.ResponseNotRead:
+        # Streaming body가 읽히지 않은 상태에서는 스키마 검증을 진행할 수 없다.
+        logger.warning("complete callback response body is unread (streaming response)")
+        return False
     except ValueError:
+        # json.JSONDecodeError는 ValueError 하위 타입이다.
+        logger.warning("complete callback response body is not valid JSON")
+        return False
+
+    if not isinstance(payload, dict):
+        logger.warning(
+            "complete callback response payload must be an object: got=%s",
+            type(payload).__name__,
+        )
         return False
 
     data = payload.get("data")
-    return (
+    is_valid = (
         payload.get("status") == "OK"
         and payload.get("code") == 200
         and isinstance(data, str)
         and bool(data.strip())
     )
+    if not is_valid:
+        logger.warning(
+            "complete callback response schema mismatch: status=%r code=%r data_type=%s",
+            payload.get("status"),
+            payload.get("code"),
+            type(data).__name__,
+        )
+    return is_valid
 
 
 async def run_analysis(
