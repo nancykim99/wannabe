@@ -7,5 +7,5 @@ public enum BestWorst {
 	WORST1,
 	WORST2,
 	WORST3,
-	NULL
+	NORMAL
 }
