@@ -59,6 +59,7 @@ export async function fetchAnalysisDetail(analysisId: string): Promise<{
 }
 
 export async function fetchSubAnalysisDetail(
+  totalAnalysisId: string,
   subAnalysisId: string,
   options?: FetchSubAnalysisDetailOptions,
 ): Promise<{
@@ -73,7 +74,7 @@ export async function fetchSubAnalysisDetail(
   errorMessage: string | null;
 }> {
   const response = await client.get<SubAnalysisDetailResponseDto>(
-    `/api/v1/analyses/sub-analyses/${subAnalysisId}`,
+    `/api/v1/analyses/${totalAnalysisId}/sub-analyses/${subAnalysisId}`,
     options?.userId
       ? {
           headers: {

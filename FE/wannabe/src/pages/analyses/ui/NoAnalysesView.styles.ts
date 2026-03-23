@@ -1,0 +1,90 @@
+import { StyleSheet, Dimensions } from 'react-native';
+
+const { height: SCREEN_HEIGHT } = Dimensions.get('window');
+
+export const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: '#0f1b2a',
+  },
+  gradient: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: SCREEN_HEIGHT * 0.65,
+  },
+  logoArea: {
+    position: 'absolute',
+    top: SCREEN_HEIGHT * 0.2,
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+    gap: 12,
+  },
+  caption: {
+    fontSize: 21,
+    fontWeight: '900',
+    color: '#000000',
+  },
+  logo: {
+    width: 341,
+    height: 65,
+  },
+  scrollContent: {
+    flexGrow: 1,
+  },
+  spacer: {
+    height: SCREEN_HEIGHT,
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    paddingBottom: 48,
+    backgroundColor: 'transparent',
+  },
+  dotWrapper: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dotOuter: {
+    position: 'absolute',
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#DFFF00',
+  },
+  dotInner: {
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    backgroundColor: '#DFFF00',
+  },
+  stepsOverlay: {
+    height: SCREEN_HEIGHT,
+    justifyContent: 'flex-end',
+  },
+  stepsBottom: {
+    paddingHorizontal: 35,
+    gap: 24,
+  },
+  stepRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 16,
+  },
+  stepIcon: {
+    width: 69,
+    height: 68,
+    borderRadius: 15,
+    backgroundColor: '#DFFF00',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepText: {
+    flex: 1,
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#ffffff',
+  },
+});

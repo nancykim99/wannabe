@@ -8,14 +8,14 @@ import AnalysisAvatarOverlay from '@/widgets/analysis-avatar/ui/AnalysisAvatarOv
 import AnalysisVideoSection from '@/widgets/analysis-video/ui/AnalysisVideoSection';
 
 export default function AnalysisDetailPage() {
-  const { analysisId } = useLocalSearchParams<{ analysisId: string }>();
+  const { analysisId, itemId } = useLocalSearchParams<{ analysisId: string; itemId: string }>();
   const [isPlaying, setIsPlaying] = useState(true);
   const [currentVideoTime, setCurrentVideoTime] = useState(0);
   const [currentTimelineTime, setCurrentTimelineTime] = useState(0);
   const handleTogglePlay = () => setIsPlaying((prev) => !prev);
 
   const { videoUrl, timeline, phases, motionFrames, isLoading, errorMessage } =
-    useAnalysisDetailPage({ analysisId });
+    useAnalysisDetailPage({ totalAnalysisId: analysisId, subAnalysisId: itemId });
 
   return (
     <View style={styles.container}>
