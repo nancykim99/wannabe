@@ -1,0 +1,16 @@
+ai-build:
+  stage: build
+  image: docker:24.0.5
+  variables:
+    DOCKER_HOST: unix:///var/run/docker.sock
+  script:
+    - cd /project/INFRA
+    - docker compose -f docker-compose.ai.yml build
+  rules:
+    - if: '$CI_COMMIT_BRANCH =~ /^release\//'
+      changes:
+        - AI/**/*
+        - INFRA/docker-compose.ai.yml
+        - .gitlab/ci/ai/*
+  tags:
+    - docker
