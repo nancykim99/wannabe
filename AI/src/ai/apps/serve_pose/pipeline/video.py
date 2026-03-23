@@ -170,8 +170,7 @@ def slow_video(
     run_media_command(command, description=f"slow-video transform for {input_path.name}")
     output_size_kb = output_path.stat().st_size // 1024 if output_path.exists() else -1
     logger.info(
-        "슬로우 영상 생성 완료: input=%s output=%s original_fps=%.3f slow_factor=%.3f "
-        "size_kb=%d",
+        "슬로우 영상 생성 완료: input=%s output=%s original_fps=%.3f slow_factor=%.3f size_kb=%d",
         input_path,
         output_path,
         metadata.fps,

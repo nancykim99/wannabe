@@ -171,9 +171,7 @@ def render_pose_debug_video(
     height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
     if fps <= 0 or width <= 0 or height <= 0:
         cap.release()
-        raise RuntimeError(
-            f"디버그 메타데이터 오류: {video_path}"
-        )
+        raise RuntimeError(f"디버그 메타데이터 오류: {video_path}")
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     writer = cv2.VideoWriter(
@@ -853,8 +851,7 @@ def _resolve_tasks_model_path_legacy() -> Path:
 
     searched = ", ".join(str(path.resolve()) for path in candidate_dirs)
     raise RuntimeError(
-        "MediaPipe tasks pose landmarker 모델 파일을 찾을 수 없습니다. "
-        f"탐색한 디렉터리: {searched}"
+        f"MediaPipe tasks pose landmarker 모델 파일을 찾을 수 없습니다. 탐색한 디렉터리: {searched}"
     )
 
 
@@ -1156,9 +1153,7 @@ def _open_person_detector() -> Iterator[PersonDetector]:
     try:
         import onnxruntime as ort
     except ImportError as exc:
-        raise RuntimeError(
-            "serve-pose YOLO 사람 검출에는 onnxruntime 패키지가 필요합니다"
-        ) from exc
+        raise RuntimeError("serve-pose YOLO 사람 검출에는 onnxruntime 패키지가 필요합니다") from exc
 
     model_path = _resolve_yolo_model_path(search_dirs=search_dirs)
     try:
@@ -1258,9 +1253,7 @@ def _select_pose_candidate(
 
     max_center_y = max(item.center[1] for item in metrics)
     comparable = [
-        item
-        for item in metrics
-        if abs(item.center[1] - max_center_y) <= POSE_CENTER_Y_TIE_EPS
+        item for item in metrics if abs(item.center[1] - max_center_y) <= POSE_CENTER_Y_TIE_EPS
     ]
     selected = max(
         comparable,

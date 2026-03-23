@@ -172,5 +172,3 @@ class SubAnalysisCompletePayload(BaseModel):
             result_json=None,
             error_message=error_message,
         )
-
-

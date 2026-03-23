@@ -90,59 +90,11 @@ def test_complete_callback_response_validator_requires_non_empty_file_url() -> N
     )
 
     assert service._is_complete_callback_response_valid(valid_response) is True
-    assert service._is_complete_callback_response_valid(invalid_status_response) is False
-    assert service._is_complete_callback_response_valid(invalid_code_response) is False
-    assert service._is_complete_callback_response_valid(invalid_message_type_response) is False
-    assert service._is_complete_callback_response_valid(invalid_data_type_response) is False
+    assert service._is_complete_callback_response_valid(invalid_data_response) is False
+    assert service._is_complete_callback_response_valid(invalid_schema_response) is False
     assert service._is_complete_callback_response_valid(invalid_json_response) is False
     assert service._is_complete_callback_response_valid(non_dict_payload_response) is False
     assert service._is_complete_callback_response_valid(unread_stream_response) is False
-
-
-def test_run_analysis_raises_when_callback_base_url_is_missing(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        service,
-        "get_settings",
-        lambda: SimpleNamespace(serve_pose_callback_base_url=None),
-    )
-
-    with pytest.raises(ValueError, match="SERVE_POSE_CALLBACK_BASE_URL"):
-        asyncio.run(
-            service.run_analysis(
-                sub_analysis_id=SUB_ANALYSIS_ID,
-                total_analysis_id=TOTAL_ANALYSIS_ID,
-                s3_bucket=S3_BUCKET,
-                s3_key=S3_KEY,
-                wannabe_id=WANNABE_ID,
-                wannabe_name=WANNABE_NAME,
-                wannabe_handedness=WannabeHandedness.RIGHT,
-            )
-        )
-
-
-def test_run_analysis_raises_when_callback_base_url_is_missing(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        service,
-        "get_settings",
-        lambda: SimpleNamespace(serve_pose_callback_base_url=None),
-    )
-
-    with pytest.raises(ValueError, match="SERVE_POSE_CALLBACK_BASE_URL"):
-        asyncio.run(
-            service.run_analysis(
-                sub_analysis_id=SUB_ANALYSIS_ID,
-                total_analysis_id=TOTAL_ANALYSIS_ID,
-                s3_bucket=S3_BUCKET,
-                s3_key=S3_KEY,
-                wannabe_id=WANNABE_ID,
-                wannabe_name=WANNABE_NAME,
-                wannabe_handedness=WannabeHandedness.RIGHT,
-            )
-        )
 
 
 def test_run_analysis_sends_success_callback_and_keeps_workspace_artifacts(

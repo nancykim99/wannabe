@@ -101,7 +101,9 @@ def test_build_analysis_result_maps_report_timeline_and_pose(
         "pose_2d_user",
         "meta",
     }
-    assert payload["video"]["user_serve_video_s3_uri"] == "s3://sub/8f2a1b3c/3fa85f64/clip_best1.mp4"
+    assert (
+        payload["video"]["user_serve_video_s3_uri"] == "s3://sub/8f2a1b3c/3fa85f64/clip_best1.mp4"
+    )
     assert payload["similarity"]["total_score"] == 24.4
     assert payload["similarity"]["worst_phase"] == "finish"
     assert payload["similarity"]["worst_joint"] == "LeftKnee"
@@ -141,12 +143,8 @@ def test_build_analysis_result_maps_report_timeline_and_pose(
         "backswing",
         "finish",
     ]
-    assert payload["pose_2d_user"]["frames"][0]["landmarks"] == [
-        {"x": 0.11, "y": 0.21, "z": 0.31}
-    ]
-    assert payload["pose_2d_user"]["frames"][1]["landmarks"] == [
-        {"x": 0.51, "y": 0.61, "z": 0.71}
-    ]
+    assert payload["pose_2d_user"]["frames"][0]["landmarks"] == [{"x": 0.11, "y": 0.21, "z": 0.31}]
+    assert payload["pose_2d_user"]["frames"][1]["landmarks"] == [{"x": 0.51, "y": 0.61, "z": 0.71}]
     assert payload["pose_2d_user"]["frames"][2]["landmarks"] == []
     assert payload["meta"]["schema_version"] == "1.4.0"
     assert payload["meta"]["generated_at"].endswith("Z")

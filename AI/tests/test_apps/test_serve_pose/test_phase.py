@@ -41,7 +41,9 @@ def _capture_interpolated_series(
         captured_inputs.append(np.array(values, dtype=float))
         return np.array(values, dtype=float)
 
-    def fake_find_peaks(values: np.ndarray, prominence: float) -> tuple[np.ndarray, dict[str, object]]:
+    def fake_find_peaks(
+        values: np.ndarray, prominence: float
+    ) -> tuple[np.ndarray, dict[str, object]]:
         return np.array([], dtype=int), {}
 
     monkeypatch.setattr("scipy.ndimage.gaussian_filter1d", fake_gaussian_filter1d)
@@ -59,9 +61,7 @@ def test_detect_phase_markers_requires_two_detected_frames() -> None:
             "frame": 0,
             "timestamp_ms": 0.0,
             "detected": True,
-            "landmarks": [
-                {"x": 0.1, "y": 0.2, "z": 0.3, "visibility": 0.9} for _ in range(33)
-            ],
+            "landmarks": [{"x": 0.1, "y": 0.2, "z": 0.3, "visibility": 0.9} for _ in range(33)],
         }
     ]
 
@@ -121,7 +121,9 @@ def test_detect_phase_markers_fills_edge_gaps_with_nearest_valid_value(
 
     toss_series, swing_series = _capture_interpolated_series(monkeypatch, pose_frames)
     np.testing.assert_allclose(toss_series, np.array([2.0, 2.0, 2.0, 4.0, 6.0, 8.0, 8.0, 8.0]))
-    np.testing.assert_allclose(swing_series, np.array([20.0, 20.0, 20.0, 18.0, 16.0, 14.0, 14.0, 14.0]))
+    np.testing.assert_allclose(
+        swing_series, np.array([20.0, 20.0, 20.0, 18.0, 16.0, 14.0, 14.0, 14.0])
+    )
 
 
 def test_detect_phase_markers_raises_when_all_frames_are_missing() -> None:

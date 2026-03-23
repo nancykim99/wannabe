@@ -75,7 +75,9 @@ def main(args: list[str] | None = None) -> int:
     print(f"workspace={workspace.resolve()}")
     print(f"analysis_report={report_path}")
     print(f"user_aligned_slow_debug={slow_debug_output_paths.user_aligned_path.resolve()}")
-    print(f"reference_aligned_slow_debug={slow_debug_output_paths.reference_aligned_path.resolve()}")
+    print(
+        f"reference_aligned_slow_debug={slow_debug_output_paths.reference_aligned_path.resolve()}"
+    )
     print(f"aligned_timestamps_slow_debug={slow_debug_output_paths.phase_info_path.resolve()}")
     print(f"user_pose_slow_debug={pose_debug_output_paths.user_pose_debug_path.resolve()}")
     print(
