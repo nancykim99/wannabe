@@ -24,6 +24,8 @@ export type PlayerSelectionData = {
     width: number;
     height: number;
   };
+  /** YOLO 스코어링으로 선택된 프레임의 시간 (ms) */
+  frameTimeMs?: number;
 };
 
 // ─── 워너비 선택 페이지에서 채워야 할 데이터 ───────────────────────────────────
