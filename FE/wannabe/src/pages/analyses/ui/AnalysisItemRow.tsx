@@ -58,12 +58,12 @@ function StatusBadge({
       color: isDark ? '#1a2000' : '#DFFF00',
     },
     UPLOADING: {
-      label: '분析중',
+      label: '분석중',
       backgroundColor: isDark ? 'rgba(0,0,0,0.12)' : 'rgba(223,255,0,0.15)',
       color: isDark ? '#1a2000' : '#DFFF00',
     },
     UPLOADED: {
-      label: '분析중',
+      label: '분석중',
       backgroundColor: isDark ? 'rgba(0,0,0,0.12)' : 'rgba(223,255,0,0.15)',
       color: isDark ? '#1a2000' : '#DFFF00',
     },
@@ -119,7 +119,7 @@ export function AnalysisItemRow({ item, isFirst }: Props) {
       )}
       <View style={styles.info}>
         <Text style={[styles.title, { color: textColor }]} numberOfLines={1}>
-          {item.analysis_name ?? item.wannabe_name ?? '분析'}
+          {item.analysis_name ?? item.wannabe_name ?? '분석'}
         </Text>
         <Text style={[styles.date, { color: subTextColor }]}>{formattedDate}</Text>
       </View>
