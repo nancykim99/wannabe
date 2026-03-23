@@ -5,6 +5,7 @@ import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import wannabeLogo from '@assets/images/wannabe-logo.png';
+import { styles } from './NoAnalysesView.styles';
 
 const NAV_HEIGHT = 75;
 

@@ -2,10 +2,10 @@ import { ImageSource } from 'expo-image';
 import aaaa0001Mini from '@assets/images/wannabe-images/aaaa-0001/profile_image_mini.png';
 
 export type WannabeAsset = {
-  profile_image?: ImageSource;
-  profile_image_mini?: ImageSource;
-  profile_court_image?: ImageSource;
-  nationality_image?: ImageSource;
+  profile_image?: ImageSource | number;
+  profile_image_mini?: ImageSource | number;
+  profile_court_image?: ImageSource | number;
+  nationality_image?: ImageSource | number;
 };
 
 // wannabe_id → 로컬 이미지 파일 매핑
