@@ -38,8 +38,10 @@
         }
       ],
       "expo-video",
-      "expo-web-browser"
+      "expo-web-browser",
+      "react-native-fast-tflite"
     ],
+    "assetBundlePatterns": ["assets/models/*"],
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
