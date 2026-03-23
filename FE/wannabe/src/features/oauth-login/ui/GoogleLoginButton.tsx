@@ -1,24 +1,23 @@
-import { Text, TouchableOpacity, View } from 'react-native';
+import { Image, Text, TouchableOpacity } from 'react-native';
 import { styles } from './GoogleLoginButton.styles';
 
-// onPress: LoginPage에서 "버튼 눌리면 이걸 실행해" 라고 전달받는 함수
+import googleLogo from '@/assets/images/google_logo.png';
+
 interface Props {
   onPress: () => void;
+  disabled?: boolean; // request 준비 전 버튼 비활성화용
 }
 
-export default function GoogleLoginButton({ onPress }: Props) {
+export default function GoogleLoginButton({ onPress, disabled }: Props) {
   return (
-    // 흰 배경 + 테두리 버튼 — onPress는 LoginPage에서 전달받음
-    <TouchableOpacity style={styles.button} onPress={onPress} activeOpacity={0.8}>
-      {/* Google G 아이콘 — 4색 텍스트로 표현 */}
-      <View style={styles.iconContainer}>
-        <Text style={styles.iconBlue}>G</Text>
-        <Text style={styles.iconRed}>o</Text>
-        <Text style={styles.iconYellow}>o</Text>
-        <Text style={styles.iconBlue}>g</Text>
-        <Text style={styles.iconGreen}>l</Text>
-        <Text style={styles.iconRed}>e</Text>
-      </View>
+    <TouchableOpacity
+      style={[styles.button, disabled && styles.buttonDisabled]} // 비활성화 시 흐리게
+      onPress={onPress}
+      activeOpacity={0.8}
+      disabled={disabled}
+    >
+      {/* Google 로고 이미지 — 왼쪽 고정 배치 */}
+      <Image source={googleLogo} style={styles.logo} resizeMode="contain" />
 
       {/* 버튼 라벨 */}
       <Text style={styles.label}>Continue with Google</Text>

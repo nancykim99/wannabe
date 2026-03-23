@@ -57,7 +57,7 @@ class AuthControllerTest {
 			mockMvc.perform(post(URL, "google")
 					.contentType(MediaType.APPLICATION_JSON)
 					.content("""
-						{"code": "google-auth-code"}
+						{"idToken": "google-id-token"}
 						"""))
 				.andDo(print())
 				.andExpect(status().isOk())
@@ -66,8 +66,8 @@ class AuthControllerTest {
 		}
 
 		@Test
-		@DisplayName("code 필드 누락 → 400 Bad Request")
-		void login_code_누락_400반환() throws Exception {
+		@DisplayName("idToken 필드 누락 → 400 Bad Request")
+		void login_idToken_누락_400반환() throws Exception {
 			mockMvc.perform(post(URL, "google")
 					.contentType(MediaType.APPLICATION_JSON)
 					.content("{}"))
@@ -84,7 +84,7 @@ class AuthControllerTest {
 			mockMvc.perform(post(URL, "kakao")
 					.contentType(MediaType.APPLICATION_JSON)
 					.content("""
-						{"code": "kakao-auth-code"}
+						{"idToken": "kakao-id-token"}
 						"""))
 				.andDo(print())
 				.andExpect(status().isInternalServerError())
@@ -92,15 +92,15 @@ class AuthControllerTest {
 		}
 
 		@Test
-		@DisplayName("유효하지 않은 code → 400 Bad Request")
-		void login_유효하지않은code_400반환() throws Exception {
+		@DisplayName("유효하지 않은 idToken → 400 Bad Request")
+		void login_유효하지않은idToken_400반환() throws Exception {
 			given(authService.login(any(), any()))
 				.willThrow(new BusinessException(ErrorCode.INVALID_OAUTH_CODE));
 
 			mockMvc.perform(post(URL, "google")
 					.contentType(MediaType.APPLICATION_JSON)
 					.content("""
-						{"code": "invalid-code"}
+						{"idToken": "invalid-id-token"}
 						"""))
 				.andDo(print())
 				.andExpect(status().isBadRequest())
