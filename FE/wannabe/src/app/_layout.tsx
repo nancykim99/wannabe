@@ -7,11 +7,6 @@ const styles = StyleSheet.create({
   stack: { flex: 1, overflow: 'hidden' },
 });
 
-const styles = StyleSheet.create({
-  container: { flex: 1 },
-  stack: { flex: 1 },
-});
-
 export default function RootLayout() {
   return (
     // 전체 화면을 세로로 분할: 상단 Stack(화면 영역) + 하단 BottomNavBar(고정)
