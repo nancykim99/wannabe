@@ -1,5 +1,5 @@
 import axios, { InternalAxiosRequestConfig } from 'axios';
-import { getUserId } from '@/entities/user/lib/userId';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 // NOTE:
 // 실제 백엔드 주소를 .env에 EXPO_PUBLIC_API_BASE_URL로 넣어두고 사용
@@ -14,7 +14,7 @@ if (!baseURL) {
  *
  * NOTE:
  * 이후 모든 API 요청은 axios 대신 이 client를 사용해야
- * X-User-Id 헤더가 자동으로 붙음
+ * Authorization: Bearer 헤더가 자동으로 붙음
  */
 const client = axios.create({
   baseURL,
@@ -26,11 +26,10 @@ const client = axios.create({
 
 client.interceptors.request.use(
   async (config: InternalAxiosRequestConfig) => {
-    const userId = await getUserId();
+    const accessToken = await AsyncStorage.getItem('accessToken');
 
-    if (userId && !config.headers.has('X-User-Id')) {
-      // spread 대신 set()으로 헤더 추가 (이미 값이 있다면 덮어쓰지 않음)
-      config.headers.set('X-User-Id', userId);
+    if (accessToken) {
+      config.headers.set('Authorization', `Bearer ${accessToken}`);
     }
 
     return config;
