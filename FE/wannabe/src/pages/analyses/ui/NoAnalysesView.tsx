@@ -154,7 +154,10 @@ export function NoAnalysesView() {
 
       {/* 다 올라온 상태에서 가운데 버튼 강조 */}
       <Animated.View
-        style={[styles.navPulseContainer, { bottom: 0, opacity: navPulseOpacity }]}
+        style={[
+          styles.navPulseContainer,
+          { bottom: 0, opacity: containerHeight > 0 ? navPulseOpacity : 0 },
+        ]}
         pointerEvents="none"
       >
         <NavPulse />
