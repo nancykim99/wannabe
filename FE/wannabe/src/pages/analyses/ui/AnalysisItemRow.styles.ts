@@ -1,11 +1,15 @@
 import { StyleSheet } from 'react-native';
 
 export const styles = StyleSheet.create({
-  item: {
+  shadowWrapper: {
     marginHorizontal: 35,
     height: 68,
     marginBottom: 10,
-    overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.35,
+    shadowRadius: 8,
+    elevation: 6,
   },
   firstItem: {
     borderRadius: 15,
@@ -16,6 +20,11 @@ export const styles = StyleSheet.create({
     borderRadius: 10,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.18)',
+  },
+  item: {
+    flex: 1,
+    borderRadius: 10,
+    overflow: 'hidden',
   },
   touchable: {
     flex: 1,
@@ -50,16 +59,21 @@ export const styles = StyleSheet.create({
     marginTop: 2,
   },
   badge: {
-    width: 55,
     height: 24,
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: 8,
     borderWidth: 1,
     borderTopColor: 'rgba(255,255,255,0.5)',
     borderLeftColor: 'rgba(255,255,255,0.3)',
     borderRightColor: 'rgba(0,0,0,0.12)',
     borderBottomColor: 'rgba(0,0,0,0.18)',
+  },
+  badgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
   },
   badgeText: {
     fontSize: 10,

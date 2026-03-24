@@ -6,9 +6,13 @@ export const styles = StyleSheet.create({
     borderRadius: 10,
     overflow: 'hidden',
   },
-  overlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(255,255,255,0.12)',
+  topEdge: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 1,
+    backgroundColor: 'rgba(255,255,255,0.65)',
   },
   highlight: {
     ...StyleSheet.absoluteFillObject,

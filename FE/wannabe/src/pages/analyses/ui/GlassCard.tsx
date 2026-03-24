@@ -11,14 +11,16 @@ type Props = {
 
 export function GlassCard({ style, hasBackground = true, children }: Props) {
   return (
-    <View style={[styles.wrapper, style]}>
+    <View style={[styles.wrapper, style]} renderToHardwareTextureAndroid>
       {hasBackground && (
         <LinearGradient
-          colors={['rgba(255,255,255,0.22)', 'rgba(255,255,255,0.08)']}
+          colors={['rgba(255,255,255,0.32)', 'rgba(255,255,255,0.08)']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
           style={StyleSheet.absoluteFill}
         />
       )}
-      <View style={styles.overlay} />
+      <View style={styles.topEdge} />
       <View style={styles.highlight} />
       <View style={styles.content}>{children}</View>
     </View>
