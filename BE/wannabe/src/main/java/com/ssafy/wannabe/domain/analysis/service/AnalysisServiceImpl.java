@@ -16,6 +16,8 @@ import com.ssafy.wannabe.common.service.S3PresignService;
 import com.ssafy.wannabe.domain.analysis.dto.request.SubAnalysisCompleteRequest;
 import com.ssafy.wannabe.domain.analysis.dto.request.TotalAnalysisCompleteRequest;
 import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisDetailResponse;
+import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisListItemResponse;
+import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisListResponse;
 import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisUploadInfo;
 import com.ssafy.wannabe.domain.analysis.dto.response.TotalAnalysisListItemResponse;
 import com.ssafy.wannabe.domain.analysis.dto.response.TotalAnalysisListResponse;
@@ -75,6 +77,33 @@ public class AnalysisServiceImpl implements AnalysisService {
 
 		// 6) content + totalElements 형태로 최종 응답 생성
 		return TotalAnalysisListResponse.of(content, totalAnalysisPage.getTotalElements());
+	}
+
+	// ── [추가] 클립 목록 조회 (BEST/WORST) ─────────────────────────────────────────
+
+	@Override
+	public SubAnalysisListResponse getSubAnalysesList(UUID requestUserId, UUID totalAnalysisId) {
+
+		// 1. TotalAnalyses 조회 (User, Wannabe FETCH JOIN)
+		TotalAnalyses totalAnalysis = totalAnalysisRepository.findByIdWithUserAndWannabe(totalAnalysisId)
+			.orElseThrow(() -> new BusinessException(ErrorCode.TOTAL_ANALYSIS_NOT_FOUND));
+
+		// 2. 소유권 검증 (TotalAnalyses.user.id == requestUserId)
+		UUID ownerId = totalAnalysis.getUser().getId();
+		if (!ownerId.equals(requestUserId)) {
+			throw new BusinessException(ErrorCode.TOTAL_ANALYSIS_FORBIDDEN);
+		}
+
+		// 3. SubAnalyses 조회 (bestWorst != NORMAL)
+		List<SubAnalyses> subAnalysesList = subAnalysisRepository
+			.findAllByTotalAnalysisIdAndBestWorstNot(totalAnalysisId, BestWorst.NORMAL);
+
+		// 4. DTO 변환
+		List<SubAnalysisListItemResponse> items = subAnalysesList.stream()
+			.map(SubAnalysisListItemResponse::from)
+			.toList();
+
+		return SubAnalysisListResponse.of(totalAnalysis, items);
 	}
 
 	@Override
