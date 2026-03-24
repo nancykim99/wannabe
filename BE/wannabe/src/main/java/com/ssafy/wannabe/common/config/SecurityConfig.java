@@ -2,6 +2,7 @@ package com.ssafy.wannabe.common.config;
 
 import java.io.IOException;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
@@ -30,6 +31,9 @@ public class SecurityConfig {
     private final JwtService jwtService;
     private final ObjectMapper objectMapper;
 
+    @Value("${ai.api-key}")
+    private String aiApiKey;
+
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
         http
@@ -49,7 +53,7 @@ public class SecurityConfig {
                         .authenticationEntryPoint(this::handleAuthenticationException)
                         .accessDeniedHandler(this::handleAccessDeniedException)
                 )
-                .addFilterBefore(new JwtAuthFilter(jwtService), UsernamePasswordAuthenticationFilter.class);
+                .addFilterBefore(new JwtAuthFilter(jwtService, aiApiKey), UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
     }
