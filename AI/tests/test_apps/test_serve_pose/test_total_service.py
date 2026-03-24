@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 from uuid import UUID
 
@@ -9,8 +10,8 @@ import pytest
 
 from ai.apps.serve_pose.clip_provider import PlaceholderClipProvider
 from ai.apps.serve_pose.schemas import (
-    BestWorst,
     ClipUploadForm,
+    DetectedServeClip,
     TotalAnalysisStartRequest,
     WannabeHandedness,
 )
@@ -41,38 +42,71 @@ def _make_total_payload() -> TotalAnalysisStartRequest:
     )
 
 
-def test_placeholder_clip_provider_returns_fixed_six_forms() -> None:
+def test_placeholder_clip_provider_maps_detected_clips_to_forms() -> None:
     provider = PlaceholderClipProvider()
-    forms = provider.build_clip_forms(_make_total_payload())
+    forms = provider.build_clip_forms(
+        _make_total_payload(),
+        detected_clips=[
+            DetectedServeClip(file_name="serve_1_100_200.mp4", local_clip_path="clips/serve_1.mp4"),
+            DetectedServeClip(file_name="serve_2_300_420.mp4", local_clip_path="clips/serve_2.mp4"),
+        ],
+    )
 
-    assert [form.best_worst for form in forms] == [
-        BestWorst.BEST1,
-        BestWorst.BEST2,
-        BestWorst.BEST3,
-        BestWorst.WORST1,
-        BestWorst.WORST2,
-        BestWorst.WORST3,
-    ]
-    assert [form.file_name for form in forms] == [
-        "clip_best1.mp4",
-        "clip_best2.mp4",
-        "clip_best3.mp4",
-        "clip_worst1.mp4",
-        "clip_worst2.mp4",
-        "clip_worst3.mp4",
-    ]
-    assert [form.part_count for form in forms] == [1, 1, 1, 1, 1, 1]
+    assert [form.file_name for form in forms] == ["serve_1_100_200.mp4", "serve_2_300_420.mp4"]
+    assert [form.part_count for form in forms] == [1, 1]
+    assert [form.local_clip_path for form in forms] == ["clips/serve_1.mp4", "clips/serve_2.mp4"]
 
 
-def test_run_total_analysis_form_only_skips_upload_client(
+def test_placeholder_clip_provider_returns_empty_when_detected_clips_missing() -> None:
+    provider = PlaceholderClipProvider()
+
+    assert provider.build_clip_forms(_make_total_payload()) == []
+    assert provider.build_clip_forms(_make_total_payload(), detected_clips=[]) == []
+
+
+def test_run_total_analysis_form_only_skips_upload_and_download(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("SERVE_POSE_FORM_ONLY_MODE", "true")
 
-    def fail_if_called() -> None:
+    async def fail_if_orchestrate_called(
+        payload: TotalAnalysisStartRequest,
+        clip_forms: list[ClipUploadForm],
+        *,
+        upload_client: object,
+        part_payload_loader: object = object(),
+    ) -> None:
+        del payload
+        del clip_forms
+        del upload_client
+        del part_payload_loader
+        raise AssertionError("orchestration must not run in form-only mode")
+
+    def fail_if_upload_client_built() -> None:
         raise AssertionError("upload client must not be built in form-only mode")
 
-    monkeypatch.setattr("ai.apps.serve_pose.total_service._build_upload_client", fail_if_called)
+    def fail_if_download_called(
+        s3_bucket: str,
+        s3_key: str,
+        destination_path: Path,
+    ) -> None:
+        del s3_bucket
+        del s3_key
+        del destination_path
+        raise AssertionError("download must not be called in form-only mode")
+
+    monkeypatch.setattr(
+        "ai.apps.serve_pose.total_service._build_upload_client",
+        fail_if_upload_client_built,
+    )
+    monkeypatch.setattr(
+        "ai.apps.serve_pose.total_service._download_input_video_from_s3",
+        fail_if_download_called,
+    )
+    monkeypatch.setattr(
+        "ai.apps.serve_pose.total_service._orchestrate_clip_uploads",
+        fail_if_orchestrate_called,
+    )
 
     asyncio.run(
         run_total_analysis(
@@ -87,11 +121,83 @@ def test_run_total_analysis_form_only_skips_upload_client(
     )
 
 
+def test_run_total_analysis_downloads_total_video_to_fixed_path_when_not_form_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SERVE_POSE_FORM_ONLY_MODE", "false")
+    captured: dict[str, object] = {}
+
+    workspace = Path("tests/.tmp/serve_pose_total")
+
+    def fake_ensure_workspace(analysis_id: UUID) -> Path:
+        assert analysis_id == TOTAL_ANALYSIS_ID
+        workspace.mkdir(parents=True, exist_ok=True)
+        captured["workspace"] = workspace
+        return workspace
+
+    def fake_download(
+        s3_bucket: str,
+        s3_key: str,
+        destination_path: Path,
+    ) -> None:
+        captured["download_bucket"] = s3_bucket
+        captured["download_key"] = s3_key
+        captured["download_destination"] = destination_path
+
+    async def fail_if_orchestrate_called(
+        payload: TotalAnalysisStartRequest,
+        clip_forms: list[ClipUploadForm],
+        *,
+        upload_client: object,
+        part_payload_loader: object = object(),
+    ) -> None:
+        del payload
+        del clip_forms
+        del upload_client
+        del part_payload_loader
+        raise AssertionError("orchestration must not run in download-only stage")
+
+    def fail_if_upload_client_built() -> None:
+        raise AssertionError("upload client must not be built in download-only stage")
+
+    monkeypatch.setattr(
+        "ai.apps.serve_pose.total_service.ensure_analysis_workspace",
+        fake_ensure_workspace,
+    )
+    monkeypatch.setattr(
+        "ai.apps.serve_pose.total_service._download_input_video_from_s3",
+        fake_download,
+    )
+    monkeypatch.setattr(
+        "ai.apps.serve_pose.total_service._build_upload_client",
+        fail_if_upload_client_built,
+    )
+    monkeypatch.setattr(
+        "ai.apps.serve_pose.total_service._orchestrate_clip_uploads",
+        fail_if_orchestrate_called,
+    )
+
+    asyncio.run(
+        run_total_analysis(
+            total_analysis_id=TOTAL_ANALYSIS_ID,
+            s3_bucket="total",
+            s3_key="total/user-1/8f2a1b3c/serve.mp4",
+            player_info={"serve_start_time": 1.23},
+            wannabe_id=WANNABE_ID,
+            wannabe_name="Carlos Alcaraz",
+            wannabe_handedness=WannabeHandedness.RIGHT,
+        )
+    )
+
+    assert captured["download_bucket"] == "total"
+    assert captured["download_key"] == "total/user-1/8f2a1b3c/serve.mp4"
+    assert captured["download_destination"] == workspace / "input_total.mp4"
+
+
 def test_upload_single_clip_aborts_on_part_upload_failure() -> None:
     payload = _make_total_payload()
     clip_form = ClipUploadForm(
         file_name="clip_best1.mp4",
-        best_worst=BestWorst.BEST1,
         part_count=1,
     )
     captured: dict[str, Any] = {"abort_called": False}
@@ -117,6 +223,8 @@ def test_upload_single_clip_aborts_on_part_upload_failure() -> None:
             )
 
         async def put_part(self, upload_url: str, part_bytes: bytes) -> str:
+            del upload_url
+            del part_bytes
             raise RuntimeError("put part failed")
 
         async def complete_multipart(
@@ -127,6 +235,10 @@ def test_upload_single_clip_aborts_on_part_upload_failure() -> None:
             bucket: str,
             parts: list[object],
         ) -> object:
+            del upload_id
+            del object_key
+            del bucket
+            del parts
             raise AssertionError("complete must not be called when part upload fails")
 
         async def abort_multipart(
@@ -142,13 +254,14 @@ def test_upload_single_clip_aborts_on_part_upload_failure() -> None:
             captured["bucket"] = bucket
 
         async def notify_upload_complete(self, *, s3_key: str) -> None:
+            del s3_key
             raise AssertionError("notify must not be called when part upload fails")
 
     def part_payload_loader(
         form: ClipUploadForm,
         start_result: MultipartStartResult,
     ) -> list[bytes]:
-        assert form.best_worst == BestWorst.BEST1
+        assert form.file_name == "clip_best1.mp4"
         assert start_result.upload_id == "upload-123"
         return [b"dummy-part"]
 
@@ -174,7 +287,6 @@ def test_upload_single_clip_preserves_original_error_when_abort_fails(
     payload = _make_total_payload()
     clip_form = ClipUploadForm(
         file_name="clip_best1.mp4",
-        best_worst=BestWorst.BEST1,
         part_count=1,
     )
 
@@ -199,6 +311,8 @@ def test_upload_single_clip_preserves_original_error_when_abort_fails(
             )
 
         async def put_part(self, upload_url: str, part_bytes: bytes) -> str:
+            del upload_url
+            del part_bytes
             raise RuntimeError("put part failed")
 
         async def complete_multipart(
@@ -209,6 +323,10 @@ def test_upload_single_clip_preserves_original_error_when_abort_fails(
             bucket: str,
             parts: list[object],
         ) -> object:
+            del upload_id
+            del object_key
+            del bucket
+            del parts
             raise AssertionError("complete must not be called when part upload fails")
 
         async def abort_multipart(
@@ -218,16 +336,20 @@ def test_upload_single_clip_preserves_original_error_when_abort_fails(
             object_key: str,
             bucket: str,
         ) -> None:
+            del upload_id
+            del object_key
+            del bucket
             raise RuntimeError("abort failed")
 
         async def notify_upload_complete(self, *, s3_key: str) -> None:
+            del s3_key
             raise AssertionError("notify must not be called when part upload fails")
 
     def part_payload_loader(
         form: ClipUploadForm,
         start_result: MultipartStartResult,
     ) -> list[bytes]:
-        assert form.best_worst == BestWorst.BEST1
+        assert form.file_name == "clip_best1.mp4"
         assert start_result.upload_id == "upload-123"
         return [b"dummy-part"]
 
@@ -243,50 +365,3 @@ def test_upload_single_clip_preserves_original_error_when_abort_fails(
 
     assert "Failed to abort multipart upload after clip upload failure" in caplog.text
 
-
-def test_run_total_analysis_closes_upload_client_when_orchestration_fails(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("SERVE_POSE_FORM_ONLY_MODE", "false")
-    captured: dict[str, bool] = {"closed": False}
-
-    class FakeUploadClient:
-        async def aclose(self) -> None:
-            captured["closed"] = True
-
-    async def fake_orchestrate(
-        payload: TotalAnalysisStartRequest,
-        clip_forms: list[ClipUploadForm],
-        *,
-        upload_client: object,
-        part_payload_loader: object = object(),
-    ) -> None:
-        del payload
-        del clip_forms
-        del upload_client
-        del part_payload_loader
-        raise RuntimeError("orchestrate failed")
-
-    monkeypatch.setattr(
-        "ai.apps.serve_pose.total_service._build_upload_client",
-        lambda: FakeUploadClient(),
-    )
-    monkeypatch.setattr(
-        "ai.apps.serve_pose.total_service._orchestrate_clip_uploads",
-        fake_orchestrate,
-    )
-
-    with pytest.raises(RuntimeError, match="orchestrate failed"):
-        asyncio.run(
-            run_total_analysis(
-                total_analysis_id=TOTAL_ANALYSIS_ID,
-                s3_bucket="total",
-                s3_key="total/user-1/8f2a1b3c/serve.mp4",
-                player_info={"serve_start_time": 1.23},
-                wannabe_id=WANNABE_ID,
-                wannabe_name="Carlos Alcaraz",
-                wannabe_handedness=WannabeHandedness.RIGHT,
-            )
-        )
-
-    assert captured["closed"] is True

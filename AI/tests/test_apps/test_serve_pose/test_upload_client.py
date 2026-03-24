@@ -8,7 +8,7 @@ from uuid import UUID
 
 import pytest
 
-from ai.apps.serve_pose.schemas import BestWorst, ClipUploadForm
+from ai.apps.serve_pose.schemas import ClipUploadForm
 from ai.apps.serve_pose.upload_client import CompletedPart, ServePoseUploadClient
 from ai.core.config import get_settings
 
@@ -95,7 +95,6 @@ def test_start_multipart_sends_ai_key_header_and_expected_payload(
     client = ServePoseUploadClient(base_url="http://be-server:8080", ai_api_key="test-ai-key")
     form = ClipUploadForm(
         file_name="clip_best1.mp4",
-        best_worst=BestWorst.BEST1,
         part_count=1,
     )
     result = asyncio.run(
@@ -111,7 +110,6 @@ def test_start_multipart_sends_ai_key_header_and_expected_payload(
     assert captured["json"] == {
         "file_name": "clip_best1.mp4",
         "total_analysis_id": "8f2a1b3c-e29b-41d4-a716-446655440000",
-        "best_worst": "BEST1",
         "part_count": 1,
     }
     assert result.bucket == "sub"
