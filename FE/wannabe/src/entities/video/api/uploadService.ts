@@ -61,6 +61,12 @@ export async function completeMultipartUpload(
   bucket: string,
   parts: PartResult[],
 ): Promise<void> {
+  console.log('[upload] POST /api/v1/videos/multipart/complete', {
+    uploadId,
+    objectKey,
+    bucket,
+    partCount: parts.length,
+  });
   await client.post('/api/v1/videos/multipart/complete', {
     upload_id: uploadId,
     object_key: objectKey,
