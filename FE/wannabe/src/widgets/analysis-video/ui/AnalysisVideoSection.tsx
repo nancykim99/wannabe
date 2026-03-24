@@ -3,6 +3,8 @@ import { useVideoPlayer, VideoView } from 'expo-video';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import Animated, { SlideInUp, SlideOutUp } from 'react-native-reanimated';
+import SkeletonOverlay from './SkeletonOverlay';
+import SimilarityPanel from './SimilarityPanel';
 
 import {
   getCurrentServePhaseFromPhases,
@@ -11,7 +13,13 @@ import {
   getTimelineStartMs,
   mapVideoTimeToTimelineTimeSec,
 } from '@/entities/analysis/lib/timeline';
-import type { AnalysisPhaseDto, AnalysisTimelineDto } from '@/entities/analysis/types/analysis';
+import type {
+  AnalysisPhaseDto,
+  AnalysisTimelineDto,
+  MotionFrame,
+  AnalysisSimilarityDto,
+} from '@/entities/analysis/types/analysis';
+import type { FrameAngleDiffs } from '@/entities/analysis/lib/jointAngle';
 import { useServePhaseSeek } from '@/features/serve-phase-seek/hooks/useServePhaseSeek';
 import ServePhaseTimeline from '@/features/serve-phase-seek/ui/ServePhaseTimeline';
 import PlayPauseButton from '@/features/video-play-pause/ui/PlayPauseButton';
@@ -28,6 +36,9 @@ type Props = {
   phases: AnalysisPhaseDto[];
   onVideoTimeUpdate?: (time: number) => void;
   onTimelineTimeUpdate?: (time: number) => void;
+  motionFrames?: MotionFrame[];
+  similarity?: AnalysisSimilarityDto | null;
+  angleDiffCache?: FrameAngleDiffs[];
 };
 
 export default function AnalysisVideoSection({
@@ -40,6 +51,10 @@ export default function AnalysisVideoSection({
   phases,
   onVideoTimeUpdate,
   onTimelineTimeUpdate,
+  motionFrames,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  similarity,
+  angleDiffCache,
 }: Props) {
   const [showIndicator, setShowIndicator] = useState(true);
   const [currentTime, setCurrentTime] = useState(0);
@@ -53,8 +68,8 @@ export default function AnalysisVideoSection({
   const player = useVideoPlayer(
     videoUrl
       ? {
-        uri: videoUrl,
-      }
+          uri: videoUrl,
+        }
       : null,
     (videoPlayer) => {
       videoPlayer.loop = true;
@@ -113,8 +128,8 @@ export default function AnalysisVideoSection({
   const syncedTimelineTime = useMemo(() => {
     const videoDurationSec =
       typeof player?.duration === 'number' &&
-        Number.isFinite(player.duration) &&
-        player.duration > 0
+      Number.isFinite(player.duration) &&
+      player.duration > 0
         ? player.duration
         : null;
 
@@ -224,6 +239,20 @@ export default function AnalysisVideoSection({
           surfaceType="textureView"
         />
 
+        {motionFrames && motionFrames.length > 0 && (
+          <SkeletonOverlay
+            frames={motionFrames}
+            currentTimeSec={syncedTimelineTime || currentTime}
+            angleDiffCache={angleDiffCache}
+          />
+        )}
+
+        <SimilarityPanel
+          currentPhase={currentPhase}
+          currentTimeSec={syncedTimelineTime || currentTime}
+          angleDiffCache={angleDiffCache}
+        />
+
         {!isSourceLoaded && (
           <View
             style={[
@@ -271,7 +300,9 @@ export default function AnalysisVideoSection({
                     setIsRateMenuOpen(false);
                   }}
                 >
-                  <Text style={[styles.rateMenuText, playbackRate === r && styles.rateMenuTextActive]}>
+                  <Text
+                    style={[styles.rateMenuText, playbackRate === r && styles.rateMenuTextActive]}
+                  >
                     *{r}
                   </Text>
                 </Pressable>

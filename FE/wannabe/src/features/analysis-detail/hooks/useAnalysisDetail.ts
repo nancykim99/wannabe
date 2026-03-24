@@ -1,7 +1,12 @@
-import { useEffect, useState } from 'react';
 import { fetchSubAnalysisDetail } from '@/entities/analysis/api/analysis';
-import type { AnalysisPhaseDto, AnalysisTimelineDto } from '@/entities/analysis/types/analysis';
-import type { MotionFrame } from '@/entities/analysis/types/analysis';
+
+import type {
+  AnalysisPhaseDto,
+  AnalysisSimilarityDto,
+  AnalysisTimelineDto,
+  MotionFrame,
+} from '@/entities/analysis/types/analysis';
+import { useEffect, useState } from 'react';
 
 type Params = {
   totalAnalysisId?: string;
@@ -17,6 +22,8 @@ export function useAnalysisDetailPage({ totalAnalysisId, subAnalysisId }: Params
   const [timeline, setTimeline] = useState<AnalysisTimelineDto | null>(null);
   const [phases, setPhases] = useState<AnalysisPhaseDto[]>([]);
   const [motionFrames, setMotionFrames] = useState<MotionFrame[]>([]);
+  const [referenceFrames, setReferenceFrames] = useState<MotionFrame[]>([]);
+  const [similarity, setSimilarity] = useState<AnalysisSimilarityDto | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -45,7 +52,9 @@ export function useAnalysisDetailPage({ totalAnalysisId, subAnalysisId }: Params
         setVideoUrl(subAnalysisResult.presignedUrl);
         setTimeline(subAnalysisResult.timeline);
         setPhases(subAnalysisResult.timeline?.phases ?? []);
-        setMotionFrames(subAnalysisResult.resultJson?.pose_2d?.frames ?? []);
+        setMotionFrames(subAnalysisResult.resultJson?.pose_2d_user?.frames ?? []);
+        setReferenceFrames(subAnalysisResult.resultJson?.pose_2d_reference?.frames ?? []);
+        setSimilarity(subAnalysisResult.resultJson?.similarity ?? null);
 
         if (subAnalysisResult.errorMessage) {
           setErrorMessage(subAnalysisResult.errorMessage);
@@ -72,6 +81,8 @@ export function useAnalysisDetailPage({ totalAnalysisId, subAnalysisId }: Params
     timeline,
     phases,
     motionFrames,
+    referenceFrames,
+    similarity,
     isLoading,
     errorMessage,
   };
