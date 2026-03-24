@@ -2,9 +2,13 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 import { useAuthStore } from '@/shared/store/authStore';
 import { fetchAnalysesList } from '@/entities/analysis/api/analysisList';
 import type { AnalysisListItemDto } from '@/entities/analysis/types/analysisList';
+import type { AnalysisStatus } from '@/entities/analysis/types/analysis';
 
 const POLL_INTERVAL_MS = 3000;
-const PAGE_SIZE = 6;
+export const PAGE_SIZE = 6;
+
+const POLLING_STATUSES = new Set<AnalysisStatus>(['QUEUED', 'UPLOADING', 'UPLOADED', 'PROCESSING']);
+const needsPolling = (item: AnalysisListItemDto) => POLLING_STATUSES.has(item.status);
 
 type UseAnalysesListResult = {
   items: AnalysisListItemDto[];
@@ -15,6 +19,8 @@ type UseAnalysesListResult = {
   refetch: () => Promise<void>;
   fetchMore: () => Promise<void>;
   hasMore: boolean;
+  recentlyFailed: AnalysisListItemDto[];
+  clearRecentlyFailed: () => void;
 };
 
 export function useAnalysesList(): UseAnalysesListResult {
@@ -26,6 +32,9 @@ export function useAnalysesList(): UseAnalysesListResult {
   const [isFetchingMore, setIsFetchingMore] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const pollingIdsRef = useRef<Set<string>>(new Set());
+  const [recentlyFailed, setRecentlyFailed] = useState<AnalysisListItemDto[]>([]);
+  const clearRecentlyFailed = useCallback(() => setRecentlyFailed([]), []);
 
   const hasMore = items.length < totalElements;
 
@@ -87,17 +96,26 @@ export function useAnalysesList(): UseAnalysesListResult {
       if (cancelled) return;
       setIsLoading(false);
 
-      if (
-        result &&
-        result.some((item) => item.status === 'PROCESSING' || item.status === 'QUEUED')
-      ) {
+      if (result && result.some(needsPolling)) {
+        pollingIdsRef.current = new Set(
+          result.filter(needsPolling).map((i) => i.total_analysis_id),
+        );
         intervalRef.current = setInterval(async () => {
           const polled = await load(0, false);
-          if (
-            polled &&
-            !polled.some((item) => item.status === 'PROCESSING' || item.status === 'QUEUED')
-          ) {
-            clearPolling();
+          if (polled) {
+            const newlyFailed = polled.filter(
+              (item) =>
+                item.status === 'FAILED' && pollingIdsRef.current.has(item.total_analysis_id),
+            );
+            pollingIdsRef.current = new Set(
+              polled.filter(needsPolling).map((i) => i.total_analysis_id),
+            );
+            if (newlyFailed.length > 0) {
+              setRecentlyFailed((prev) => [...prev, ...newlyFailed]);
+            }
+            if (!polled.some(needsPolling)) {
+              clearPolling();
+            }
           }
         }, POLL_INTERVAL_MS);
       }
@@ -112,13 +130,21 @@ export function useAnalysesList(): UseAnalysesListResult {
   }, [userId]);
 
   useEffect(() => {
-    const needsPolling = items.some(
-      (item) => item.status === 'PROCESSING' || item.status === 'QUEUED',
-    );
-    if (!needsPolling) {
+    if (!items.some(needsPolling)) {
       clearPolling();
     }
   }, [items]);
 
-  return { items, totalElements, isLoading, isFetchingMore, error, refetch, fetchMore, hasMore };
+  return {
+    items,
+    totalElements,
+    isLoading,
+    isFetchingMore,
+    error,
+    refetch,
+    fetchMore,
+    hasMore,
+    recentlyFailed,
+    clearRecentlyFailed,
+  };
 }
