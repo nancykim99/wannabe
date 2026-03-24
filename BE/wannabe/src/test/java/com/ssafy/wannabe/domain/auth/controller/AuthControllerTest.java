@@ -6,6 +6,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+import java.util.UUID;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -50,7 +52,7 @@ class AuthControllerTest {
 		@Test
 		@DisplayName("정상 요청 → 200 OK, accessToken·refreshToken 반환")
 		void login_정상_200반환() throws Exception {
-			TokenResponse mockResponse = new TokenResponse("access-token-value", "refresh-token-value");
+			TokenResponse mockResponse = new TokenResponse(UUID.fromString("00000000-0000-0000-0000-000000000001"), "access-token-value", "refresh-token-value");
 
 			given(authService.login(any(), any())).willReturn(mockResponse);
 
