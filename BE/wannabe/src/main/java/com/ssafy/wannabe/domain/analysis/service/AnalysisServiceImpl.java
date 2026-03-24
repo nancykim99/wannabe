@@ -129,13 +129,17 @@ public class AnalysisServiceImpl implements AnalysisService {
 				throw new BusinessException(ErrorCode.SUB_ANALYSIS_RESULT_REQUIRED);
 			}
 			subAnalysis.succeed(request.resultJson());
+
+			// totalScore 로그 출력 (디버깅용)
+			log.info("[AnalysisService] 클립 분석 완료 처리 subAnalysisId={}, status={}, totalScore={}",
+				subAnalysisId, request.status(), subAnalysis.getTotalScore());
 		} else {
 			// AnalysisCallbackStatus.FAILED
 			subAnalysis.fail(request.errorMessage());
-		}
 
-		log.info("[AnalysisService] 클립 분석 완료 처리 subAnalysisId={}, status={}",
-			subAnalysisId, request.status());
+			log.info("[AnalysisService] 클립 분석 실패 처리 subAnalysisId={}, status={}, errorMessage={}",
+				subAnalysisId, request.status(), request.errorMessage());
+		}
 	}
 
 	// ── 전체 분석 완료 처리 (AI 서버 콜백) ────────────────────────────────────
