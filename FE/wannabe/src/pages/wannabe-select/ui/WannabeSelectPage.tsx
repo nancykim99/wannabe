@@ -13,7 +13,7 @@ import { styles } from './WannabeSelectPage.styles';
 
 const WANNABE_LIST: WannabeItem[] = [
   {
-    id: '1',
+    id: 'aaaaaaaa-0000-0000-0000-000000000001',
     label: '라파엘 나달',
     imageSource: nadalImage,
   },
