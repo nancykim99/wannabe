@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     serve_pose_reference_dir: str = "serve_pose/references"
     serve_pose_analysis_dir: str = "serve_pose/analyses"
     serve_pose_callback_base_url: str | None = None
+    serve_pose_be_base_url: str | None = None
+    serve_pose_form_only_mode: bool = True
+    serve_pose_upload_timeout: int = 30
     s3_endpoint_url: str | None = None
     s3_access_key_id: str | None = None
     s3_secret_access_key: str | None = None

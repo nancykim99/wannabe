@@ -39,15 +39,5 @@ public interface TotalAnalysisRepository extends JpaRepository<TotalAnalyses, UU
 		""")
 	Optional<TotalAnalyses> findByS3KeyWithWannabe(@Param("s3Key") String s3Key);
 
-	// GET /api/v1/analyses/{total_analysis_id}/sub-analyses
-	// 소유권 검증 + wannabe_name 조회를 위해 User, Wannabe까지 FETCH JOIN
-	@Query("""
-		SELECT ta FROM TotalAnalyses ta
-		JOIN FETCH ta.user u
-		JOIN FETCH ta.wannabe w
-		WHERE ta.id = :id
-		""")
-	Optional<TotalAnalyses> findByIdWithUserAndWannabe(@Param("id") UUID id);
-
 	// findById 는 JpaRepository 상속으로 제공 (completeTotalAnalysis 에서 사용)
 }

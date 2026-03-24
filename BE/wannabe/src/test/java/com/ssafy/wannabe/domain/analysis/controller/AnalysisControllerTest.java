@@ -28,9 +28,6 @@ import com.ssafy.wannabe.common.exception.BusinessException;
 import com.ssafy.wannabe.common.exception.ErrorCode;
 import com.ssafy.wannabe.common.jwt.JwtService;
 import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisDetailResponse;
-// [추가] 클립 목록 조회 테스트용 DTO
-import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisListItemResponse;
-import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisListResponse;
 import com.ssafy.wannabe.domain.analysis.dto.response.TotalAnalysisListItemResponse;
 import com.ssafy.wannabe.domain.analysis.dto.response.TotalAnalysisListResponse;
 import com.ssafy.wannabe.domain.analysis.entity.enums.AnalysisStatus;

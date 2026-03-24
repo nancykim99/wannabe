@@ -13,19 +13,15 @@ export type VideoUploadData = {
 
 // ─── 플레이어 선택 페이지에서 채워야 할 데이터 ─────────────────────────────────
 export type PlayerSelectionData = {
-  // TODO: AI 붙인 후 데이터 수정 예정
-  // *********** 아래는 임시 데이터 ***********
   playerId: string;
   playerLabel: string;
-  /** 영상 프레임 내 플레이어 바운딩 박스 좌표 (API 스펙에 맞게 수정 가능) */
+  /** 영상 프레임 내 플레이어 바운딩 박스 좌표 (원본 프레임 기준 픽셀) */
   bbox?: {
     x: number;
     y: number;
     width: number;
     height: number;
   };
-  /** YOLO 스코어링으로 선택된 프레임의 시간 (ms) */
-  frameTimeMs?: number;
 };
 
 // ─── 워너비 선택 페이지에서 채워야 할 데이터 ───────────────────────────────────

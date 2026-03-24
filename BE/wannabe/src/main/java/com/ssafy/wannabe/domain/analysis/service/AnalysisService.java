@@ -5,7 +5,6 @@ import java.util.UUID;
 import com.ssafy.wannabe.domain.analysis.dto.request.SubAnalysisCompleteRequest;
 import com.ssafy.wannabe.domain.analysis.dto.request.TotalAnalysisCompleteRequest;
 import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisDetailResponse;
-import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisListResponse;
 import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisUploadInfo;
 import com.ssafy.wannabe.domain.analysis.dto.response.TotalAnalysisListResponse;
 import com.ssafy.wannabe.domain.analysis.dto.response.TotalAnalysisUploadInfo;
@@ -23,18 +22,6 @@ public interface AnalysisService {
 	 * @return 분석 목록 응답
 	 */
 	TotalAnalysisListResponse getTotalAnalyses(UUID requestUserId, int page, int size, AnalysisStatus status);
-
-	/**
-	 * 클립 목록 조회 (BEST/WORST만)
-	 *
-	 * <p>total_analysis_id에 속한 sub_analyses 중 bestWorst가 NORMAL이 아닌 것만 조회합니다.
-	 * 요청자가 해당 분석의 소유자인지 검증합니다.</p>
-	 *
-	 * @param requestUserId   요청자 ID (X-User-Id 헤더)
-	 * @param totalAnalysisId 전체 분석 ID (total_analyses.id)
-	 * @return BEST1/2/3, WORST1/2/3 클립 목록
-	 */
-	SubAnalysisListResponse getSubAnalysesList(UUID requestUserId, UUID totalAnalysisId);
 
 	/**
 	 * 클립 분석 상세 조회

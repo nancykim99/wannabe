@@ -41,7 +41,6 @@ public enum ErrorCode {
 
 	// 전체 분석
 	TOTAL_ANALYSIS_NOT_FOUND("TOTAL_ANALYSIS_NOT_FOUND", "전체 분석을 찾을 수 없습니다", HttpStatus.NOT_FOUND),
-	TOTAL_ANALYSIS_FORBIDDEN("TOTAL_ANALYSIS_FORBIDDEN", "해당 전체 분석에 접근 권한이 없습니다", HttpStatus.FORBIDDEN),
 
 	// 비디오
 	VIDEO_NOT_FOUND("VIDEO_NOT_FOUND", "영상을 찾을 수 없습니다", HttpStatus.NOT_FOUND),

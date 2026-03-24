@@ -59,4 +59,17 @@ export default defineConfig([
   },
 
   eslintConfigPrettier,
+
+  {
+    // Node.js 환경 설정 파일들 (metro.config.js, babel.config.js 등)
+    files: ['*.config.js', 'babel.config.js'],
+    languageOptions: {
+      globals: {
+        ...globals.node,
+      },
+    },
+    rules: {
+      '@typescript-eslint/no-require-imports': 'off',
+    },
+  },
 ]);
