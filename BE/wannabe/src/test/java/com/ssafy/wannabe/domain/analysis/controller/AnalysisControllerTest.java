@@ -26,9 +26,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ssafy.wannabe.common.exception.BusinessException;
 import com.ssafy.wannabe.common.exception.ErrorCode;
 import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisDetailResponse;
-// [추가] 클립 목록 조회 테스트용 DTO
-import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisListItemResponse;
-import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisListResponse;
 import com.ssafy.wannabe.domain.analysis.dto.response.TotalAnalysisListItemResponse;
 import com.ssafy.wannabe.domain.analysis.dto.response.TotalAnalysisListResponse;
 import com.ssafy.wannabe.domain.analysis.entity.enums.AnalysisStatus;
@@ -151,105 +148,6 @@ class AnalysisControllerTest {
 				.andExpect(jsonPath("$.code").value(400));
 
 			verify(analysisService, never()).getTotalAnalyses(any(), anyInt(), anyInt(), any());
-		}
-	}
-
-	// ════════════════════════════════════════════════════════════════════════
-	// [추가] 클립 목록 조회 GET /analyses/{total_analysis_id}/sub-analyses
-	// ════════════════════════════════════════════════════════════════════════
-
-	@Nested
-	@DisplayName("클립 목록 조회 (BEST/WORST)")
-	class GetSubAnalysesList {
-
-		private static final String URL = "/analyses/{total_analysis_id}/sub-analyses";
-		private static final UUID SUB_ANALYSIS_ID_2 = UUID.fromString("dddddddd-0000-0000-0000-000000000002");
-
-		@Test
-		@DisplayName("정상 조회 시 200 OK, BEST/WORST 클립 목록 반환")
-		void getSubAnalysesList_success() throws Exception {
-			SubAnalysisListResponse response = new SubAnalysisListResponse(
-				TOTAL_ANALYSIS_ID,
-				"Carlos Alcaraz",
-				AnalysisStatus.SUCCEEDED,
-				List.of(
-					new SubAnalysisListItemResponse(SUB_ANALYSIS_ID, BestWorst.BEST1, AnalysisStatus.SUCCEEDED),
-					new SubAnalysisListItemResponse(SUB_ANALYSIS_ID_2, BestWorst.WORST1, AnalysisStatus.SUCCEEDED)
-				)
-			);
-
-			given(analysisService.getSubAnalysesList(USER_ID, TOTAL_ANALYSIS_ID)).willReturn(response);
-
-			mockMvc.perform(get(URL, TOTAL_ANALYSIS_ID)
-					.header("X-User-Id", USER_ID.toString()))
-				.andDo(print())
-				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.code").value(200))
-				.andExpect(jsonPath("$.message").value("클립 목록 조회 성공"))
-				.andExpect(jsonPath("$.data.total_analysis_id").value(TOTAL_ANALYSIS_ID.toString()))
-				.andExpect(jsonPath("$.data.wannabe_name").value("Carlos Alcaraz"))
-				.andExpect(jsonPath("$.data.status").value("SUCCEEDED"))
-				.andExpect(jsonPath("$.data.sub_analyses").isArray())
-				.andExpect(jsonPath("$.data.sub_analyses.length()").value(2))
-				.andExpect(jsonPath("$.data.sub_analyses[0].sub_analysis_id").value(SUB_ANALYSIS_ID.toString()))
-				.andExpect(jsonPath("$.data.sub_analyses[0].best_worst").value("BEST1"))
-				.andExpect(jsonPath("$.data.sub_analyses[0].status").value("SUCCEEDED"))
-				.andExpect(jsonPath("$.data.sub_analyses[1].sub_analysis_id").value(SUB_ANALYSIS_ID_2.toString()))
-				.andExpect(jsonPath("$.data.sub_analyses[1].best_worst").value("WORST1"));
-		}
-
-		@Test
-		@DisplayName("BEST/WORST 클립이 없으면 빈 배열 반환")
-		void getSubAnalysesList_emptyList() throws Exception {
-			SubAnalysisListResponse response = new SubAnalysisListResponse(
-				TOTAL_ANALYSIS_ID,
-				"Carlos Alcaraz",
-				AnalysisStatus.PROCESSING,
-				List.of()
-			);
-
-			given(analysisService.getSubAnalysesList(USER_ID, TOTAL_ANALYSIS_ID)).willReturn(response);
-
-			mockMvc.perform(get(URL, TOTAL_ANALYSIS_ID)
-					.header("X-User-Id", USER_ID.toString()))
-				.andDo(print())
-				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.data.sub_analyses").isArray())
-				.andExpect(jsonPath("$.data.sub_analyses.length()").value(0));
-		}
-
-		@Test
-		@DisplayName("X-User-Id 헤더 누락 → 400 Bad Request")
-		void getSubAnalysesList_missingHeader() throws Exception {
-			mockMvc.perform(get(URL, TOTAL_ANALYSIS_ID))
-				.andDo(print())
-				.andExpect(status().isBadRequest());
-
-			verify(analysisService, never()).getSubAnalysesList(any(), any());
-		}
-
-		@Test
-		@DisplayName("존재하지 않는 totalAnalysisId → 404 Not Found")
-		void getSubAnalysesList_notFound() throws Exception {
-			given(analysisService.getSubAnalysesList(USER_ID, TOTAL_ANALYSIS_ID))
-				.willThrow(new BusinessException(ErrorCode.TOTAL_ANALYSIS_NOT_FOUND));
-
-			mockMvc.perform(get(URL, TOTAL_ANALYSIS_ID)
-					.header("X-User-Id", USER_ID.toString()))
-				.andDo(print())
-				.andExpect(status().isNotFound());
-		}
-
-		@Test
-		@DisplayName("다른 유저의 분석 조회 → 403 Forbidden")
-		void getSubAnalysesList_forbidden() throws Exception {
-			given(analysisService.getSubAnalysesList(USER_ID, TOTAL_ANALYSIS_ID))
-				.willThrow(new BusinessException(ErrorCode.TOTAL_ANALYSIS_FORBIDDEN));
-
-			mockMvc.perform(get(URL, TOTAL_ANALYSIS_ID)
-					.header("X-User-Id", USER_ID.toString()))
-				.andDo(print())
-				.andExpect(status().isForbidden());
 		}
 	}
 

@@ -87,4 +87,22 @@ export const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#ffffff',
   },
+  navPulseContainer: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+  },
+  navPulseWrapper: {
+    width: 56,
+    height: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  navPulseLine: {
+    width: 40,
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: '#DFFF00',
+  },
 });

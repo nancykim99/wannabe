@@ -51,6 +51,7 @@ export const styles = StyleSheet.create({
     lineHeight: 36,
   },
   listWrapper: {
+    marginTop: 24,
     overflow: 'hidden',
   },
   listContent: {
@@ -70,5 +71,20 @@ export const styles = StyleSheet.create({
     left: 0,
     right: 0,
     height: 100,
+  },
+  toast: {
+    position: 'absolute',
+    left: 20,
+    right: 20,
+    backgroundColor: 'rgba(30,30,30,0.92)',
+    borderRadius: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+  },
+  toastText: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '600',
+    textAlign: 'center',
   },
 });
