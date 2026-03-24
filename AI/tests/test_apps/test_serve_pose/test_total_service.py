@@ -166,3 +166,79 @@ def test_upload_single_clip_aborts_on_part_upload_failure() -> None:
     assert captured["upload_id"] == "upload-123"
     assert captured["object_key"] == "sub/total-1/sub-1/clip_best1.mp4"
     assert captured["bucket"] == "sub"
+
+
+def test_upload_single_clip_preserves_original_error_when_abort_fails(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    payload = _make_total_payload()
+    clip_form = ClipUploadForm(
+        file_name="clip_best1.mp4",
+        best_worst=BestWorst.BEST1,
+        part_count=1,
+    )
+
+    class FakeUploadClient:
+        async def get_download_url(self, video_id: UUID) -> object:
+            raise AssertionError("not expected in this test")
+
+        async def start_multipart(
+            self,
+            form: ClipUploadForm,
+            *,
+            total_analysis_id: UUID,
+        ) -> MultipartStartResult:
+            assert form.file_name == "clip_best1.mp4"
+            assert total_analysis_id == TOTAL_ANALYSIS_ID
+            return MultipartStartResult(
+                analysis_id=UUID("11111111-1111-1111-1111-111111111111"),
+                bucket="sub",
+                s3_key="sub/total-1/sub-1/clip_best1.mp4",
+                upload_id="upload-123",
+                parts=[MultipartPart(part_number=1, upload_url="http://upload-part/1")],
+            )
+
+        async def put_part(self, upload_url: str, part_bytes: bytes) -> str:
+            raise RuntimeError("put part failed")
+
+        async def complete_multipart(
+            self,
+            *,
+            upload_id: str,
+            object_key: str,
+            bucket: str,
+            parts: list[object],
+        ) -> object:
+            raise AssertionError("complete must not be called when part upload fails")
+
+        async def abort_multipart(
+            self,
+            *,
+            upload_id: str,
+            object_key: str,
+            bucket: str,
+        ) -> None:
+            raise RuntimeError("abort failed")
+
+        async def notify_upload_complete(self, *, s3_key: str) -> None:
+            raise AssertionError("notify must not be called when part upload fails")
+
+    def part_payload_loader(
+        form: ClipUploadForm,
+        start_result: MultipartStartResult,
+    ) -> list[bytes]:
+        assert form.best_worst == BestWorst.BEST1
+        assert start_result.upload_id == "upload-123"
+        return [b"dummy-part"]
+
+    with pytest.raises(RuntimeError, match="put part failed"):
+        asyncio.run(
+            _upload_single_clip_with_abort(
+                payload,
+                clip_form,
+                upload_client=FakeUploadClient(),
+                part_payload_loader=part_payload_loader,
+            )
+        )
+
+    assert "Failed to abort multipart upload after clip upload failure" in caplog.text
