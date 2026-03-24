@@ -58,10 +58,14 @@ def test_clip_segment_raises_when_generated_clip_has_no_video_stream(
             start_ms=1_000.0,
             duration_ms=500.0,
             output_path=output_path,
+            fps=30.0,
             speed=1.0,
         )
 
     assert captured["description"] == "clip clip.mp4"
+    command = captured["command"]
+    assert isinstance(command, list)
+    assert any(item == "setpts=1.000000*PTS,fps=30.000000" for item in command)
 
 
 def test_concat_clips_rejects_streamless_inputs_before_running_ffmpeg(
