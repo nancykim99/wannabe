@@ -5,14 +5,15 @@ import { useRouter } from 'expo-router';
 import type { AnalysisListItemDto } from '@/entities/analysis/types/analysisList';
 import type { AnalysisStatus } from '@/entities/analysis/types/analysis';
 import { getWannabeAsset } from '@/shared/lib/wannabeAssets';
-
-const IN_PROGRESS_STATUSES = new Set<AnalysisStatus>(['UPLOADING', 'UPLOADED', 'PROCESSING']);
 import { GlassCard } from './GlassCard';
 import { styles } from './AnalysisItemRow.styles';
+
+const IN_PROGRESS_STATUSES = new Set<AnalysisStatus>(['UPLOADING', 'UPLOADED', 'PROCESSING']);
 
 type Props = {
   item: AnalysisListItemDto;
   isFirst: boolean;
+  onUnavailableTap?: (message: string) => void;
 };
 
 function YellowFillBg({ pct }: { pct: number }) {
@@ -82,7 +83,7 @@ function StatusBadge({
   );
 }
 
-export function AnalysisItemRow({ item, isFirst }: Props) {
+export function AnalysisItemRow({ item, isFirst, onUnavailableTap }: Props) {
   const router = useRouter();
   const canTap = item.status === 'SUCCEEDED';
   const isProcessing = IN_PROGRESS_STATUSES.has(item.status);
@@ -127,9 +128,18 @@ export function AnalysisItemRow({ item, isFirst }: Props) {
     <View style={[styles.item, isFirst ? styles.firstItem : styles.normalItem]}>
       <TouchableOpacity
         style={styles.touchable}
-        onPress={() => canTap && router.push(`/analyses/${item.total_analysis_id}`)}
-        disabled={!canTap}
-        activeOpacity={canTap ? 0.7 : 1}
+        onPress={() => {
+          if (canTap) {
+            router.push(`/analyses/${item.total_analysis_id}`);
+          } else if (isProcessing) {
+            onUnavailableTap?.('분析 결과를 아직 조회할 수 없습니다.');
+          } else if (item.status === 'QUEUED') {
+            onUnavailableTap?.('분析 대기 중입니다. 잠시 후 다시 확인해주세요.');
+          } else if (item.status === 'FAILED') {
+            onUnavailableTap?.('분析에 실패했습니다. 영상을 다시 업로드해주세요.');
+          }
+        }}
+        activeOpacity={canTap || item.status === 'QUEUED' || item.status === 'FAILED' ? 0.7 : 1}
       >
         {isFirstProcessing && (
           <View style={[StyleSheet.absoluteFill, { backgroundColor: '#ffffff' }]} />

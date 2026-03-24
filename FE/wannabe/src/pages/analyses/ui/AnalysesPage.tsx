@@ -44,13 +44,13 @@ export function AnalysesPage() {
       setToastMessage(message);
       Animated.sequence([
         Animated.parallel([
-          Animated.timing(toastOpacity, { toValue: 1, duration: 250, useNativeDriver: true }),
-          Animated.timing(toastTranslateY, { toValue: 0, duration: 250, useNativeDriver: true }),
+          Animated.timing(toastOpacity, { toValue: 1, duration: 350, useNativeDriver: true }),
+          Animated.timing(toastTranslateY, { toValue: 0, duration: 350, useNativeDriver: true }),
         ]),
         Animated.delay(3000),
         Animated.parallel([
-          Animated.timing(toastOpacity, { toValue: 0, duration: 250, useNativeDriver: true }),
-          Animated.timing(toastTranslateY, { toValue: 20, duration: 250, useNativeDriver: true }),
+          Animated.timing(toastOpacity, { toValue: 0, duration: 350, useNativeDriver: true }),
+          Animated.timing(toastTranslateY, { toValue: 20, duration: 350, useNativeDriver: true }),
         ]),
       ]).start(() => setToastMessage(''));
     },
@@ -102,7 +102,9 @@ export function AnalysesPage() {
         <FlatList
           data={items}
           keyExtractor={(item: AnalysisListItemDto) => item.total_analysis_id}
-          renderItem={({ item, index }) => <AnalysisItemRow item={item} isFirst={index === 0} />}
+          renderItem={({ item, index }) => (
+            <AnalysisItemRow item={item} isFirst={index === 0} onUnavailableTap={showToast} />
+          )}
           ListFooterComponent={
             isFetchingMore ? (
               <ActivityIndicator color="#DFFF00" style={styles.footerLoader} />
