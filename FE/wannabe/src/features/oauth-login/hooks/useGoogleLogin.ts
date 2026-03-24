@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { GoogleSignin, statusCodes } from '@react-native-google-signin/google-signin';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { loginWithGoogle } from '@/entities/auth/api/auth';
+import { useAuthStore } from '@/shared/store/authStore';
 
 export function useGoogleLogin(onSuccess: () => void) {
   useEffect(() => {
@@ -30,11 +31,16 @@ export function useGoogleLogin(onSuccess: () => void) {
       }
 
       console.log('📡 백엔드 호출 시작');
-      const { accessToken, refreshToken } = await loginWithGoogle(idToken);
+      const { userId, accessToken, refreshToken } = await loginWithGoogle(idToken);
       console.log('🎉 로그인 성공');
 
+      // AsyncStorage에 세 값 모두 저장
+      await AsyncStorage.setItem('userId', userId);
       await AsyncStorage.setItem('accessToken', accessToken);
       await AsyncStorage.setItem('refreshToken', refreshToken);
+
+      // 앱 상태(authStore)도 즉시 업데이트
+      useAuthStore.getState().setAuth({ userId, accessToken });
 
       onSuccess();
     } catch (error: unknown) {
