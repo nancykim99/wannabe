@@ -7,6 +7,7 @@ import SkeletonOverlay from './SkeletonOverlay';
 import SimilarityPanel from './SimilarityPanel';
 import DualSkeletonPanel from './DualSkeletonPanel';
 import JointHighlightTag from './JointHighlightTag';
+import ProJointGuide from './ProJointGuide';
 
 import { usePhaseHighlights } from '@/features/analysis-detail/hooks/usePhaseHighlights';
 
@@ -183,15 +184,17 @@ export default function AnalysisVideoSection({
   });
 
   const activeHighlightRef = useRef(false);
+  const prevTimeRef = useRef(0);
 
   useEventListener(player, 'timeUpdate', ({ currentTime: nextCurrentTime }) => {
     setCurrentTime(nextCurrentTime);
     handleTimeUpdate(nextCurrentTime);
 
-    // Reset highlight tracking when video loops back to start
-    if (nextCurrentTime < 0.3 && pausedPhasesRef.current.size > 0) {
+    // Reset highlight tracking when video loops back (time jumps backward)
+    if (nextCurrentTime < prevTimeRef.current - 0.5 && pausedPhasesRef.current.size > 0) {
       pausedPhasesRef.current.clear();
     }
+    prevTimeRef.current = nextCurrentTime;
 
     // Auto-pause highlight check — use refs to avoid stale closure
     const highlights = phaseHighlightsRef.current;
@@ -328,18 +331,37 @@ export default function AnalysisVideoSection({
           motionFrames.length > 0 &&
           (() => {
             const t = syncedTimelineTime || currentTime;
-            const frame = motionFrames.reduce((prev, curr) =>
+            const userFrame = motionFrames.reduce((prev, curr) =>
               Math.abs(curr.time_sec - t) < Math.abs(prev.time_sec - t) ? curr : prev,
             );
             const { width: vw, height: vh } = Dimensions.get('window');
+
+            // 프로 프레임 찾기
+            const refFrame =
+              referenceFrames && referenceFrames.length > 0
+                ? referenceFrames.reduce((prev, curr) =>
+                    Math.abs(curr.time_sec - t) < Math.abs(prev.time_sec - t) ? curr : prev,
+                  )
+                : null;
+
             return (
-              <JointHighlightTag
-                jointName={activeHighlight.jointName}
-                jointIdx={activeHighlight.jointIdx}
-                frame={frame}
-                videoWidth={vw}
-                videoHeight={vh}
-              />
+              <>
+                <JointHighlightTag
+                  jointName={activeHighlight.jointName}
+                  jointIdx={activeHighlight.jointIdx}
+                  frame={userFrame}
+                  videoWidth={vw}
+                  videoHeight={vh}
+                />
+                {refFrame && (
+                  <ProJointGuide
+                    jointIdx={activeHighlight.jointIdx}
+                    refFrame={refFrame}
+                    width={vw}
+                    height={vh}
+                  />
+                )}
+              </>
             );
           })()}
 
