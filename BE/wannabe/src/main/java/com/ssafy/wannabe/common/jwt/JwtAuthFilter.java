@@ -16,10 +16,15 @@ import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 
-@RequiredArgsConstructor
 public class JwtAuthFilter extends OncePerRequestFilter {
 
     private final JwtService jwtService;
+    private final String aiApiKey;
+
+    public JwtAuthFilter(JwtService jwtService, String aiApiKey) {
+        this.jwtService = jwtService;
+        this.aiApiKey = aiApiKey;
+    }
 
     @Override
     protected void doFilterInternal(
@@ -27,6 +32,18 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             HttpServletResponse response,
             FilterChain filterChain
     ) throws ServletException, IOException {
+
+        String aiKey = request.getHeader("X-AI-Key");
+        if (aiKey != null && aiKey.equals(aiApiKey)) {
+            UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
+                    "ai-server",
+                    null,
+                    Collections.singletonList(new SimpleGrantedAuthority("ROLE_AI"))
+            );
+            SecurityContextHolder.getContext().setAuthentication(authentication);
+            filterChain.doFilter(request, response);
+            return;
+        }
 
         String authHeader = request.getHeader("Authorization");
 
