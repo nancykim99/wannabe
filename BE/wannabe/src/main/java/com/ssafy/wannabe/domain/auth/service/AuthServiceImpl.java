@@ -54,7 +54,7 @@ public class AuthServiceImpl implements AuthService {
                 TimeUnit.MILLISECONDS
         );
 
-        return new TokenResponse(accessToken, refreshToken);
+        return new TokenResponse(user.getId(), accessToken, refreshToken);
     }
 
     @Override

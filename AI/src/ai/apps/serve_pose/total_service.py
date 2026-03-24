@@ -1,15 +1,19 @@
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
+from pathlib import Path
 from typing import Protocol
 from uuid import UUID
 
 from ai.apps.serve_pose.clip_provider import ClipProvider, PlaceholderClipProvider
+from ai.apps.serve_pose.pipeline.reference import ensure_analysis_workspace
 from ai.apps.serve_pose.schemas import (
     ClipUploadForm,
     TotalAnalysisStartRequest,
     WannabeHandedness,
 )
+from ai.apps.serve_pose.service import _download_input_video_from_s3
 from ai.apps.serve_pose.upload_client import (
     CompletedPart,
     MultipartStartResult,
@@ -19,6 +23,9 @@ from ai.core.config import get_settings
 from ai.core.logging import get_logger
 
 logger = get_logger(__name__)
+
+# total 분석 원본 영상을 워크스페이스에 저장할 고정 파일명.
+_TOTAL_INPUT_VIDEO_NAME = "input_total.mp4"
 
 
 class _UploadClientProtocol(Protocol):
@@ -212,6 +219,26 @@ def _build_upload_client() -> ServePoseUploadClient:
     return ServePoseUploadClient(base_url=be_base_url)
 
 
+def _build_total_input_video_path(total_analysis_id: UUID) -> Path:
+    """total 분석 입력 원본 영상의 고정 로컬 경로를 계산한다.
+
+    목적:
+        전체 영상 다운로드 경로를 total_analysis_id 단위 워크스페이스 하위로 고정해
+        후속 clip 추출/정리 단계에서 일관된 위치를 사용한다.
+
+    Args:
+        total_analysis_id: total 분석 ID.
+
+    Returns:
+        Path: 워크스페이스 기준 원본 입력 영상 경로.
+
+    Raises:
+        없음.
+    """
+    workspace = ensure_analysis_workspace(total_analysis_id)
+    return workspace / _TOTAL_INPUT_VIDEO_NAME
+
+
 def _load_placeholder_part_payloads(
     clip_form: ClipUploadForm,
     start_result: MultipartStartResult,
@@ -392,23 +419,27 @@ async def run_total_analysis(
         wannabe_handedness=wannabe_handedness,
     )
 
-    clip_provider = _build_clip_provider()
-    clip_forms = clip_provider.build_clip_forms(payload)
-    logger.info(
-        "Prepared clip upload forms: total_analysis_id=%s form_count=%d",
-        payload.total_analysis_id,
-        len(clip_forms),
-    )
-
     if _is_form_only_mode():
         logger.info(
-            "Form-only mode enabled; skip multipart upload orchestration: total_analysis_id=%s",
+            "Form-only mode enabled; skip total-video download and upload orchestration: "
+            "total_analysis_id=%s",
             payload.total_analysis_id,
         )
         return
 
-    upload_client = _build_upload_client()
-    try:
-        await _orchestrate_clip_uploads(payload, clip_forms, upload_client=upload_client)
-    finally:
-        await upload_client.aclose()
+    # form-only 모드가 아니면 원본 total 영상을 먼저 로컬 워크스페이스로 내려받는다.
+    local_total_video_path = _build_total_input_video_path(payload.total_analysis_id)
+    # S3 download_file은 blocking I/O라 이벤트 루프 블로킹을 피하려고 worker thread로 위임한다.
+    await asyncio.to_thread(
+        _download_input_video_from_s3,
+        payload.s3_bucket,
+        payload.s3_key,
+        local_total_video_path,
+    )
+    logger.info(
+        "Downloaded total input video and stop at download stage: total_analysis_id=%s path=%s",
+        payload.total_analysis_id,
+        local_total_video_path,
+    )
+
+    return

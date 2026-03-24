@@ -101,8 +101,14 @@ class ClipUploadForm(BaseModel):
     """BE multipart 업로드 시작 호출에 필요한 clip 메타데이터."""
 
     file_name: str
-    best_worst: BestWorst
     part_count: int = Field(ge=1)
+    local_clip_path: str | None = None
+
+
+class DetectedServeClip(BaseModel):
+    """검출 결과로 전달되는 clip 메타데이터."""
+
+    file_name: str
     local_clip_path: str | None = None
 
 

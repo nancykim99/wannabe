@@ -16,10 +16,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.data.jpa.mapping.JpaMetamodelMappingContext;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 
 import com.ssafy.wannabe.common.exception.BusinessException;
 import com.ssafy.wannabe.common.exception.ErrorCode;
+import com.ssafy.wannabe.common.jwt.JwtService;
 import com.ssafy.wannabe.domain.user.dto.response.UserMeResponse;
 import com.ssafy.wannabe.domain.user.entity.enums.OAuthProvider;
 import com.ssafy.wannabe.domain.user.entity.enums.Role;
@@ -32,6 +34,9 @@ class UserControllerTest {
 
 	@Autowired
 	private MockMvc mockMvc;
+
+	@MockBean
+	private JwtService jwtService;
 
 	@MockBean
 	private UserService userService;
@@ -60,6 +65,7 @@ class UserControllerTest {
 		private static final String URL = "/users/me";
 
 		@Test
+		@WithMockUser
 		@DisplayName("정상 요청 → 200 OK, 응답 필드 검증")
 		void getMe_정상_200반환() throws Exception {
 			given(userService.getMe(USER_ID)).willReturn(makeResponse());
@@ -77,6 +83,7 @@ class UserControllerTest {
 		}
 
 		@Test
+		@WithMockUser
 		@DisplayName("X-User-Id 헤더 누락 → 400 Bad Request")
 		void getMe_헤더누락_400반환() throws Exception {
 			mockMvc.perform(get(URL))
@@ -86,6 +93,7 @@ class UserControllerTest {
 		}
 
 		@Test
+		@WithMockUser
 		@DisplayName("존재하지 않는 userId → 404 Not Found")
 		void getMe_존재하지않는유저_404반환() throws Exception {
 			given(userService.getMe(USER_ID))
