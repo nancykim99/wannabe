@@ -1,20 +1,16 @@
 import type { FrameAngleDiffs } from '@/entities/analysis/lib/jointAngle';
+import type { AnalysisPhaseDto } from '@/entities/analysis/types/analysis';
+import { buildPhaseRanges } from '@/entities/analysis/lib/phaseRanges';
 import { findAngleDiffsAtTime } from '@/features/analysis-detail/hooks/useFrameAngleDiffs';
 import { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, { SlideInRight, SlideOutRight } from 'react-native-reanimated';
 
-type PhaseRange = Record<string, [number, number]>;
-const PHASE_RANGES: PhaseRange = {
-  toss: [0, 0.667],
-  backswing: [0.667, 1.2],
-  finish: [1.2, 999],
-};
-
 type Props = {
   currentPhase: string | null;
   currentTimeSec: number;
   angleDiffCache?: FrameAngleDiffs[];
+  phases?: AnalysisPhaseDto[];
 };
 
 // 각도 차이(°)를 유사도 점수(0~100)로 변환
@@ -29,7 +25,12 @@ function getBarColor(score: number): string {
   return '#ef4444';
 }
 
-export default function SimilarityPanel({ currentPhase, currentTimeSec, angleDiffCache }: Props) {
+export default function SimilarityPanel({
+  currentPhase,
+  currentTimeSec,
+  angleDiffCache,
+  phases,
+}: Props) {
   const frameDiffs = useMemo(() => {
     if (!angleDiffCache || angleDiffCache.length === 0) return null;
     return findAngleDiffsAtTime(angleDiffCache, currentTimeSec);
@@ -37,8 +38,9 @@ export default function SimilarityPanel({ currentPhase, currentTimeSec, angleDif
 
   // Phase-level average (across ALL frames in that phase)
   const phaseGrade = useMemo(() => {
-    if (!angleDiffCache || !currentPhase) return null;
-    const range = PHASE_RANGES[currentPhase];
+    if (!angleDiffCache || !currentPhase || !phases || phases.length === 0) return null;
+    const phaseRanges = buildPhaseRanges(phases);
+    const range = phaseRanges[currentPhase];
     if (!range) return null;
 
     const phaseFrames = angleDiffCache.filter((f) => f.timeSec >= range[0] && f.timeSec < range[1]);
@@ -65,7 +67,7 @@ export default function SimilarityPanel({ currentPhase, currentTimeSec, angleDif
     }
 
     return { label, color, score: avgScore };
-  }, [angleDiffCache, currentPhase]);
+  }, [angleDiffCache, currentPhase, phases]);
 
   if (!frameDiffs) return null;
 

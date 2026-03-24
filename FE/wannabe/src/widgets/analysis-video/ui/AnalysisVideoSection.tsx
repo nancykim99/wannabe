@@ -132,7 +132,7 @@ export default function AnalysisVideoSection({
     setPlaybackRate(rate);
   };
 
-  const phaseHighlights = usePhaseHighlights(angleDiffCache);
+  const phaseHighlights = usePhaseHighlights(angleDiffCache, phases);
   const phaseHighlightsRef = useRef(phaseHighlights);
   phaseHighlightsRef.current = phaseHighlights;
 
@@ -314,6 +314,7 @@ export default function AnalysisVideoSection({
           currentPhase={currentPhase}
           currentTimeSec={syncedTimelineTime || currentTime}
           angleDiffCache={angleDiffCache}
+          phases={phases}
         />
 
         <DualSkeletonPanel

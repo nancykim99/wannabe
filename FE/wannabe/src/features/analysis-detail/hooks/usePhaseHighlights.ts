@@ -1,12 +1,7 @@
 import { useMemo } from 'react';
 import type { FrameAngleDiffs } from '@/entities/analysis/lib/jointAngle';
-
-type PhaseRange = Record<string, [number, number]>;
-const PHASE_RANGES: PhaseRange = {
-  toss: [0, 0.6],
-  backswing: [0.6, 1.2],
-  finish: [1.2, 2.5],
-};
+import type { AnalysisPhaseDto } from '@/entities/analysis/types/analysis';
+import { buildPhaseRanges } from '@/entities/analysis/lib/phaseRanges';
 
 export type PhaseHighlight = {
   phase: string;
@@ -19,17 +14,20 @@ export type PhaseHighlight = {
 /**
  * 각 페이즈에서 가장 점수 차이가 큰 관절과 그 피크 프레임 시간을 반환합니다.
  */
-export function usePhaseHighlights(angleDiffCache?: FrameAngleDiffs[]): PhaseHighlight[] {
+export function usePhaseHighlights(
+  angleDiffCache?: FrameAngleDiffs[],
+  phases?: AnalysisPhaseDto[],
+): PhaseHighlight[] {
   return useMemo(() => {
-    if (!angleDiffCache || angleDiffCache.length === 0) return [];
+    if (!angleDiffCache || angleDiffCache.length === 0 || !phases || phases.length === 0) return [];
 
+    const phaseRanges = buildPhaseRanges(phases);
     const highlights: PhaseHighlight[] = [];
 
-    for (const [phase, [start, end]] of Object.entries(PHASE_RANGES)) {
+    for (const [phase, [start, end]] of Object.entries(phaseRanges)) {
       const phaseFrames = angleDiffCache.filter((f) => f.timeSec >= start && f.timeSec < end);
       if (phaseFrames.length === 0) continue;
 
-      // Find the joint with the highest average diff across the phase
       const jointTotals: Record<string, { total: number; count: number; idx: number }> = {};
       for (const frame of phaseFrames) {
         for (const j of frame.joints) {
@@ -55,7 +53,6 @@ export function usePhaseHighlights(angleDiffCache?: FrameAngleDiffs[]): PhaseHig
 
       if (!worstJoint) continue;
 
-      // Find the single frame where this joint's diff is maximum
       let peakTime = phaseFrames[0].timeSec;
       let peakDiff = 0;
       for (const frame of phaseFrames) {
@@ -76,5 +73,5 @@ export function usePhaseHighlights(angleDiffCache?: FrameAngleDiffs[]): PhaseHig
     }
 
     return highlights;
-  }, [angleDiffCache]);
+  }, [angleDiffCache, phases]);
 }
