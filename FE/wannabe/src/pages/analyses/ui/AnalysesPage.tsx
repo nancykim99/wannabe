@@ -12,8 +12,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAnalysesList, PAGE_SIZE } from '@/features/analyses/hooks/useAnalysesList';
 import { useUserMe } from '@/features/user/hooks/useUserMe';
-import { AnalysisItemRow } from './AnalysisItemRow';
-import { NoAnalysesView } from './NoAnalysesView';
+import { AnalysisItemRow, NoAnalysesView } from '@/widgets/analyses-list';
 import type { AnalysisListItemDto } from '@/entities/analysis/types/analysisList';
 import { styles } from './AnalysesPage.styles';
 
