@@ -1,6 +1,11 @@
-import { View, StyleSheet } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { Stack } from 'expo-router';
 import BottomNavBar from '@/shared/ui/bottom-nav/BottomNavBar';
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: '#0A0F1E' },
+  stack: { flex: 1, overflow: 'hidden' },
+});
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
