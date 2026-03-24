@@ -1,8 +1,8 @@
+import type { FrameAngleDiffs } from '@/entities/analysis/lib/jointAngle';
+import { findAngleDiffsAtTime } from '@/features/analysis-detail/hooks/useFrameAngleDiffs';
 import { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, { SlideInRight, SlideOutRight } from 'react-native-reanimated';
-import { findAngleDiffsAtTime } from '@/features/analysis-detail/hooks/useFrameAngleDiffs';
-import type { FrameAngleDiffs } from '@/entities/analysis/lib/jointAngle';
 
 type PhaseRange = Record<string, [number, number]>;
 const PHASE_RANGES: PhaseRange = {
@@ -122,11 +122,11 @@ export default function SimilarityPanel({ currentPhase, currentTimeSec, angleDif
 const styles = StyleSheet.create({
   panel: {
     position: 'absolute',
-    bottom: 150,
+    bottom: 100,
     right: 8,
     width: 180,
     height: 380,
-    backgroundColor: 'rgba(15, 23, 42, 0.92)',
+    backgroundColor: 'rgba(15, 23, 42, 0.55)',
     borderRadius: 14,
     paddingVertical: 12,
     paddingHorizontal: 14,

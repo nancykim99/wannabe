@@ -14,7 +14,7 @@ export const styles = StyleSheet.create({
   phaseTabsOverlay: {
     position: 'absolute',
     right: 16,
-    bottom: 20,
+    bottom: 5,
     left: 16,
   },
   videoCard: {
@@ -89,5 +89,4 @@ export const styles = StyleSheet.create({
   rateMenuTextActive: {
     color: '#c5f358ff',
   },
-
 });

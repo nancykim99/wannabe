@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
@@ -5,6 +6,7 @@ import { useLocalSearchParams } from 'expo-router';
 import OverlayHeader from '@/shared/ui/header/OverlayHeader';
 import { useAnalysisDetailPage } from '../../../features/analysis-detail/hooks/useAnalysisDetail';
 import { useFrameAngleDiffs } from '../../../features/analysis-detail/hooks/useFrameAngleDiffs';
+import { shouldMirror, mirrorAllFrames } from '@/entities/analysis/lib/mirrorFrames';
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 import AnalysisAvatarOverlay from '@/widgets/analysis-avatar/ui/AnalysisAvatarOverlay';
 import AnalysisVideoSection from '@/widgets/analysis-video/ui/AnalysisVideoSection';
@@ -29,6 +31,20 @@ export default function AnalysisDetailPage() {
 
   const angleDiffCache = useFrameAngleDiffs(motionFrames, referenceFrames);
 
+  // Mirror ref frames if facing opposite direction
+  const processedRefFrames = useMemo(() => {
+    if (
+      !motionFrames ||
+      !referenceFrames ||
+      motionFrames.length === 0 ||
+      referenceFrames.length === 0
+    )
+      return referenceFrames;
+    return shouldMirror(motionFrames, referenceFrames)
+      ? mirrorAllFrames(referenceFrames)
+      : referenceFrames;
+  }, [motionFrames, referenceFrames]);
+
   return (
     <View style={styles.container}>
       <AnalysisVideoSection
@@ -42,6 +58,7 @@ export default function AnalysisDetailPage() {
         timeline={timeline}
         phases={timeline?.phases ?? phases}
         motionFrames={motionFrames}
+        referenceFrames={processedRefFrames}
         similarity={similarity}
         angleDiffCache={angleDiffCache}
       />

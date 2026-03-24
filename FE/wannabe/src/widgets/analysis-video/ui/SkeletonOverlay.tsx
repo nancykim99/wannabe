@@ -2,8 +2,6 @@ import React, { useMemo, useState } from 'react';
 import { View, LayoutChangeEvent, StyleSheet } from 'react-native';
 import { Canvas, Line, Circle, vec } from '@shopify/react-native-skia';
 import type { MotionFrame } from '@/entities/analysis/types/analysis';
-import type { FrameAngleDiffs } from '@/entities/analysis/lib/jointAngle';
-import { findAngleDiffsAtTime } from '@/features/analysis-detail/hooks/useFrameAngleDiffs';
 
 // MediaPipe 33 Landmark Connections (Simplified for main body)
 const POSE_CONNECTIONS = [
@@ -40,29 +38,12 @@ const POSE_CONNECTIONS = [
   [29, 31],
 ];
 
-// Map jointIdx to the joint definition names used in JOINT_ANGLE_DEFS
-const IDX_TO_JOINT_NAME: Record<number, string> = {
-  11: '왼어깨',
-  12: '오른어깨',
-  13: '왼팔꿈치',
-  14: '오른팔꿈치',
-  15: '왼손목',
-  16: '오른손목',
-  23: '왼엉덩이',
-  24: '오른엉덩이',
-  25: '왼무릎',
-  26: '오른무릎',
-  27: '왼발목',
-  28: '오른발목',
-};
-
 type Props = {
   frames?: MotionFrame[];
   currentTimeSec: number;
-  angleDiffCache?: FrameAngleDiffs[];
 };
 
-export default function SkeletonOverlay({ frames, currentTimeSec, angleDiffCache }: Props) {
+export default function SkeletonOverlay({ frames, currentTimeSec }: Props) {
   const [layout, setLayout] = useState({ width: 0, height: 0 });
 
   // Find the closest frame matching currentTimeSec
@@ -83,11 +64,6 @@ export default function SkeletonOverlay({ frames, currentTimeSec, angleDiffCache
     return closest;
   }, [frames, currentTimeSec]);
 
-  const frameDiffs = useMemo(() => {
-    if (!angleDiffCache || angleDiffCache.length === 0) return null;
-    return findAngleDiffsAtTime(angleDiffCache, currentTimeSec);
-  }, [angleDiffCache, currentTimeSec]);
-
   const handleLayout = (e: LayoutChangeEvent) => {
     setLayout({
       width: e.nativeEvent.layout.width,
@@ -103,14 +79,6 @@ export default function SkeletonOverlay({ frames, currentTimeSec, angleDiffCache
 
   const { width, height } = layout;
 
-  const hasError = (idx: number) => {
-    if (!frameDiffs) return false;
-    const jointName = IDX_TO_JOINT_NAME[idx];
-    if (!jointName) return false;
-    const joint = frameDiffs.joints.find((j) => j.jointIdx === idx);
-    return joint ? joint.diff > 15 : false;
-  };
-
   return (
     <View style={StyleSheet.absoluteFillObject} onLayout={handleLayout} pointerEvents="none">
       <Canvas style={StyleSheet.absoluteFillObject}>
@@ -123,16 +91,13 @@ export default function SkeletonOverlay({ frames, currentTimeSec, angleDiffCache
           const p1 = vec(start.x * width, start.y * height);
           const p2 = vec(end.x * width, end.y * height);
 
-          // Highlight Red if error > 15
-          const isErrorLine = hasError(startIdx) || hasError(endIdx);
-
           return (
             <Line
               key={`bone-${idx}`}
               p1={p1}
               p2={p2}
-              color={isErrorLine ? 'rgba(255, 50, 50, 0.9)' : 'rgba(0, 255, 200, 0.8)'}
-              strokeWidth={isErrorLine ? 5 : 3}
+              color="rgba(0, 255, 200, 0.8)"
+              strokeWidth={3}
             />
           );
         })}
@@ -145,17 +110,8 @@ export default function SkeletonOverlay({ frames, currentTimeSec, angleDiffCache
 
           const cx = landmark.x * width;
           const cy = landmark.y * height;
-          const isErrorJoint = hasError(idx);
 
-          return (
-            <Circle
-              key={`joint-${idx}`}
-              cx={cx}
-              cy={cy}
-              r={isErrorJoint ? 6 : 4}
-              color={isErrorJoint ? 'rgba(255, 50, 50, 1)' : 'rgba(0, 255, 200, 1)'}
-            />
-          );
+          return <Circle key={`joint-${idx}`} cx={cx} cy={cy} r={4} color="rgba(0, 255, 200, 1)" />;
         })}
       </Canvas>
     </View>

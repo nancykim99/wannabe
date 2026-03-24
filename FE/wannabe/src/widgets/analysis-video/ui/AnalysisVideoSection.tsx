@@ -1,10 +1,14 @@
 import { useEventListener } from 'expo';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Dimensions, Pressable, Text, View } from 'react-native';
 import Animated, { SlideInUp, SlideOutUp } from 'react-native-reanimated';
 import SkeletonOverlay from './SkeletonOverlay';
 import SimilarityPanel from './SimilarityPanel';
+import DualSkeletonPanel from './DualSkeletonPanel';
+import JointHighlightTag from './JointHighlightTag';
+
+import { usePhaseHighlights } from '@/features/analysis-detail/hooks/usePhaseHighlights';
 
 import {
   getCurrentServePhaseFromPhases,
@@ -37,6 +41,7 @@ type Props = {
   onVideoTimeUpdate?: (time: number) => void;
   onTimelineTimeUpdate?: (time: number) => void;
   motionFrames?: MotionFrame[];
+  referenceFrames?: MotionFrame[];
   similarity?: AnalysisSimilarityDto | null;
   angleDiffCache?: FrameAngleDiffs[];
 };
@@ -52,6 +57,7 @@ export default function AnalysisVideoSection({
   onVideoTimeUpdate,
   onTimelineTimeUpdate,
   motionFrames,
+  referenceFrames,
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   similarity,
   angleDiffCache,
@@ -59,11 +65,19 @@ export default function AnalysisVideoSection({
   const [showIndicator, setShowIndicator] = useState(true);
   const [currentTime, setCurrentTime] = useState(0);
   const [playbackError, setPlaybackError] = useState<string | null>(null);
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const [isSourceLoaded, setIsSourceLoaded] = useState(false);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const highlightTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   //배속 및 드롭다운 상태
   const [playbackRate, setPlaybackRate] = useState(1);
   const [isRateMenuOpen, setIsRateMenuOpen] = useState(false);
+  // Auto-pause highlight state
+  const [activeHighlight, setActiveHighlight] = useState<{
+    jointName: string;
+    jointIdx: number;
+  } | null>(null);
+  const pausedPhasesRef = useRef<Set<string>>(new Set());
 
   const player = useVideoPlayer(
     videoUrl
@@ -100,6 +114,9 @@ export default function AnalysisVideoSection({
       if (timeoutRef.current) {
         clearTimeout(timeoutRef.current);
       }
+      if (highlightTimeoutRef.current) {
+        clearTimeout(highlightTimeoutRef.current);
+      }
     };
   }, []);
 
@@ -115,15 +132,23 @@ export default function AnalysisVideoSection({
     setPlaybackRate(rate);
   };
 
+  const phaseHighlights = usePhaseHighlights(angleDiffCache);
+  const phaseHighlightsRef = useRef(phaseHighlights);
+  phaseHighlightsRef.current = phaseHighlights;
+
   const timelineDurationMs = useMemo(() => {
     if (timeline?.total_duration_ms && timeline.total_duration_ms > 0) {
       return timeline.total_duration_ms;
     }
-
     return getTimelineDurationMs(phases);
   }, [timeline, phases]);
 
   const timelineStartMs = useMemo(() => getTimelineStartMs(phases), [phases]);
+
+  const timelineDurationMsRef = useRef(timelineDurationMs);
+  timelineDurationMsRef.current = timelineDurationMs;
+  const timelineStartMsRef = useRef(timelineStartMs);
+  timelineStartMsRef.current = timelineStartMs;
 
   const syncedTimelineTime = useMemo(() => {
     const videoDurationSec =
@@ -132,7 +157,6 @@ export default function AnalysisVideoSection({
       player.duration > 0
         ? player.duration
         : null;
-
     return mapVideoTimeToTimelineTimeSec(
       currentTime,
       videoDurationSec,
@@ -158,9 +182,49 @@ export default function AnalysisVideoSection({
     onTimelineTimeUpdate,
   });
 
+  const activeHighlightRef = useRef(false);
+
   useEventListener(player, 'timeUpdate', ({ currentTime: nextCurrentTime }) => {
     setCurrentTime(nextCurrentTime);
     handleTimeUpdate(nextCurrentTime);
+
+    // Reset highlight tracking when video loops back to start
+    if (nextCurrentTime < 0.3 && pausedPhasesRef.current.size > 0) {
+      pausedPhasesRef.current.clear();
+    }
+
+    // Auto-pause highlight check — use refs to avoid stale closure
+    const highlights = phaseHighlightsRef.current;
+    if (!activeHighlightRef.current && highlights.length > 0) {
+      const videoDur =
+        typeof player?.duration === 'number' &&
+        Number.isFinite(player.duration) &&
+        player.duration > 0
+          ? player.duration
+          : null;
+      const t = mapVideoTimeToTimelineTimeSec(
+        nextCurrentTime,
+        videoDur,
+        timelineDurationMsRef.current,
+        timelineStartMsRef.current,
+      );
+
+      for (const h of highlights) {
+        if (pausedPhasesRef.current.has(h.phase)) continue;
+        if (Math.abs(t - h.peakTimeSec) < 0.15) {
+          pausedPhasesRef.current.add(h.phase);
+          activeHighlightRef.current = true;
+          player.pause();
+          setActiveHighlight({ jointName: h.jointName, jointIdx: h.jointIdx });
+          highlightTimeoutRef.current = setTimeout(() => {
+            setActiveHighlight(null);
+            activeHighlightRef.current = false;
+            player.play();
+          }, 2000);
+          break;
+        }
+      }
+    }
   });
 
   useEventListener(player, 'sourceLoad', () => {
@@ -243,7 +307,6 @@ export default function AnalysisVideoSection({
           <SkeletonOverlay
             frames={motionFrames}
             currentTimeSec={syncedTimelineTime || currentTime}
-            angleDiffCache={angleDiffCache}
           />
         )}
 
@@ -253,21 +316,31 @@ export default function AnalysisVideoSection({
           angleDiffCache={angleDiffCache}
         />
 
-        {!isSourceLoaded && (
-          <View
-            style={[
-              styles.video,
-              {
-                position: 'absolute',
-                alignItems: 'center',
-                justifyContent: 'center',
-              },
-            ]}
-          >
-            <ActivityIndicator />
-            <Text style={{ marginTop: 8, color: '#fff' }}>영상 로딩 중...</Text>
-          </View>
-        )}
+        <DualSkeletonPanel
+          userFrames={motionFrames}
+          refFrames={referenceFrames}
+          currentTimeSec={syncedTimelineTime || currentTime}
+        />
+
+        {activeHighlight &&
+          motionFrames &&
+          motionFrames.length > 0 &&
+          (() => {
+            const t = syncedTimelineTime || currentTime;
+            const frame = motionFrames.reduce((prev, curr) =>
+              Math.abs(curr.time_sec - t) < Math.abs(prev.time_sec - t) ? curr : prev,
+            );
+            const { width: vw, height: vh } = Dimensions.get('window');
+            return (
+              <JointHighlightTag
+                jointName={activeHighlight.jointName}
+                jointIdx={activeHighlight.jointIdx}
+                frame={frame}
+                videoWidth={vw}
+                videoHeight={vh}
+              />
+            );
+          })()}
 
         <Pressable style={styles.overlay} onPress={handlePress}>
           {showIndicator && (
