@@ -57,7 +57,7 @@ public class AiClientImpl implements AiClient {
 
 	@Override
 	public void startSubAnalysis(UUID subAnalysisId, AiSubStartRequest request) {
-		String url = aiBaseUrl + "/analyses/sub/" + subAnalysisId + "/start";
+		String url = aiBaseUrl + "/analyses/sub/start";
 		log.info("[AiClient] 클립 분석 시작 요청 → {} | subAnalysisId={}", url, subAnalysisId);
 
 		try {
