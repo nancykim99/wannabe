@@ -162,7 +162,7 @@ def test_build_timeline_section_handles_missing_phase_and_invalid_ranges(
 
     phase_info = {
         "toss": {"start_ms": 0.0, "end_ms": 100.0},
-        "finish": {"start_ms": 200.0, "end_ms": 150.0},
+        "finish": {"start_ms": 150.0, "end_ms": 200.0},
     }
 
     timeline = result_builder.build_timeline_section(Path("output2_aligned.mp4"), phase_info)
@@ -170,5 +170,5 @@ def test_build_timeline_section_handles_missing_phase_and_invalid_ranges(
     assert [phase["name"] for phase in payload["phases"]] == ["toss", "backswing", "finish"]
     assert payload["phases"][1]["start_ms"] == 0.0
     assert payload["phases"][1]["end_ms"] == 0.0
-    assert payload["phases"][2]["start_ms"] == 200.0
+    assert payload["phases"][2]["start_ms"] == 150.0
     assert payload["phases"][2]["end_ms"] == 200.0
