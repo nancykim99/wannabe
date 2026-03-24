@@ -3,35 +3,33 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from pathlib import Path
 
-from ai.apps.serve_pose.schemas import BestWorst, ClipUploadForm, TotalAnalysisStartRequest
-
-_DEFAULT_BEST_WORST_ORDER: tuple[BestWorst, ...] = (
-    BestWorst.BEST1,
-    BestWorst.BEST2,
-    BestWorst.BEST3,
-    BestWorst.WORST1,
-    BestWorst.WORST2,
-    BestWorst.WORST3,
+from ai.apps.serve_pose.schemas import (
+    ClipUploadForm,
+    DetectedServeClip,
+    TotalAnalysisStartRequest,
 )
 
 
 class ClipProvider(ABC):
-    """Interface for generating upload forms for sub clips."""
+    """검출된 클립 정보를 업로드 폼으로 변환하는 인터페이스."""
 
     @abstractmethod
     def build_clip_forms(
         self,
         payload: TotalAnalysisStartRequest,
         *,
+        detected_clips: list[DetectedServeClip] | None = None,
         total_video_path: Path | None = None,
     ) -> list[ClipUploadForm]:
-        """total 영상 기반 clip 업로드 폼 목록을 생성한다.
+        """검출 결과를 multipart 시작 요청용 clip 폼 목록으로 변환한다.
 
         목적:
-            total 분석 요청을 입력으로 받아 sub clip 업로드에 필요한 폼 목록을 구성한다.
+            total 분석 요청 문맥과 검출된 clip 메타데이터를 기반으로
+            업로드 오케스트레이션에서 사용할 ClipUploadForm 목록을 생성한다.
 
         Args:
             payload: total 분석 시작 요청 데이터.
+            detected_clips: 외부 검출 단계에서 전달된 clip 메타데이터 목록.
             total_video_path: 로컬 total 영상 경로. 구현체가 필요 시 사용한다.
 
         Returns:
@@ -43,25 +41,28 @@ class ClipProvider(ABC):
 
 
 class PlaceholderClipProvider(ClipProvider):
-    """Temporary clip provider that exposes fixed forms only."""
+    """실제 검출 연동 전까지 단순 매핑만 담당하는 임시 구현체."""
 
     def build_clip_forms(
         self,
         payload: TotalAnalysisStartRequest,
         *,
+        detected_clips: list[DetectedServeClip] | None = None,
         total_video_path: Path | None = None,
     ) -> list[ClipUploadForm]:
-        """고정된 placeholder clip 업로드 폼 목록을 반환한다.
+        """전달받은 검출 clip 목록을 그대로 업로드 폼 목록으로 변환한다.
 
         목적:
-            실제 clip 추출 서비스 연동 전 테스트 가능한 기본 업로드 폼을 제공한다.
+            실제 검출 파이프라인 연동 전 단계에서 외부 주입된 clip 메타데이터를
+            upload client가 소비 가능한 ClipUploadForm 구조로 맞춘다.
 
         Args:
             payload: total 분석 시작 요청 데이터.
+            detected_clips: 검출 결과 clip 메타데이터 목록.
             total_video_path: 로컬 total 영상 경로(placeholder 구현에서는 사용하지 않음).
 
         Returns:
-            list[ClipUploadForm]: BEST/WORST 고정 순서의 clip 업로드 폼 목록.
+            list[ClipUploadForm]: 입력 clip 목록 순서를 유지한 업로드 폼 목록.
 
         Raises:
             없음.
@@ -69,13 +70,14 @@ class PlaceholderClipProvider(ClipProvider):
         del payload
         del total_video_path
 
-        # TODO: Replace this placeholder with the real clip generation service.
+        if not detected_clips:
+            return []
+
         return [
             ClipUploadForm(
-                file_name=f"clip_{best_worst.value.lower()}.mp4",
-                best_worst=best_worst,
+                file_name=detected_clip.file_name,
                 part_count=1,
-                local_clip_path=None,
+                local_clip_path=detected_clip.local_clip_path,
             )
-            for best_worst in _DEFAULT_BEST_WORST_ORDER
+            for detected_clip in detected_clips
         ]

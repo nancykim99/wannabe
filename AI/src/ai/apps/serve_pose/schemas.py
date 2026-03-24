@@ -105,6 +105,13 @@ class ClipUploadForm(BaseModel):
     local_clip_path: str | None = None
 
 
+class DetectedServeClip(BaseModel):
+    """검출 결과로 전달되는 clip 메타데이터."""
+
+    file_name: str
+    local_clip_path: str | None = None
+
+
 class VideoSection(BaseModel):
     """callback payload에 포함되는 원본 영상 메타데이터."""
 
