@@ -230,7 +230,6 @@ class ServePoseUploadClient:
         request_payload: dict[str, object] = {
             "file_name": form.file_name,
             "total_analysis_id": str(total_analysis_id),
-            "best_worst": form.best_worst.value,
             "part_count": form.part_count,
         }
         response_payload = await self._request_json(
