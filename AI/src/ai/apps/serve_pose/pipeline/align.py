@@ -66,7 +66,7 @@ def align_videos(
 
     ref_clips: list[Path] = []
     target_clips: list[Path] = []
-    ref_durations: dict[str, float] = {}
+    phase_durations: dict[str, float] = {phase_name: 0.0 for phase_name, _, _ in SEGMENTS}
 
     for phase_name, start_key, end_key in SEGMENTS:
         ref_duration_ms = _duration_ms(ref_phases, start_key, end_key)
@@ -105,10 +105,11 @@ def align_videos(
             float(ref_phases[start_key]["timestamp_ms"]),
             ref_duration_ms,
             ref_clip_path,
+            fps=fps,
             speed=1.0,
         )
         ref_clips.append(ref_clip_path)
-        ref_durations[phase_name] = ref_duration_ms
+        phase_durations[phase_name] = ref_duration_ms
 
         if target_duration_ms > 0:
             _clip_segment(
@@ -116,6 +117,7 @@ def align_videos(
                 float(target_phases[start_key]["timestamp_ms"]),
                 target_duration_ms,
                 target_clip_path,
+                fps=fps,
                 speed=speed_ratio,
             )
             target_clips.append(target_clip_path)
@@ -130,9 +132,7 @@ def align_videos(
     elapsed_ms = 0.0
     phase_info: dict[str, dict[str, float | str]] = {}
     for phase_name, _, _ in SEGMENTS:
-        if phase_name not in ref_durations:
-            continue
-        duration_ms = ref_durations[phase_name]
+        duration_ms = max(float(phase_durations.get(phase_name, 0.0)), 0.0)
         phase_info[phase_name] = {
             "start_ms": elapsed_ms,
             "end_ms": elapsed_ms + duration_ms,
@@ -173,24 +173,26 @@ def _clip_segment(
     duration_ms: float,
     output_path: Path,
     *,
+    fps: float,
     speed: float,
 ) -> None:
     if duration_ms <= 0:
         raise RuntimeError(f"Invalid segment duration for {output_path.name}")
 
     pts_scale = 1.0 / speed if speed > 0 else 1.0
+    normalized_fps = max(fps, 1.0)
     run_media_command(
         [
             "ffmpeg",
             "-y",
             "-ss",
             f"{start_ms / 1000.0:.3f}",
-            "-i",
-            str(video_path),
             "-t",
             f"{duration_ms / 1000.0:.3f}",
+            "-i",
+            str(video_path),
             "-filter:v",
-            f"setpts={pts_scale:.6f}*PTS",
+            f"setpts={pts_scale:.6f}*PTS,fps={normalized_fps:.6f}",
             "-an",
             "-c:v",
             "libx264",
