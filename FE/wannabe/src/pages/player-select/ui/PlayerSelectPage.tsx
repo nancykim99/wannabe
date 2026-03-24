@@ -4,8 +4,6 @@ import { useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { usePlayerSelect } from '@/features/create-analysis/hooks/usePlayerSelect';
-import { useAnalysisRequestStore } from '@/features/create-analysis/model/useAnalysisRequestStore';
-import { useVideoFrameExtractor } from '@/features/create-analysis/hooks/useVideoFrameExtractor';
 import OverlayHeader from '@/shared/ui/header/OverlayHeader';
 import PlayerCardList from '@/widgets/player-card-list/ui/PlayerCardList';
 import { PlayerItem } from '@/widgets/player-card-list/model/types';
@@ -33,13 +31,6 @@ export default function PlayerSelectPage() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { savePlayer } = usePlayerSelect({ selectedId, playerList: MOCK_PLAYERS });
-
-  // 업로드 페이지에서 저장한 비디오 URI를 가져와 프레임 추출
-  const videoUri = useAnalysisRequestStore((s) => s.video?.uri);
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { frames: _frames } = useVideoFrameExtractor(videoUri);
-
-  // TODO: _frames 준비되면 YOLO 객체 인식 → 크롭 이미지 생성 → MOCK_PLAYERS 대체
 
   const onPressNext = () => {
     savePlayer();

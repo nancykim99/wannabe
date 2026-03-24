@@ -5,7 +5,14 @@ export type ApiResponse<T> = {
   code: number;
 };
 
-export type AnalysisStatus = 'QUEUED' | 'PROCESSING' | 'SUCCEEDED' | 'FAILED' | 'CANCELLED';
+export type AnalysisStatus =
+  | 'QUEUED'
+  | 'UPLOADING'
+  | 'UPLOADED'
+  | 'PROCESSING'
+  | 'SUCCEEDED'
+  | 'FAILED'
+  | 'CANCELLED';
 
 // - timeline phase key
 export type AnalysisPhaseName = 'toss' | 'backswing' | 'finish' | string;
