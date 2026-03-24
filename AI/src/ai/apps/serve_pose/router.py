@@ -65,6 +65,7 @@ async def start_total_analysis(
         payload.s3_key,
     )
 
+    # TODO: 이벤트 루프 블로킹 주의
     background_tasks.add_task(
         run_total_analysis,
         total_analysis_id=payload.total_analysis_id,
