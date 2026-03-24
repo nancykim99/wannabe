@@ -1,12 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { useEventListener } from 'expo';
 import { useVideoPlayer, VideoView } from 'expo-video';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
-import PlayPauseButton from '@/features/video-play-pause/ui/PlayPauseButton';
-import ServePhaseTimeline from '@/features/serve-phase-seek/ui/ServePhaseTimeline';
-import { useServePhaseSeek } from '@/features/serve-phase-seek/hooks/useServePhaseSeek';
-import type { AnalysisPhaseDto, AnalysisTimelineDto } from '@/entities/analysis/types/analysis';
 import {
   getCurrentServePhaseFromPhases,
   getServeTimelineProgressFromPhases,
@@ -14,6 +10,10 @@ import {
   getTimelineStartMs,
   mapVideoTimeToTimelineTimeSec,
 } from '@/entities/analysis/lib/timeline';
+import type { AnalysisPhaseDto, AnalysisTimelineDto } from '@/entities/analysis/types/analysis';
+import { useServePhaseSeek } from '@/features/serve-phase-seek/hooks/useServePhaseSeek';
+import ServePhaseTimeline from '@/features/serve-phase-seek/ui/ServePhaseTimeline';
+import PlayPauseButton from '@/features/video-play-pause/ui/PlayPauseButton';
 
 import { styles } from './AnalysisVideoSection.styles';
 
@@ -203,7 +203,8 @@ export default function AnalysisVideoSection({
           player={player}
           style={styles.video}
           nativeControls={false}
-          contentFit="contain"
+          //영상 여백제거
+          contentFit="cover"
           surfaceType="textureView"
         />
 
