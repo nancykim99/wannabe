@@ -148,3 +148,27 @@ def test_build_analysis_result_maps_report_timeline_and_pose(
     assert payload["pose_2d_user"]["frames"][2]["landmarks"] == []
     assert payload["meta"]["schema_version"] == "1.4.0"
     assert payload["meta"]["generated_at"].endswith("Z")
+
+
+def test_build_timeline_section_handles_missing_phase_and_invalid_ranges(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Missing phase keys should default to zero without raising KeyError."""
+    monkeypatch.setattr(
+        result_builder,
+        "read_video_metadata",
+        lambda path: VideoMetadata(fps=10.0, total_frames=3, width=1920, height=1080),
+    )
+
+    phase_info = {
+        "toss": {"start_ms": 0.0, "end_ms": 100.0},
+        "finish": {"start_ms": 200.0, "end_ms": 150.0},
+    }
+
+    timeline = result_builder.build_timeline_section(Path("output2_aligned.mp4"), phase_info)
+    payload = timeline.model_dump()
+    assert [phase["name"] for phase in payload["phases"]] == ["toss", "backswing", "finish"]
+    assert payload["phases"][1]["start_ms"] == 0.0
+    assert payload["phases"][1]["end_ms"] == 0.0
+    assert payload["phases"][2]["start_ms"] == 200.0
+    assert payload["phases"][2]["end_ms"] == 200.0

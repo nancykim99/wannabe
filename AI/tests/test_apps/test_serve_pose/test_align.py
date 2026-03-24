@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -93,3 +94,82 @@ def test_concat_clips_rejects_streamless_inputs_before_running_ffmpeg(
         align._concat_clips([clip_a, clip_b], output_path)
 
     assert called["run_media_command"] is False
+
+
+def test_align_videos_keeps_all_phase_keys_even_when_phase_is_skipped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Skipped phases should still be represented as zero-length ranges in phase_info."""
+    temp_dir = _make_tmp_dir("phase-info-zero-length")
+    ref_video = temp_dir / "reference.mp4"
+    target_video = temp_dir / "target.mp4"
+    ref_video.write_bytes(b"ref")
+    target_video.write_bytes(b"target")
+
+    clipped_outputs: list[str] = []
+    concatenated_outputs: list[tuple[list[str], str]] = []
+
+    def fake_clip_segment(
+        video_path: Path,
+        start_ms: float,
+        duration_ms: float,
+        output_path: Path,
+        *,
+        fps: float,
+        speed: float,
+    ) -> None:
+        clipped_outputs.append(output_path.name)
+
+    def fake_concat_clips(clip_paths: list[Path], output_path: Path) -> None:
+        concatenated_outputs.append(
+            ([clip_path.name for clip_path in clip_paths], output_path.name)
+        )
+
+    monkeypatch.setattr(align, "_clip_segment", fake_clip_segment)
+    monkeypatch.setattr(align, "_concat_clips", fake_concat_clips)
+
+    reference_phases = {
+        "toss_start": {"timestamp_ms": 0.0},
+        "toss_end": {"timestamp_ms": 100.0},
+        "backswing_start": {"timestamp_ms": 100.0},
+        "backswing_end": {"timestamp_ms": 100.0},
+        "finish_start": {"timestamp_ms": 100.0},
+        "finish_end": {"timestamp_ms": 250.0},
+    }
+    target_phases = {
+        "toss_start": {"timestamp_ms": 0.0},
+        "toss_end": {"timestamp_ms": 120.0},
+        "backswing_start": {"timestamp_ms": 120.0},
+        "backswing_end": {"timestamp_ms": 120.0},
+        "finish_start": {"timestamp_ms": 120.0},
+        "finish_end": {"timestamp_ms": 260.0},
+    }
+
+    artifacts = align.align_videos(
+        reference_phases,
+        ref_video,
+        target_phases,
+        target_video,
+        temp_dir,
+        fps=30.0,
+    )
+
+    assert "backswing_ref.mp4" not in clipped_outputs
+    assert "backswing_target.mp4" not in clipped_outputs
+    assert len(clipped_outputs) == 4
+    assert len(concatenated_outputs) == 2
+
+    assert list(artifacts.phase_info.keys()) == ["toss", "backswing", "finish"]
+    assert artifacts.phase_info["toss"]["start_ms"] == 0.0
+    assert artifacts.phase_info["toss"]["end_ms"] == 100.0
+    assert artifacts.phase_info["backswing"]["start_ms"] == 100.0
+    assert artifacts.phase_info["backswing"]["end_ms"] == 100.0
+    assert artifacts.phase_info["finish"]["start_ms"] == 100.0
+    assert artifacts.phase_info["finish"]["end_ms"] == 250.0
+    assert artifacts.phase_info["backswing"]["start"] == align.ms_to_ts(100.0, 30.0)
+    assert artifacts.phase_info["backswing"]["end"] == align.ms_to_ts(100.0, 30.0)
+
+    serialized_phase_info = json.loads(artifacts.phase_info_path.read_text(encoding="utf-8"))
+    assert list(serialized_phase_info.keys()) == ["toss", "backswing", "finish"]
+    assert serialized_phase_info["backswing"]["start_ms"] == 100.0
+    assert serialized_phase_info["backswing"]["end_ms"] == 100.0
