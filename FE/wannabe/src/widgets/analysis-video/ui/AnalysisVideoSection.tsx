@@ -70,7 +70,7 @@ export default function AnalysisVideoSection({
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const highlightTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   //배속 및 드롭다운 상태
-  const [playbackRate, setPlaybackRate] = useState(1);
+  const [playbackRate, setPlaybackRate] = useState(10);
   const [isRateMenuOpen, setIsRateMenuOpen] = useState(false);
   // Auto-pause highlight state
   const [activeHighlight, setActiveHighlight] = useState<{
@@ -356,7 +356,11 @@ export default function AnalysisVideoSection({
             style={styles.rateDropdownButton}
             onPress={() => setIsRateMenuOpen(!isRateMenuOpen)}
           >
-            <Text style={styles.rateDropdownText}>x{playbackRate}</Text>
+            <Text style={styles.rateDropdownText}>
+              {playbackRate < 10
+                ? `x1/${Math.round(10 / playbackRate)}`
+                : `x${Math.round(playbackRate / 10)}`}
+            </Text>
           </Pressable>
 
           {isRateMenuOpen && (
@@ -365,22 +369,25 @@ export default function AnalysisVideoSection({
               exiting={SlideOutUp.duration(500)}
               style={styles.rateMenuList}
             >
-              {[1, 5, 10, 20, 30].map((r) => (
-                <Pressable
-                  key={r}
-                  style={styles.rateMenuItem}
-                  onPress={() => {
-                    handleRateChange(r);
-                    setIsRateMenuOpen(false);
-                  }}
-                >
-                  <Text
-                    style={[styles.rateMenuText, playbackRate === r && styles.rateMenuTextActive]}
+              {[1, 5, 10, 20, 30].map((r) => {
+                const label = r < 10 ? `x1/${Math.round(10 / r)}` : `x${Math.round(r / 10)}`;
+                return (
+                  <Pressable
+                    key={r}
+                    style={styles.rateMenuItem}
+                    onPress={() => {
+                      handleRateChange(r);
+                      setIsRateMenuOpen(false);
+                    }}
                   >
-                    *{r}
-                  </Text>
-                </Pressable>
-              ))}
+                    <Text
+                      style={[styles.rateMenuText, playbackRate === r && styles.rateMenuTextActive]}
+                    >
+                      {label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
             </Animated.View>
           )}
         </View>
