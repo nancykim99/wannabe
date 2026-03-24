@@ -19,12 +19,14 @@ import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.data.jpa.mapping.JpaMetamodelMappingContext;
 import org.springframework.http.MediaType;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ssafy.wannabe.common.exception.BusinessException;
 import com.ssafy.wannabe.common.exception.ErrorCode;
+import com.ssafy.wannabe.common.jwt.JwtService;
 import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisDetailResponse;
 // [추가] 클립 목록 조회 테스트용 DTO
 import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisListItemResponse;
@@ -48,6 +50,9 @@ class AnalysisControllerTest {
 	private ObjectMapper objectMapper;
 
 	@MockBean
+	private JwtService jwtService;
+
+	@MockBean
 	private AnalysisService analysisService;
 
 	private static final String VALID_AI_KEY = "test-ai-key";
@@ -67,6 +72,7 @@ class AnalysisControllerTest {
 		private static final UUID WANNABE_ID = UUID.fromString("bbbbbbbb-0000-0000-0000-000000000001");
 
 		@Test
+		@WithMockUser
 		@DisplayName("기본 파라미터로 조회 시 200 OK")
 		void getTotalAnalyses_successDefault() throws Exception {
 			TotalAnalysisListResponse response = TotalAnalysisListResponse.of(
@@ -101,6 +107,7 @@ class AnalysisControllerTest {
 		}
 
 		@Test
+		@WithMockUser
 		@DisplayName("status 필터가 있으면 서비스로 전달된다")
 		void getTotalAnalyses_withStatus() throws Exception {
 			TotalAnalysisListResponse response = TotalAnalysisListResponse.of(List.of(), 0);
@@ -118,6 +125,7 @@ class AnalysisControllerTest {
 		}
 
 		@Test
+		@WithMockUser
 		@DisplayName("status 값이 허용 범위를 벗어나면 400")
 		void getTotalAnalyses_invalidStatus() throws Exception {
 			mockMvc.perform(get(URL)
@@ -131,6 +139,7 @@ class AnalysisControllerTest {
 		}
 
 		@Test
+		@WithMockUser
 		@DisplayName("X-User-Id 누락 시 400")
 		void getTotalAnalyses_missingHeader() throws Exception {
 			mockMvc.perform(get(URL))
@@ -142,6 +151,7 @@ class AnalysisControllerTest {
 		}
 
 		@Test
+		@WithMockUser
 		@DisplayName("X-User-Id 형식 오류 시 400")
 		void getTotalAnalyses_invalidHeader() throws Exception {
 			mockMvc.perform(get(URL)
@@ -166,6 +176,7 @@ class AnalysisControllerTest {
 		private static final UUID SUB_ANALYSIS_ID_2 = UUID.fromString("dddddddd-0000-0000-0000-000000000002");
 
 		@Test
+		@WithMockUser
 		@DisplayName("정상 조회 시 200 OK, BEST/WORST 클립 목록 반환")
 		void getSubAnalysesList_success() throws Exception {
 			SubAnalysisListResponse response = new SubAnalysisListResponse(
@@ -199,6 +210,7 @@ class AnalysisControllerTest {
 		}
 
 		@Test
+		@WithMockUser
 		@DisplayName("BEST/WORST 클립이 없으면 빈 배열 반환")
 		void getSubAnalysesList_emptyList() throws Exception {
 			SubAnalysisListResponse response = new SubAnalysisListResponse(
@@ -219,6 +231,7 @@ class AnalysisControllerTest {
 		}
 
 		@Test
+		@WithMockUser
 		@DisplayName("X-User-Id 헤더 누락 → 400 Bad Request")
 		void getSubAnalysesList_missingHeader() throws Exception {
 			mockMvc.perform(get(URL, TOTAL_ANALYSIS_ID))
@@ -229,6 +242,7 @@ class AnalysisControllerTest {
 		}
 
 		@Test
+		@WithMockUser
 		@DisplayName("존재하지 않는 totalAnalysisId → 404 Not Found")
 		void getSubAnalysesList_notFound() throws Exception {
 			given(analysisService.getSubAnalysesList(USER_ID, TOTAL_ANALYSIS_ID))
@@ -241,6 +255,7 @@ class AnalysisControllerTest {
 		}
 
 		@Test
+		@WithMockUser
 		@DisplayName("다른 유저의 분석 조회 → 403 Forbidden")
 		void getSubAnalysesList_forbidden() throws Exception {
 			given(analysisService.getSubAnalysesList(USER_ID, TOTAL_ANALYSIS_ID))
@@ -264,6 +279,7 @@ class AnalysisControllerTest {
 		private static final String URL = "/analyses/sub-analyses/{sub_analysis_id}";
 
 		@Test
+		@WithMockUser
 		@DisplayName("SUCCEEDED 상태 → 200 OK, presignedUrl 포함 응답")
 		void getSubAnalysisDetail_success() throws Exception {
 			SubAnalysisDetailResponse mockResponse = new SubAnalysisDetailResponse(
@@ -294,6 +310,7 @@ class AnalysisControllerTest {
 		}
 
 		@Test
+		@WithMockUser
 		@DisplayName("X-User-Id 헤더 누락 → 400 Bad Request")
 		void getSubAnalysisDetail_missingHeader() throws Exception {
 			mockMvc.perform(get(URL, SUB_ANALYSIS_ID))
@@ -302,6 +319,7 @@ class AnalysisControllerTest {
 		}
 
 		@Test
+		@WithMockUser
 		@DisplayName("존재하지 않는 subAnalysisId → 404 Not Found")
 		void getSubAnalysisDetail_notFound() throws Exception {
 			given(analysisService.getSubAnalysisDetail(USER_ID, SUB_ANALYSIS_ID))
@@ -314,6 +332,7 @@ class AnalysisControllerTest {
 		}
 
 		@Test
+		@WithMockUser
 		@DisplayName("다른 유저의 클립 분석 조회 → 403 Forbidden")
 		void getSubAnalysisDetail_forbidden() throws Exception {
 			given(analysisService.getSubAnalysisDetail(USER_ID, SUB_ANALYSIS_ID))
@@ -326,6 +345,7 @@ class AnalysisControllerTest {
 		}
 
 		@Test
+		@WithMockUser
 		@DisplayName("SUCCEEDED 아닌 상태 클립 조회 → 422 Unprocessable Entity")
 		void getSubAnalysisDetail_notSucceeded() throws Exception {
 			given(analysisService.getSubAnalysisDetail(USER_ID, SUB_ANALYSIS_ID))
