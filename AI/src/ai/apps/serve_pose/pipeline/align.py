@@ -105,6 +105,7 @@ def align_videos(
             float(ref_phases[start_key]["timestamp_ms"]),
             ref_duration_ms,
             ref_clip_path,
+            fps=fps,
             speed=1.0,
         )
         ref_clips.append(ref_clip_path)
@@ -116,6 +117,7 @@ def align_videos(
                 float(target_phases[start_key]["timestamp_ms"]),
                 target_duration_ms,
                 target_clip_path,
+                fps=fps,
                 speed=speed_ratio,
             )
             target_clips.append(target_clip_path)
@@ -173,24 +175,26 @@ def _clip_segment(
     duration_ms: float,
     output_path: Path,
     *,
+    fps: float,
     speed: float,
 ) -> None:
     if duration_ms <= 0:
         raise RuntimeError(f"Invalid segment duration for {output_path.name}")
 
     pts_scale = 1.0 / speed if speed > 0 else 1.0
+    normalized_fps = max(fps, 1.0)
     run_media_command(
         [
             "ffmpeg",
             "-y",
             "-ss",
             f"{start_ms / 1000.0:.3f}",
-            "-i",
-            str(video_path),
             "-t",
             f"{duration_ms / 1000.0:.3f}",
+            "-i",
+            str(video_path),
             "-filter:v",
-            f"setpts={pts_scale:.6f}*PTS",
+            f"setpts={pts_scale:.6f}*PTS,fps={normalized_fps:.6f}",
             "-an",
             "-c:v",
             "libx264",
