@@ -87,6 +87,9 @@ def test_start_multipart_sends_ai_key_header_and_expected_payload(
                 }
             )
 
+        async def aclose(self) -> None:
+            captured["closed"] = True
+
     monkeypatch.setattr("ai.apps.serve_pose.upload_client.httpx.AsyncClient", FakeAsyncClient)
 
     client = ServePoseUploadClient(base_url="http://be-server:8080", ai_api_key="test-ai-key")
@@ -113,6 +116,8 @@ def test_start_multipart_sends_ai_key_header_and_expected_payload(
     }
     assert result.bucket == "sub"
     assert result.upload_id == "upload-id-1"
+    asyncio.run(client.aclose())
+    assert captured["closed"] is True
 
 
 def test_notify_upload_complete_sends_sub_upload_type(
@@ -156,6 +161,9 @@ def test_notify_upload_complete_sends_sub_upload_type(
                 }
             )
 
+        async def aclose(self) -> None:
+            captured["closed"] = True
+
     monkeypatch.setattr("ai.apps.serve_pose.upload_client.httpx.AsyncClient", FakeAsyncClient)
 
     client = ServePoseUploadClient(base_url="http://be-server:8080", ai_api_key="test-ai-key")
@@ -168,6 +176,8 @@ def test_notify_upload_complete_sends_sub_upload_type(
         "s3_key": "sub/total/sub/clip_best1.mp4",
         "upload_type": "SUB",
     }
+    asyncio.run(client.aclose())
+    assert captured["closed"] is True
 
 
 def test_put_part_returns_quoted_etag_when_header_is_unquoted(
@@ -191,14 +201,52 @@ def test_put_part_returns_quoted_etag_when_header_is_unquoted(
         async def put(self, url: str, *, content: bytes) -> _FakeResponse:
             return _FakeResponse(headers={"ETag": "d8e8fca2dc0f896fd7cb4cb0031ba249"})
 
+        async def aclose(self) -> None:
+            return None
+
     monkeypatch.setattr("ai.apps.serve_pose.upload_client.httpx.AsyncClient", FakeAsyncClient)
 
     client = ServePoseUploadClient(base_url="http://be-server:8080", ai_api_key="test-ai-key")
     e_tag = asyncio.run(client.put_part("http://upload-part/1", b"chunk"))
     assert e_tag == '"d8e8fca2dc0f896fd7cb4cb0031ba249"'
+    asyncio.run(client.aclose())
+
+
+def test_put_part_reuses_single_async_client_instance(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, int] = {"init_calls": 0, "put_calls": 0, "close_calls": 0}
+
+    class FakeAsyncClient:
+        def __init__(self, *, timeout: int) -> None:
+            del timeout
+            captured["init_calls"] += 1
+
+        async def put(self, url: str, *, content: bytes) -> _FakeResponse:
+            del url
+            del content
+            captured["put_calls"] += 1
+            return _FakeResponse(headers={"ETag": "etag-value"})
+
+        async def aclose(self) -> None:
+            captured["close_calls"] += 1
+
+    monkeypatch.setattr("ai.apps.serve_pose.upload_client.httpx.AsyncClient", FakeAsyncClient)
+
+    client = ServePoseUploadClient(base_url="http://be-server:8080", ai_api_key="test-ai-key")
+
+    async def _run() -> None:
+        await client.put_part("http://upload-part/1", b"chunk-1")
+        await client.put_part("http://upload-part/2", b"chunk-2")
+        await client.aclose()
+
+    asyncio.run(_run())
+
+    assert captured["init_calls"] == 1
+    assert captured["put_calls"] == 2
+    assert captured["close_calls"] == 1
 
 
 def test_completed_part_requires_quoted_etag() -> None:
     with pytest.raises(ValueError, match="must include surrounding double quotes"):
         CompletedPart(part_number=1, e_tag="d8e8fca2dc0f896fd7cb4cb0031ba249")
-

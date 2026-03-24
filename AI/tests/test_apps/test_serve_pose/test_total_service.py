@@ -242,3 +242,51 @@ def test_upload_single_clip_preserves_original_error_when_abort_fails(
         )
 
     assert "Failed to abort multipart upload after clip upload failure" in caplog.text
+
+
+def test_run_total_analysis_closes_upload_client_when_orchestration_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SERVE_POSE_FORM_ONLY_MODE", "false")
+    captured: dict[str, bool] = {"closed": False}
+
+    class FakeUploadClient:
+        async def aclose(self) -> None:
+            captured["closed"] = True
+
+    async def fake_orchestrate(
+        payload: TotalAnalysisStartRequest,
+        clip_forms: list[ClipUploadForm],
+        *,
+        upload_client: object,
+        part_payload_loader: object = object(),
+    ) -> None:
+        del payload
+        del clip_forms
+        del upload_client
+        del part_payload_loader
+        raise RuntimeError("orchestrate failed")
+
+    monkeypatch.setattr(
+        "ai.apps.serve_pose.total_service._build_upload_client",
+        lambda: FakeUploadClient(),
+    )
+    monkeypatch.setattr(
+        "ai.apps.serve_pose.total_service._orchestrate_clip_uploads",
+        fake_orchestrate,
+    )
+
+    with pytest.raises(RuntimeError, match="orchestrate failed"):
+        asyncio.run(
+            run_total_analysis(
+                total_analysis_id=TOTAL_ANALYSIS_ID,
+                s3_bucket="total",
+                s3_key="total/user-1/8f2a1b3c/serve.mp4",
+                player_info={"serve_start_time": 1.23},
+                wannabe_id=WANNABE_ID,
+                wannabe_name="Carlos Alcaraz",
+                wannabe_handedness=WannabeHandedness.RIGHT,
+            )
+        )
+
+    assert captured["closed"] is True
