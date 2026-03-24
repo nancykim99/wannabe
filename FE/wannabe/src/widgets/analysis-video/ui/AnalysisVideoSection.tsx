@@ -1,13 +1,11 @@
 import { useEventListener } from 'expo';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Dimensions, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import Animated, { SlideInUp, SlideOutUp } from 'react-native-reanimated';
 import SkeletonOverlay from './SkeletonOverlay';
 import SimilarityPanel from './SimilarityPanel';
 import DualSkeletonPanel from './DualSkeletonPanel';
-import JointHighlightTag from './JointHighlightTag';
-import ProJointGuide from './ProJointGuide';
 
 import { usePhaseHighlights } from '@/features/analysis-detail/hooks/usePhaseHighlights';
 
@@ -73,11 +71,7 @@ export default function AnalysisVideoSection({
   //배속 및 드롭다운 상태
   const [playbackRate, setPlaybackRate] = useState(10);
   const [isRateMenuOpen, setIsRateMenuOpen] = useState(false);
-  // Auto-pause highlight state
-  const [activeHighlight, setActiveHighlight] = useState<{
-    jointName: string;
-    jointIdx: number;
-  } | null>(null);
+
   const pausedPhasesRef = useRef<Set<string>>(new Set());
 
   const player = useVideoPlayer(
@@ -115,8 +109,9 @@ export default function AnalysisVideoSection({
       if (timeoutRef.current) {
         clearTimeout(timeoutRef.current);
       }
-      if (highlightTimeoutRef.current) {
-        clearTimeout(highlightTimeoutRef.current);
+      const hRef = highlightTimeoutRef.current;
+      if (hRef) {
+        clearTimeout(hRef);
       }
     };
   }, []);
@@ -183,6 +178,7 @@ export default function AnalysisVideoSection({
     onTimelineTimeUpdate,
   });
 
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const activeHighlightRef = useRef(false);
   const prevTimeRef = useRef(0);
 
@@ -196,38 +192,9 @@ export default function AnalysisVideoSection({
     }
     prevTimeRef.current = nextCurrentTime;
 
-    // Auto-pause highlight check — use refs to avoid stale closure
-    const highlights = phaseHighlightsRef.current;
-    if (!activeHighlightRef.current && highlights.length > 0) {
-      const videoDur =
-        typeof player?.duration === 'number' &&
-        Number.isFinite(player.duration) &&
-        player.duration > 0
-          ? player.duration
-          : null;
-      const t = mapVideoTimeToTimelineTimeSec(
-        nextCurrentTime,
-        videoDur,
-        timelineDurationMsRef.current,
-        timelineStartMsRef.current,
-      );
-
-      for (const h of highlights) {
-        if (pausedPhasesRef.current.has(h.phase)) continue;
-        if (Math.abs(t - h.peakTimeSec) < 0.15) {
-          pausedPhasesRef.current.add(h.phase);
-          activeHighlightRef.current = true;
-          player.pause();
-          setActiveHighlight({ jointName: h.jointName, jointIdx: h.jointIdx });
-          highlightTimeoutRef.current = setTimeout(() => {
-            setActiveHighlight(null);
-            activeHighlightRef.current = false;
-            player.play();
-          }, 2000);
-          break;
-        }
-      }
-    }
+    // Auto-pause highlight — 비활성화
+    // const highlights = phaseHighlightsRef.current;
+    // ...
   });
 
   useEventListener(player, 'sourceLoad', () => {
@@ -306,10 +273,20 @@ export default function AnalysisVideoSection({
           surfaceType="textureView"
         />
 
-        {motionFrames && motionFrames.length > 0 && (
+        {!isPlaying && motionFrames && motionFrames.length > 0 && (
           <SkeletonOverlay
             frames={motionFrames}
             currentTimeSec={syncedTimelineTime || currentTime}
+            refFrame={
+              referenceFrames && referenceFrames.length > 0
+                ? referenceFrames.reduce((best, f) =>
+                    Math.abs(f.time_sec - (syncedTimelineTime || currentTime)) <
+                    Math.abs(best.time_sec - (syncedTimelineTime || currentTime))
+                      ? f
+                      : best,
+                  )
+                : null
+            }
           />
         )}
 
@@ -325,45 +302,6 @@ export default function AnalysisVideoSection({
           refFrames={referenceFrames}
           currentTimeSec={syncedTimelineTime || currentTime}
         />
-
-        {activeHighlight &&
-          motionFrames &&
-          motionFrames.length > 0 &&
-          (() => {
-            const t = syncedTimelineTime || currentTime;
-            const userFrame = motionFrames.reduce((prev, curr) =>
-              Math.abs(curr.time_sec - t) < Math.abs(prev.time_sec - t) ? curr : prev,
-            );
-            const { width: vw, height: vh } = Dimensions.get('window');
-
-            // 프로 프레임 찾기
-            const refFrame =
-              referenceFrames && referenceFrames.length > 0
-                ? referenceFrames.reduce((prev, curr) =>
-                    Math.abs(curr.time_sec - t) < Math.abs(prev.time_sec - t) ? curr : prev,
-                  )
-                : null;
-
-            return (
-              <>
-                <JointHighlightTag
-                  jointName={activeHighlight.jointName}
-                  jointIdx={activeHighlight.jointIdx}
-                  frame={userFrame}
-                  videoWidth={vw}
-                  videoHeight={vh}
-                />
-                {refFrame && (
-                  <ProJointGuide
-                    jointIdx={activeHighlight.jointIdx}
-                    refFrame={refFrame}
-                    width={vw}
-                    height={vh}
-                  />
-                )}
-              </>
-            );
-          })()}
 
         <Pressable style={styles.overlay} onPress={handlePress}>
           {showIndicator && (

@@ -19,7 +19,7 @@ const BODY_CONNECTIONS = [
 ];
 
 const CANVAS_W = 90;
-const CANVAS_H = 95;
+const CANVAS_H = 210;
 
 type Props = {
   userFrames?: MotionFrame[];
@@ -119,7 +119,7 @@ export default function DualSkeletonPanel({ userFrames, refFrames, currentTimeSe
       <View style={styles.divider} />
       <View style={styles.halfBox}>
         <Text style={styles.label}>프로</Text>
-        <MiniSkeleton frame={refFrame} color="rgba(100, 149, 237, 0.9)" w={CANVAS_W} h={CANVAS_H} />
+        <MiniSkeleton frame={refFrame} color="rgba(255, 255, 255, 0.7)" w={CANVAS_W} h={CANVAS_H} />
       </View>
     </View>
   );
@@ -131,7 +131,7 @@ const styles = StyleSheet.create({
     top: 100,
     right: 8,
     width: 180,
-    height: 120,
+    height: 250,
     backgroundColor: 'rgba(15, 23, 42, 0.55)',
     borderRadius: 12,
     flexDirection: 'row',

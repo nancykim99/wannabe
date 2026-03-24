@@ -124,10 +124,10 @@ export default function SimilarityPanel({
 const styles = StyleSheet.create({
   panel: {
     position: 'absolute',
-    bottom: 100,
+    top: 358,
     right: 8,
     width: 180,
-    height: 380,
+    height: 250,
     backgroundColor: 'rgba(15, 23, 42, 0.55)',
     borderRadius: 14,
     paddingVertical: 12,

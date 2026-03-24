@@ -1,32 +1,17 @@
 import React from 'react';
-import { StyleSheet, Text } from 'react-native';
+import { Dimensions, StyleSheet, Text } from 'react-native';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
-import type { MotionFrame } from '@/entities/analysis/types/analysis';
 
 type Props = {
   jointName: string;
   jointIdx: number;
-  frame: MotionFrame;
-  videoWidth: number;
-  videoHeight: number;
 };
 
 /**
- * 관절 위치 옆에 떠오르는 경고 태그.
- * 스켈레톤 위의 해당 관절(jointIdx) 랜드마크 좌표에 배치됩니다.
+ * 화면 상단 중앙에 뜨는 경고 태그.
  */
-export default function JointHighlightTag({
-  jointName,
-  jointIdx,
-  frame,
-  videoWidth,
-  videoHeight,
-}: Props) {
-  const lm = frame.landmarks[jointIdx];
-  if (!lm) return null;
-
-  const cx = lm.x * videoWidth;
-  const cy = lm.y * videoHeight;
+export default function JointHighlightTag({ jointName }: Props) {
+  const screenW = Dimensions.get('window').width;
 
   return (
     <Animated.View
@@ -35,8 +20,8 @@ export default function JointHighlightTag({
       style={[
         styles.tag,
         {
-          left: cx + 10,
-          top: cy - 14,
+          left: screenW / 2 - 60,
+          top: 48,
         },
       ]}
     >
@@ -49,14 +34,16 @@ const styles = StyleSheet.create({
   tag: {
     position: 'absolute',
     backgroundColor: 'rgba(239, 68, 68, 0.9)',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 10,
     zIndex: 50,
+    minWidth: 120,
+    alignItems: 'center',
   },
   tagText: {
     color: '#fff',
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: 'bold',
   },
 });
