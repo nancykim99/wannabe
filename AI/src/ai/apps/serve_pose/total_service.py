@@ -292,11 +292,21 @@ async def _upload_single_clip_with_abort(
         )
         await upload_client.notify_upload_complete(s3_key=start_result.s3_key)
     except Exception:
-        await upload_client.abort_multipart(
-            upload_id=start_result.upload_id,
-            object_key=start_result.s3_key,
-            bucket=start_result.bucket,
-        )
+        try:
+            await upload_client.abort_multipart(
+                upload_id=start_result.upload_id,
+                object_key=start_result.s3_key,
+                bucket=start_result.bucket,
+            )
+        except Exception:
+            logger.exception(
+                "Failed to abort multipart upload after clip upload failure: "
+                "total_analysis_id=%s upload_id=%s bucket=%s object_key=%s",
+                payload.total_analysis_id,
+                start_result.upload_id,
+                start_result.bucket,
+                start_result.s3_key,
+            )
         raise
 
 
