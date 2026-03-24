@@ -33,6 +33,7 @@ export function useAnalysesList(): UseAnalysesListResult {
   const [error, setError] = useState<Error | null>(null);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const pollingIdsRef = useRef<Set<string>>(new Set());
+  const pageRef = useRef(page);
   const [recentlyFailed, setRecentlyFailed] = useState<AnalysisListItemDto[]>([]);
   const clearRecentlyFailed = useCallback(() => setRecentlyFailed([]), []);
 
@@ -70,6 +71,27 @@ export function useAnalysesList(): UseAnalysesListResult {
     [userId],
   );
 
+  // polling 전용: 현재 로드된 페이지 수만큼 한 번에 다시 가져와서 덮어씀
+  const pollLoad = useCallback(
+    async (loadedPage: number) => {
+      if (!userId) return null;
+      try {
+        const result = await fetchAnalysesList({
+          userId,
+          page: 0,
+          size: (loadedPage + 1) * PAGE_SIZE,
+        });
+        setItems(result.items);
+        setTotalElements(result.totalElements);
+        setError(null);
+        return result.items;
+      } catch {
+        return null;
+      }
+    },
+    [userId],
+  );
+
   const refetch = useCallback(async () => {
     setPage(0);
     setIsLoading(true);
@@ -83,6 +105,7 @@ export function useAnalysesList(): UseAnalysesListResult {
     setIsFetchingMore(true);
     await load(nextPage, true);
     setPage(nextPage);
+    pageRef.current = nextPage;
     setIsFetchingMore(false);
   }, [isFetchingMore, hasMore, page, load]);
 
@@ -101,7 +124,7 @@ export function useAnalysesList(): UseAnalysesListResult {
           result.filter(needsPolling).map((i) => i.total_analysis_id),
         );
         intervalRef.current = setInterval(async () => {
-          const polled = await load(0, false);
+          const polled = await pollLoad(pageRef.current);
           if (polled) {
             const newlyFailed = polled.filter(
               (item) =>
