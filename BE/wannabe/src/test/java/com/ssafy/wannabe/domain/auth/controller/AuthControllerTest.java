@@ -21,6 +21,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ssafy.wannabe.common.exception.BusinessException;
 import com.ssafy.wannabe.common.exception.ErrorCode;
+import com.ssafy.wannabe.common.jwt.JwtService;
 import com.ssafy.wannabe.domain.auth.dto.response.AccessTokenResponse;
 import com.ssafy.wannabe.domain.auth.dto.response.TokenResponse;
 import com.ssafy.wannabe.domain.auth.service.AuthService;
@@ -35,6 +36,9 @@ class AuthControllerTest {
 
 	@Autowired
 	private ObjectMapper objectMapper;
+
+	@MockBean
+	private JwtService jwtService;
 
 	@MockBean
 	private AuthService authService;
