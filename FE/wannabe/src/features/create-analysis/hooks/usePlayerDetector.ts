@@ -62,9 +62,12 @@ export function usePlayerDetector(frames: ExtractedFrame[]): PlayerDetectionStat
 
         // ── 2단계: 모션 기반 필터링 (정적 객체 제거) ─────────────────────────
         const allRawDetections = rawResults.map((r) => r.detections);
-        const filteredResults = rawResults.map((r) => ({
+        const filteredResults = rawResults.map((r, i) => ({
           frame: r.frame,
-          detections: filterStaticDetections(r.detections, allRawDetections),
+          detections: filterStaticDetections(
+            r.detections,
+            allRawDetections.filter((_, idx) => idx !== i),
+          ),
         }));
 
         // ── 3단계: 재스코어링 ─────────────────────────────────────────────

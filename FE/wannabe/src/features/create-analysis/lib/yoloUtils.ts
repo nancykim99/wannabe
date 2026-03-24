@@ -32,10 +32,15 @@ export async function imageToFloat32Tensor(uri: string): Promise<Float32Array> {
     { format: ImageManipulator.SaveFormat.JPEG, compress: 1.0 },
   );
 
-  // 2. base64로 파일 읽기 → Uint8Array 변환
-  const base64 = await FileSystem.readAsStringAsync(resizedUri, {
-    encoding: 'base64',
-  });
+  // 2. base64로 파일 읽기 → Uint8Array 변환 후 임시 파일 삭제
+  let base64: string;
+  try {
+    base64 = await FileSystem.readAsStringAsync(resizedUri, {
+      encoding: 'base64',
+    });
+  } finally {
+    await FileSystem.deleteAsync(resizedUri, { idempotent: true });
+  }
   const raw = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
 
   // 3. Skia로 JPEG 디코딩
