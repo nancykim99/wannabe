@@ -7,7 +7,7 @@ type Params = {
 };
 
 // 선택된 플레이어 정보를 분석 요청 스토어에 저장
-// TODO: YOLO 연결 후 bbox 데이터 함께 저장
+// TODO: 이후 작업에서 bbox, frameTimeMs 함께 저장
 export function usePlayerSelect({ selectedId, playerList }: Params) {
   const { setPlayer } = useAnalysisRequestStore();
 
