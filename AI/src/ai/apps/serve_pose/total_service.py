@@ -408,4 +408,7 @@ async def run_total_analysis(
         return
 
     upload_client = _build_upload_client()
-    await _orchestrate_clip_uploads(payload, clip_forms, upload_client=upload_client)
+    try:
+        await _orchestrate_clip_uploads(payload, clip_forms, upload_client=upload_client)
+    finally:
+        await upload_client.aclose()

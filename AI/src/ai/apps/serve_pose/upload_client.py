@@ -151,6 +151,22 @@ class ServePoseUploadClient:
         self._base_url = normalized_base_url
         self._ai_api_key = resolved_api_key
         self._timeout = resolved_timeout
+        self._client = httpx.AsyncClient(timeout=self._timeout)
+
+    async def __aenter__(self) -> ServePoseUploadClient:
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: object | None,
+    ) -> None:
+        await self.aclose()
+
+    async def aclose(self) -> None:
+        """Release pooled HTTP connections held by this client instance."""
+        await self._client.aclose()
 
     async def get_download_url(self, video_id: UUID) -> DownloadUrlResult:
         """원본 total 영상 다운로드용 presigned URL 메타데이터를 조회한다.
@@ -260,9 +276,8 @@ class ServePoseUploadClient:
             httpx.HTTPStatusError: PUT 요청이 실패하면 발생한다.
             ValueError: 응답 헤더에 ETag가 없거나 비어 있으면 발생한다.
         """
-        async with httpx.AsyncClient(timeout=self._timeout) as client:
-            response = await client.put(upload_url, content=part_bytes)
-            response.raise_for_status()
+        response = await self._client.put(upload_url, content=part_bytes)
+        response.raise_for_status()
         etag = response.headers.get("ETag") or response.headers.get("etag")
         if etag is None:
             raise ValueError("PUT part response missing ETag header")
@@ -446,14 +461,13 @@ class ServePoseUploadClient:
             httpx.HTTPStatusError: API 응답이 2xx가 아니면 발생한다.
             ValueError: 응답이 유효한 JSON object가 아니면 발생한다.
         """
-        async with httpx.AsyncClient(timeout=self._timeout) as client:
-            response = await client.request(
-                method,
-                self._build_url(path),
-                headers=headers,
-                json=json_payload,
-            )
-            response.raise_for_status()
+        response = await self._client.request(
+            method,
+            self._build_url(path),
+            headers=headers,
+            json=json_payload,
+        )
+        response.raise_for_status()
 
         try:
             payload = response.json()
