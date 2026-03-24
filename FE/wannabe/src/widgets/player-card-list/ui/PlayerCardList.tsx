@@ -1,6 +1,5 @@
 import { useRef } from 'react';
-import { FlatList, View, ViewToken } from 'react-native';
-import { Image } from 'expo-image';
+import { FlatList, Image, View, ViewToken } from 'react-native';
 
 import { PlayerItem } from '../model/types';
 import SelectableCard from '@/shared/ui/selectable-card/SelectableCard';
@@ -44,7 +43,7 @@ export default function PlayerCardList({ data, selectedId, onSelectId }: Props) 
           selected={selectedId === item.id}
           style={styles.cardMargin}
         >
-          <Image source={item.imageSource} style={styles.cardImage} contentFit="cover" />
+          <Image source={item.imageSource} style={styles.cardImage} resizeMode="cover" />
           {/* 선택되지 않은 카드에 어두운 오버레이 적용 */}
           {selectedId !== item.id && <View style={styles.cardDimOverlay} />}
         </SelectableCard>
