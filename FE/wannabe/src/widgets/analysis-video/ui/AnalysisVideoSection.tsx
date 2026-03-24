@@ -2,6 +2,7 @@ import { useEventListener } from 'expo';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import Animated, { SlideInUp, SlideOutUp } from 'react-native-reanimated';
 
 import {
   getCurrentServePhaseFromPhases,
@@ -45,12 +46,15 @@ export default function AnalysisVideoSection({
   const [playbackError, setPlaybackError] = useState<string | null>(null);
   const [isSourceLoaded, setIsSourceLoaded] = useState(false);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  //배속 및 드롭다운 상태
+  const [playbackRate, setPlaybackRate] = useState(1);
+  const [isRateMenuOpen, setIsRateMenuOpen] = useState(false);
 
   const player = useVideoPlayer(
     videoUrl
       ? {
-          uri: videoUrl,
-        }
+        uri: videoUrl,
+      }
       : null,
     (videoPlayer) => {
       videoPlayer.loop = true;
@@ -84,6 +88,18 @@ export default function AnalysisVideoSection({
     };
   }, []);
 
+  //배속 값이 변경되면 expo-video player 속도에 즉시 동기화
+  useEffect(() => {
+    if (player) {
+      player.playbackRate = playbackRate;
+    }
+  }, [playbackRate, player]);
+
+  //슬라이더 드래그 도중 혹은 완료 시 호출될 핸들러
+  const handleRateChange = (rate: number) => {
+    setPlaybackRate(rate);
+  };
+
   const timelineDurationMs = useMemo(() => {
     if (timeline?.total_duration_ms && timeline.total_duration_ms > 0) {
       return timeline.total_duration_ms;
@@ -97,8 +113,8 @@ export default function AnalysisVideoSection({
   const syncedTimelineTime = useMemo(() => {
     const videoDurationSec =
       typeof player?.duration === 'number' &&
-      Number.isFinite(player.duration) &&
-      player.duration > 0
+        Number.isFinite(player.duration) &&
+        player.duration > 0
         ? player.duration
         : null;
 
@@ -231,6 +247,38 @@ export default function AnalysisVideoSection({
             </View>
           )}
         </Pressable>
+        {/* 우측 상단 배속 드롭다운 (공모양) */}
+        <View style={styles.rateDropdownWrapper}>
+          <Pressable
+            style={styles.rateDropdownButton}
+            onPress={() => setIsRateMenuOpen(!isRateMenuOpen)}
+          >
+            <Text style={styles.rateDropdownText}>x{playbackRate}</Text>
+          </Pressable>
+
+          {isRateMenuOpen && (
+            <Animated.View
+              entering={SlideInUp.duration(500)}
+              exiting={SlideOutUp.duration(500)}
+              style={styles.rateMenuList}
+            >
+              {[1, 5, 10, 20, 30].map((r) => (
+                <Pressable
+                  key={r}
+                  style={styles.rateMenuItem}
+                  onPress={() => {
+                    handleRateChange(r);
+                    setIsRateMenuOpen(false);
+                  }}
+                >
+                  <Text style={[styles.rateMenuText, playbackRate === r && styles.rateMenuTextActive]}>
+                    *{r}
+                  </Text>
+                </Pressable>
+              ))}
+            </Animated.View>
+          )}
+        </View>
 
         <View style={styles.phaseTabsOverlay}>
           <ServePhaseTimeline

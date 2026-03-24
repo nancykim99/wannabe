@@ -42,4 +42,52 @@ export const styles = StyleSheet.create({
     alignItems: 'center',
     zIndex: 20,
   },
+  rateDropdownWrapper: {
+    position: 'absolute',
+    top: 40,
+    right: 16,
+    zIndex: 50,
+    alignItems: 'flex-end',
+  },
+  rateDropdownButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#c5f358ff',
+    justifyContent: 'center',
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.3,
+    shadowRadius: 3,
+    elevation: 4,
+  },
+  rateDropdownText: {
+    color: '#000000',
+    fontWeight: 'bold',
+    fontSize: 14,
+  },
+  rateMenuList: {
+    marginTop: 8,
+    backgroundColor: 'rgba(0,0,0,0.7)',
+    borderRadius: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 4,
+    alignItems: 'center',
+    minWidth: 50,
+  },
+  rateMenuItem: {
+    paddingVertical: 8,
+    width: '100%',
+    alignItems: 'center',
+  },
+  rateMenuText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  rateMenuTextActive: {
+    color: '#c5f358ff',
+  },
+
 });
