@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+import argparse
 import asyncio
+import importlib.util
+import sys
 from collections.abc import Callable
 from pathlib import Path
+from threading import Lock
 from typing import Protocol
 from uuid import UUID
 
@@ -10,6 +14,7 @@ from ai.apps.serve_pose.clip_provider import ClipProvider, PlaceholderClipProvid
 from ai.apps.serve_pose.pipeline.reference import ensure_analysis_workspace
 from ai.apps.serve_pose.schemas import (
     ClipUploadForm,
+    DetectedServeClip,
     TotalAnalysisStartRequest,
     WannabeHandedness,
 )
@@ -26,6 +31,27 @@ logger = get_logger(__name__)
 
 # total 분석 원본 영상을 워크스페이스에 저장할 고정 파일명.
 _TOTAL_INPUT_VIDEO_NAME = "input_total.mp4"
+_DETECT_SERVE_MODULE_NAME = "ai.apps.serve_pose._detect_serve_runtime"
+_DETECT_SERVE_JSON_OUTPUT_NAME = "detect_serve_result.json"
+_DETECT_SERVE_CLIPS_DIR_NAME = "serve_clips"
+_DETECT_SERVE_WINDOW_SIZE = 30
+_DETECT_SERVE_THRESHOLD = 0.98
+_DETECT_SERVE_COOLDOWN_FRAMES = 60
+_DETECT_SERVE_INPUT_SCALE = "auto"
+_AI_ROOT_DIR = Path(__file__).resolve().parents[4]
+_DETECT_SERVE_MODULE_PATH = (
+    _AI_ROOT_DIR / "temp_pdh" / "tennis-serve-extractor" / "detect_serve.py"
+)
+_DETECT_SERVE_YOLO_MODEL_PATH = _AI_ROOT_DIR / "weights" / "yolo11n.onnx"
+_DETECT_SERVE_MOVENET_MODEL_PATH = (
+    _AI_ROOT_DIR / "temp_pdh" / "tennis-serve-extractor" / "movenet.tflite"
+)
+_DETECT_SERVE_RNN_MODEL_PATH = (
+    _AI_ROOT_DIR / "temp_pdh" / "tennis-serve-extractor" / "tennis_rnn.h5"
+)
+
+_detect_serve_module: object | None = None
+_detect_serve_module_lock = Lock()
 
 
 class _UploadClientProtocol(Protocol):
@@ -239,6 +265,120 @@ def _build_total_input_video_path(total_analysis_id: UUID) -> Path:
     return workspace / _TOTAL_INPUT_VIDEO_NAME
 
 
+def _load_detect_serve_module() -> object:
+    """temp_pdh의 detect_serve 모듈을 로드하고 캐시해서 재사용한다.
+
+    목적:
+        detect_serve 스크립트를 동적으로 로드하되, 반복 호출 시에는 캐시된 모듈을
+        재사용해 불필요한 재로딩을 방지한다.
+
+    Args:
+        없음.
+
+    Returns:
+        object: 로드된 detect_serve 모듈 객체.
+
+    Raises:
+        FileNotFoundError: detect_serve.py 파일이 존재하지 않으면 발생한다.
+        RuntimeError: import spec 생성/로딩에 실패하면 발생한다.
+    """
+    global _detect_serve_module
+
+    # 이미 로드된 경우 즉시 재사용한다.
+    if _detect_serve_module is not None:
+        return _detect_serve_module
+
+    # 동시 로드 경쟁을 피하기 위해 잠금을 사용한다.
+    with _detect_serve_module_lock:
+        if _detect_serve_module is not None:
+            return _detect_serve_module
+
+        if not _DETECT_SERVE_MODULE_PATH.exists():
+            raise FileNotFoundError(f"detect_serve module not found: {_DETECT_SERVE_MODULE_PATH}")
+
+        spec = importlib.util.spec_from_file_location(
+            _DETECT_SERVE_MODULE_NAME,
+            _DETECT_SERVE_MODULE_PATH,
+        )
+        if spec is None or spec.loader is None:
+            raise RuntimeError(
+                f"Failed to load detect_serve module spec: path={_DETECT_SERVE_MODULE_PATH}"
+            )
+
+        module = importlib.util.module_from_spec(spec)
+        # 재호출 시 재사용 가능하도록 sys.modules에 등록한다.
+        sys.modules[_DETECT_SERVE_MODULE_NAME] = module
+        spec.loader.exec_module(module)
+        _detect_serve_module = module
+        return module
+
+
+def _build_detect_serve_args(
+    *,
+    input_video_path: Path,
+    workspace: Path,
+    left_handed: bool,
+) -> argparse.Namespace:
+    """Build argparse.Namespace consumed by detect_serve.run_detection()."""
+    return argparse.Namespace(
+        video=str(input_video_path),
+        yolo=str(_DETECT_SERVE_YOLO_MODEL_PATH),
+        movenet=str(_DETECT_SERVE_MOVENET_MODEL_PATH),
+        rnn=str(_DETECT_SERVE_RNN_MODEL_PATH),
+        json_out=str(workspace / _DETECT_SERVE_JSON_OUTPUT_NAME),
+        serve_clips_dir=str(workspace / _DETECT_SERVE_CLIPS_DIR_NAME),
+        debug_video_out="",
+        debug_crop_video_out="",
+        window_size=_DETECT_SERVE_WINDOW_SIZE,
+        threshold=_DETECT_SERVE_THRESHOLD,
+        cooldown_frames=_DETECT_SERVE_COOLDOWN_FRAMES,
+        left_handed=left_handed,
+        input_scale=_DETECT_SERVE_INPUT_SCALE,
+    )
+
+
+def _run_detect_serve(args: argparse.Namespace) -> dict[str, object]:
+    """Execute detect_serve.run_detection and validate the result envelope type."""
+    module = _load_detect_serve_module()
+    run_detection = getattr(module, "run_detection", None)
+    if not callable(run_detection):
+        raise RuntimeError("detect_serve module does not expose callable run_detection(args)")
+
+    result = run_detection(args)
+    if not isinstance(result, dict):
+        raise RuntimeError("detect_serve run_detection must return a dict")
+    return result
+
+
+def _collect_valid_detected_clips(
+    detect_result: dict[str, object],
+) -> tuple[list[DetectedServeClip], int]:
+    """Extract valid serve clips where clip_path exists and skipped_reason is empty."""
+    raw_serve_clips = detect_result.get("serve_clips")
+    if not isinstance(raw_serve_clips, list):
+        raise RuntimeError("detect_serve result must include 'serve_clips' as a list")
+
+    valid_detected_clips: list[DetectedServeClip] = []
+    for index, raw_clip in enumerate(raw_serve_clips):
+        if not isinstance(raw_clip, dict):
+            raise RuntimeError(f"detect_serve serve_clips[{index}] must be a JSON object")
+
+        raw_clip_path = raw_clip.get("clip_path")
+        clip_path = str(raw_clip_path).strip() if raw_clip_path is not None else ""
+        raw_skipped_reason = raw_clip.get("skipped_reason")
+        skipped_reason = str(raw_skipped_reason).strip() if raw_skipped_reason is not None else ""
+
+        if clip_path and not skipped_reason:
+            valid_detected_clips.append(
+                DetectedServeClip(
+                    file_name=Path(clip_path).name,
+                    local_clip_path=clip_path,
+                )
+            )
+
+    return valid_detected_clips, len(raw_serve_clips)
+
+
 def _load_placeholder_part_payloads(
     clip_form: ClipUploadForm,
     start_result: MultipartStartResult,
@@ -437,9 +577,63 @@ async def run_total_analysis(
         local_total_video_path,
     )
     logger.info(
-        "Downloaded total input video and stop at download stage: total_analysis_id=%s path=%s",
+        "Downloaded total input video: total_analysis_id=%s path=%s",
         payload.total_analysis_id,
         local_total_video_path,
     )
 
+    # detect_serve 산출물(JSON/클립)은 total 분석 워크스페이스 하위에 고정 저장한다.
+    workspace = local_total_video_path.parent
+    detect_args = _build_detect_serve_args(
+        input_video_path=local_total_video_path,
+        workspace=workspace,
+        left_handed=(payload.wannabe_handedness == WannabeHandedness.LEFT),
+    )
+    logger.info(
+        "Starting detect_serve after total-video download: total_analysis_id=%s input_video=%s",
+        payload.total_analysis_id,
+        local_total_video_path,
+    )
+    try:
+        # detect_serve는 CPU/GPU 바운드 + 파일 I/O를 포함하므로 이벤트 루프 밖 스레드에서 실행한다.
+        detect_result = await asyncio.to_thread(_run_detect_serve, detect_args)
+    except Exception as exc:
+        logger.exception(
+            "detect_serve execution failed: total_analysis_id=%s input_video=%s",
+            payload.total_analysis_id,
+            local_total_video_path,
+        )
+        # 상위 호출자가 total_analysis_id 기준으로 실패 원인을 식별할 수 있도록 메시지를 고정한다.
+        raise RuntimeError(
+            f"detect_serve failed: total_analysis_id={payload.total_analysis_id}"
+        ) from exc
+
+    # detect_serve 결과에서 유효 clip만 추출하고 업로드 폼으로 변환한다.
+    detected_clips, total_detected_count = _collect_valid_detected_clips(detect_result)
+    clip_provider = _build_clip_provider()
+    clip_forms = clip_provider.build_clip_forms(
+        payload,
+        detected_clips=detected_clips,
+        total_video_path=local_total_video_path,
+    )
+    logger.info(
+        "detect_serve completed and clip forms prepared: total_analysis_id=%s "
+        "detected_clip_count=%d valid_clip_count=%d clip_form_count=%d",
+        payload.total_analysis_id,
+        total_detected_count,
+        len(detected_clips),
+        len(clip_forms),
+    )
+
+    # 이번 단계는 업로드 이전 단계이므로, 유효 clip이 없으면 즉시 실패 처리한다.
+    if not clip_forms:
+        raise RuntimeError(
+            f"No valid serve clips detected: total_analysis_id={payload.total_analysis_id}"
+        )
+
+    logger.info(
+        "Stop before upload orchestration by design: total_analysis_id=%s clip_form_count=%d",
+        payload.total_analysis_id,
+        len(clip_forms),
+    )
     return
