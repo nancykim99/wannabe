@@ -66,7 +66,7 @@ def align_videos(
 
     ref_clips: list[Path] = []
     target_clips: list[Path] = []
-    ref_durations: dict[str, float] = {}
+    phase_durations: dict[str, float] = {phase_name: 0.0 for phase_name, _, _ in SEGMENTS}
 
     for phase_name, start_key, end_key in SEGMENTS:
         ref_duration_ms = _duration_ms(ref_phases, start_key, end_key)
@@ -109,7 +109,7 @@ def align_videos(
             speed=1.0,
         )
         ref_clips.append(ref_clip_path)
-        ref_durations[phase_name] = ref_duration_ms
+        phase_durations[phase_name] = ref_duration_ms
 
         if target_duration_ms > 0:
             _clip_segment(
@@ -132,9 +132,7 @@ def align_videos(
     elapsed_ms = 0.0
     phase_info: dict[str, dict[str, float | str]] = {}
     for phase_name, _, _ in SEGMENTS:
-        if phase_name not in ref_durations:
-            continue
-        duration_ms = ref_durations[phase_name]
+        duration_ms = max(float(phase_durations.get(phase_name, 0.0)), 0.0)
         phase_info[phase_name] = {
             "start_ms": elapsed_ms,
             "end_ms": elapsed_ms + duration_ms,
