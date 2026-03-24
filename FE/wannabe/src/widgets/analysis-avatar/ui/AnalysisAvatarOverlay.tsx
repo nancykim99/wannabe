@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { LayoutChangeEvent, View } from 'react-native';
 
-import NeonSkeletonSkia from '@/widgets/analysis-video/ui/NeonSkeletonSkia';
-import type { Landmark } from '@/widgets/analysis-video/ui/NeonSkeletonSkia';
 import type { MotionFrame } from '@/entities/analysis/types/analysis';
 import { styles } from '@/widgets/analysis-avatar/ui/AnalysisAvatarOverlay.styles';
+import type { Landmark } from '@/widgets/analysis-video/ui/NeonSkeletonSkia';
+import NeonSkeletonSkia from '@/widgets/analysis-video/ui/NeonSkeletonSkia';
 
 interface OverlayProps {
   isPlaying: boolean;
