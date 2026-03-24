@@ -65,32 +65,4 @@ export const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '700',
   },
-  progressContainer: {
-    gap: 4,
-    minWidth: 60,
-    alignItems: 'flex-end',
-  },
-  progressLabelRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  progressLabel: {
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  progressTrack: {
-    width: 60,
-    height: 4,
-    borderRadius: 2,
-    overflow: 'hidden',
-  },
-  progressFill: {
-    height: '100%',
-    borderRadius: 2,
-  },
-  progressText: {
-    fontSize: 10,
-    fontWeight: '400',
-  },
 });
