@@ -1,24 +1,25 @@
 import { Alert } from 'react-native';
 
 import { useAnalysisRequestStore } from '@/features/create-analysis/model/useAnalysisRequestStore';
+import { useVideoUpload } from '@/features/create-analysis/hooks/useVideoUpload';
 
 export function useSubmitAnalysis() {
-  const { getPayload } = useAnalysisRequestStore();
+  const { getPayload, video } = useAnalysisRequestStore();
+  const { upload } = useVideoUpload();
 
-  const handleAnalyze = () => {
+  const handleAnalyze = async () => {
     const payload = getPayload();
 
-    if (!payload) {
-      // 업로드·플레이어 선택이 아직 안 됐을 때 (개발 중에만 노출)
+    if (!payload || !video) {
       Alert.alert('데이터 누락', '업로드 및 플레이어 선택 데이터가 없습니다.');
       return;
     }
 
-    /******************************************/
-    /*         TODO: 이곳에 API 연결           */
-    /******************************************/
-
-    console.log('분석 API 페이로드:', payload);
+    await upload(
+      video.uri, // VideoUploadData.uri (로컬 파일 경로)
+      payload.wannabe_id, // 워너비 UUID
+      payload.player_info, // 플레이어 정보 (jsonb로 전달)
+    );
   };
 
   return { handleAnalyze };
