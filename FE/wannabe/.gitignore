@@ -40,4 +40,13 @@ app-example
 
 # generated native folders
 /ios
-/android
+
+# android — git에 올리되, 민감 파일과 빌드 산출물은 제외
+/android/app/build/
+/android/app/release.keystore
+/android/app/debug.keystore
+/android/build/
+/android/.gradle/
+/android/gradle.properties
+/android/local.properties
+/android/app/.cxx/

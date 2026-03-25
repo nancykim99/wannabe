@@ -1,0 +1,19 @@
+# OSX
+#
+.DS_Store
+
+# Android/IntelliJ
+#
+build/
+.idea
+.gradle
+local.properties
+*.iml
+*.hprof
+.cxx/
+
+# Release keystore (보안 — git에 올리면 안 됨)
+*.keystore
+
+# Bundle artifacts
+*.jsbundle
