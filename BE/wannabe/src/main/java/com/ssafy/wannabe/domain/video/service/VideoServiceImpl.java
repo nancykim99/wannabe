@@ -152,6 +152,7 @@ public class VideoServiceImpl implements VideoService {
 			.s3Bucket(subBucket)
 			.s3Key("pending")
 			.contentType(CONTENT_TYPE)
+			.bestWorst(BestWorst.NORMAL)
 			.build();
 
 		subAnalysisRepository.save(subAnalyses);
