@@ -1092,6 +1092,39 @@ def _build_serve_clip_records(
     return records
 
 
+def _seek_to_frame_with_discard(*, cap: Any, start_frame: int) -> str | None:
+    if cv2 is None:  # pragma: no cover - exercised only at runtime.
+        raise RuntimeError("OpenCV is not available.")
+
+    target_index = max(int(start_frame) - 1, 0)
+    seek_ok = cap.set(cv2.CAP_PROP_POS_FRAMES, float(target_index))
+    if not seek_ok:
+        return f"set_failed(target_index={target_index})"
+
+    get_fn = getattr(cap, "get", None)
+    if not callable(get_fn):
+        return None
+
+    reported_position = get_fn(cv2.CAP_PROP_POS_FRAMES)
+    if not np.isfinite(reported_position):
+        return None
+
+    current_index = max(int(round(float(reported_position))), 0)
+    if current_index >= target_index:
+        return None
+
+    discard_count = target_index - current_index
+    for discarded in range(discard_count):
+        ret, _ = cap.read()
+        if not ret:
+            return (
+                "discard_failed("
+                f"discarded={discarded + 1}, required={discard_count}, "
+                f"target_index={target_index})"
+            )
+    return None
+
+
 def _write_single_serve_clip(
     *,
     cap: Any,
@@ -1120,7 +1153,14 @@ def _write_single_serve_clip(
     end = int(record.clip_end_frame)
     expected_frames = max(end - start + 1, 0)
     output_path = serve_clips_dir / f"serve_{index}_{start}_{end}.mp4"
-    cap.set(cv2.CAP_PROP_POS_FRAMES, float(max(start - 1, 0)))
+    seek_error = _seek_to_frame_with_discard(cap=cap, start_frame=start)
+    if seek_error:
+        _mark_clip_skipped(
+            record,
+            index=index,
+            reason=f"failed_to_seek_start_frame({seek_error})",
+        )
+        return
     if crop_person and (crop_width <= 0 or crop_height <= 0):
         _mark_clip_skipped(
             record,
