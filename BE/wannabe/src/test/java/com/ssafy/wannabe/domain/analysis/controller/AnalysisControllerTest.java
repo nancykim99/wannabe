@@ -2,6 +2,7 @@ package com.ssafy.wannabe.domain.analysis.controller;
 
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.BDDMockito.*;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -28,6 +29,8 @@ import com.ssafy.wannabe.common.exception.BusinessException;
 import com.ssafy.wannabe.common.exception.ErrorCode;
 import com.ssafy.wannabe.common.jwt.JwtService;
 import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisDetailResponse;
+import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisListItemResponse;
+import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisListResponse;
 import com.ssafy.wannabe.domain.analysis.dto.response.TotalAnalysisListItemResponse;
 import com.ssafy.wannabe.domain.analysis.dto.response.TotalAnalysisListResponse;
 import com.ssafy.wannabe.domain.analysis.entity.enums.AnalysisStatus;
@@ -107,7 +110,8 @@ class AnalysisControllerTest {
 		@WithMockUser
 		@DisplayName("status 필터가 있으면 서비스로 전달된다")
 		void getTotalAnalyses_withStatus() throws Exception {
-			TotalAnalysisListResponse response = TotalAnalysisListResponse.of(List.of(), 0);
+			TotalAnalysisListResponse response = TotalAnalysisListResponse.of(
+				List.<TotalAnalysisListItemResponse>of(), 0);
 			given(analysisService.getTotalAnalyses(USER_ID, 1, 10, AnalysisStatus.PROCESSING)).willReturn(response);
 
 			mockMvc.perform(get(URL)
@@ -214,7 +218,7 @@ class AnalysisControllerTest {
 				TOTAL_ANALYSIS_ID,
 				"Carlos Alcaraz",
 				AnalysisStatus.PROCESSING,
-				List.of()
+				List.<SubAnalysisListItemResponse>of()
 			);
 
 			given(analysisService.getSubAnalysesList(USER_ID, TOTAL_ANALYSIS_ID)).willReturn(response);
@@ -368,6 +372,7 @@ class AnalysisControllerTest {
 		// ── 정상 케이스 ──────────────────────────────────────────────────────
 
 		@Test
+		@WithMockUser
 		@DisplayName("SUCCEEDED 요청 → 200 OK")
 		void completeTotalAnalysis_succeeded() throws Exception {
 			willDoNothing().given(analysisService)
@@ -379,6 +384,7 @@ class AnalysisControllerTest {
 			));
 
 			mockMvc.perform(post(URL, TOTAL_ANALYSIS_ID)
+					.with(csrf())
 					.header("X-AI-Key", VALID_AI_KEY)
 					.contentType(MediaType.APPLICATION_JSON)
 					.content(body))
@@ -390,6 +396,7 @@ class AnalysisControllerTest {
 		}
 
 		@Test
+		@WithMockUser
 		@DisplayName("FAILED 요청 → 200 OK")
 		void completeTotalAnalysis_failed() throws Exception {
 			willDoNothing().given(analysisService)
@@ -401,6 +408,7 @@ class AnalysisControllerTest {
 			));
 
 			mockMvc.perform(post(URL, TOTAL_ANALYSIS_ID)
+					.with(csrf())
 					.header("X-AI-Key", VALID_AI_KEY)
 					.contentType(MediaType.APPLICATION_JSON)
 					.content(body))
@@ -412,6 +420,7 @@ class AnalysisControllerTest {
 		// ── 인증 실패 ─────────────────────────────────────────────────────────
 
 		@Test
+		@WithMockUser
 		@DisplayName("X-AI-Key 헤더 누락 → 400 Bad Request")
 		void completeTotalAnalysis_missingAiKeyHeader() throws Exception {
 			String body = objectMapper.writeValueAsString(Map.of(
@@ -420,6 +429,7 @@ class AnalysisControllerTest {
 			));
 
 			mockMvc.perform(post(URL, TOTAL_ANALYSIS_ID)
+					.with(csrf())
 					.contentType(MediaType.APPLICATION_JSON)
 					.content(body))
 				.andDo(print())
@@ -429,6 +439,7 @@ class AnalysisControllerTest {
 		}
 
 		@Test
+		@WithMockUser
 		@DisplayName("X-AI-Key 값 불일치 → 401 Unauthorized")
 		void completeTotalAnalysis_invalidAiKey() throws Exception {
 			String body = objectMapper.writeValueAsString(Map.of(
@@ -437,6 +448,7 @@ class AnalysisControllerTest {
 			));
 
 			mockMvc.perform(post(URL, TOTAL_ANALYSIS_ID)
+					.with(csrf())
 					.header("X-AI-Key", INVALID_AI_KEY)
 					.contentType(MediaType.APPLICATION_JSON)
 					.content(body))
@@ -449,6 +461,7 @@ class AnalysisControllerTest {
 		// ── 요청 유효성 실패 ──────────────────────────────────────────────────
 
 		@Test
+		@WithMockUser
 		@DisplayName("status 필드 누락 → 400 Bad Request")
 		void completeTotalAnalysis_missingStatus() throws Exception {
 			String body = objectMapper.writeValueAsString(Map.of(
@@ -456,6 +469,7 @@ class AnalysisControllerTest {
 			));
 
 			mockMvc.perform(post(URL, TOTAL_ANALYSIS_ID)
+					.with(csrf())
 					.header("X-AI-Key", VALID_AI_KEY)
 					.contentType(MediaType.APPLICATION_JSON)
 					.content(body))
@@ -466,11 +480,13 @@ class AnalysisControllerTest {
 		}
 
 		@Test
+		@WithMockUser
 		@DisplayName("status 에 유효하지 않은 값 → 400 Bad Request")
 		void completeTotalAnalysis_invalidStatusValue() throws Exception {
 			String body = "{\"status\": \"INVALID_STATUS\", \"progress_pct\": 100}";
 
 			mockMvc.perform(post(URL, TOTAL_ANALYSIS_ID)
+					.with(csrf())
 					.header("X-AI-Key", VALID_AI_KEY)
 					.contentType(MediaType.APPLICATION_JSON)
 					.content(body))
@@ -483,6 +499,7 @@ class AnalysisControllerTest {
 		// ── 서비스 예외 ───────────────────────────────────────────────────────
 
 		@Test
+		@WithMockUser
 		@DisplayName("존재하지 않는 totalAnalysisId → 404 Not Found")
 		void completeTotalAnalysis_notFound() throws Exception {
 			willThrow(new BusinessException(ErrorCode.TOTAL_ANALYSIS_NOT_FOUND))
@@ -494,6 +511,7 @@ class AnalysisControllerTest {
 			));
 
 			mockMvc.perform(post(URL, TOTAL_ANALYSIS_ID)
+					.with(csrf())
 					.header("X-AI-Key", VALID_AI_KEY)
 					.contentType(MediaType.APPLICATION_JSON)
 					.content(body))
@@ -502,6 +520,7 @@ class AnalysisControllerTest {
 		}
 
 		@Test
+		@WithMockUser
 		@DisplayName("이미 완료된 분석 (SUCCEEDED/FAILED) → 409 Conflict")
 		void completeTotalAnalysis_alreadyCompleted() throws Exception {
 			willThrow(new BusinessException(ErrorCode.ANALYSIS_ALREADY_COMPLETED))
@@ -513,6 +532,7 @@ class AnalysisControllerTest {
 			));
 
 			mockMvc.perform(post(URL, TOTAL_ANALYSIS_ID)
+					.with(csrf())
 					.header("X-AI-Key", VALID_AI_KEY)
 					.contentType(MediaType.APPLICATION_JSON)
 					.content(body))
@@ -532,6 +552,7 @@ class AnalysisControllerTest {
 		private static final String URL = "/analyses/sub/{sub_analysis_id}/complete";
 
 		@Test
+		@WithMockUser
 		@DisplayName("SUCCEEDED 요청 → 200 OK")
 		void completeSubAnalysis_succeeded() throws Exception {
 			willDoNothing().given(analysisService)
@@ -543,6 +564,7 @@ class AnalysisControllerTest {
 			));
 
 			mockMvc.perform(post(URL, SUB_ANALYSIS_ID)
+					.with(csrf())
 					.header("X-AI-Key", VALID_AI_KEY)
 					.contentType(MediaType.APPLICATION_JSON)
 					.content(body))
@@ -554,6 +576,7 @@ class AnalysisControllerTest {
 		}
 
 		@Test
+		@WithMockUser
 		@DisplayName("FAILED 요청 → 200 OK")
 		void completeSubAnalysis_failed() throws Exception {
 			willDoNothing().given(analysisService)
@@ -565,6 +588,7 @@ class AnalysisControllerTest {
 			));
 
 			mockMvc.perform(post(URL, SUB_ANALYSIS_ID)
+					.with(csrf())
 					.header("X-AI-Key", VALID_AI_KEY)
 					.contentType(MediaType.APPLICATION_JSON)
 					.content(body))
@@ -574,6 +598,7 @@ class AnalysisControllerTest {
 		}
 
 		@Test
+		@WithMockUser
 		@DisplayName("X-AI-Key 헤더 누락 → 400 Bad Request")
 		void completeSubAnalysis_missingAiKeyHeader() throws Exception {
 			String body = objectMapper.writeValueAsString(Map.of(
@@ -582,6 +607,7 @@ class AnalysisControllerTest {
 			));
 
 			mockMvc.perform(post(URL, SUB_ANALYSIS_ID)
+					.with(csrf())
 					.contentType(MediaType.APPLICATION_JSON)
 					.content(body))
 				.andDo(print())
@@ -591,6 +617,7 @@ class AnalysisControllerTest {
 		}
 
 		@Test
+		@WithMockUser
 		@DisplayName("X-AI-Key 값 불일치 → 401 Unauthorized")
 		void completeSubAnalysis_invalidAiKey() throws Exception {
 			String body = objectMapper.writeValueAsString(Map.of(
@@ -599,6 +626,7 @@ class AnalysisControllerTest {
 			));
 
 			mockMvc.perform(post(URL, SUB_ANALYSIS_ID)
+					.with(csrf())
 					.header("X-AI-Key", INVALID_AI_KEY)
 					.contentType(MediaType.APPLICATION_JSON)
 					.content(body))
@@ -609,6 +637,7 @@ class AnalysisControllerTest {
 		}
 
 		@Test
+		@WithMockUser
 		@DisplayName("status 필드 누락 → 400 Bad Request")
 		void completeSubAnalysis_missingStatus() throws Exception {
 			String body = objectMapper.writeValueAsString(Map.of(
@@ -616,6 +645,7 @@ class AnalysisControllerTest {
 			));
 
 			mockMvc.perform(post(URL, SUB_ANALYSIS_ID)
+					.with(csrf())
 					.header("X-AI-Key", VALID_AI_KEY)
 					.contentType(MediaType.APPLICATION_JSON)
 					.content(body))
@@ -626,6 +656,7 @@ class AnalysisControllerTest {
 		}
 
 		@Test
+		@WithMockUser
 		@DisplayName("존재하지 않는 subAnalysisId → 404 Not Found")
 		void completeSubAnalysis_notFound() throws Exception {
 			willThrow(new BusinessException(ErrorCode.SUB_ANALYSIS_NOT_FOUND))
@@ -637,6 +668,7 @@ class AnalysisControllerTest {
 			));
 
 			mockMvc.perform(post(URL, SUB_ANALYSIS_ID)
+					.with(csrf())
 					.header("X-AI-Key", VALID_AI_KEY)
 					.contentType(MediaType.APPLICATION_JSON)
 					.content(body))
@@ -645,6 +677,7 @@ class AnalysisControllerTest {
 		}
 
 		@Test
+		@WithMockUser
 		@DisplayName("이미 완료된 클립 분석 → 409 Conflict")
 		void completeSubAnalysis_alreadyCompleted() throws Exception {
 			willThrow(new BusinessException(ErrorCode.SUB_ANALYSIS_ALREADY_COMPLETED))
@@ -656,6 +689,7 @@ class AnalysisControllerTest {
 			));
 
 			mockMvc.perform(post(URL, SUB_ANALYSIS_ID)
+					.with(csrf())
 					.header("X-AI-Key", VALID_AI_KEY)
 					.contentType(MediaType.APPLICATION_JSON)
 					.content(body))
@@ -664,6 +698,7 @@ class AnalysisControllerTest {
 		}
 
 		@Test
+		@WithMockUser
 		@DisplayName("PROCESSING 아닌 상태 → 409 Conflict")
 		void completeSubAnalysis_invalidState() throws Exception {
 			willThrow(new BusinessException(ErrorCode.SUB_ANALYSIS_INVALID_STATE))
@@ -675,6 +710,7 @@ class AnalysisControllerTest {
 			));
 
 			mockMvc.perform(post(URL, SUB_ANALYSIS_ID)
+					.with(csrf())
 					.header("X-AI-Key", VALID_AI_KEY)
 					.contentType(MediaType.APPLICATION_JSON)
 					.content(body))
