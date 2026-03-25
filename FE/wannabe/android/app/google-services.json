@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "101581851754",
+    "project_id": "wannabe-490507",
+    "storage_bucket": "wannabe-490507.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:101581851754:android:037562cca9d5927d95ce13",
+        "android_client_info": {
+          "package_name": "com.wannabe.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "101581851754-danpto6vuell0jdccq5v0ng16kc64io7.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCdSBTugE08AhyFIzuJBTV3c7m--79fpNY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "101581851754-danpto6vuell0jdccq5v0ng16kc64io7.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

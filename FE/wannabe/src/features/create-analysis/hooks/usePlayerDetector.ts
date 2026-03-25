@@ -54,7 +54,18 @@ export function usePlayerDetector(frames: ExtractedFrame[]): PlayerDetectionStat
           if (cancelled) return;
           const tensor = await imageToFloat32Tensor(frame.uri);
           const [outputTensor] = await model.run([tensor]);
-          const detections = parsePersonDetections(outputTensor as Float32Array);
+          const detections = parsePersonDetections(outputTensor as Float32Array, 0.35);
+          console.log(
+            `[YOLO] frame ${frame.timeMs}ms → ${detections.length}개 감지:`,
+            detections.map((d) => ({
+              conf: d.confidence.toFixed(3),
+              x1: d.x1.toFixed(3),
+              y1: d.y1.toFixed(3),
+              x2: d.x2.toFixed(3),
+              y2: d.y2.toFixed(3),
+              wh_ratio: ((d.x2 - d.x1) / (d.y2 - d.y1)).toFixed(2),
+            })),
+          );
           rawResults.push({ frame, detections });
         }
 
@@ -67,8 +78,19 @@ export function usePlayerDetector(frames: ExtractedFrame[]): PlayerDetectionStat
           detections: filterStaticDetections(
             r.detections,
             allRawDetections.filter((_, idx) => idx !== i),
+            0.4, // stabilityThreshold
+            0.3, // iouThreshold: 프레임 간 bbox가 조금 달라도 같은 객체로 인식
           ),
         }));
+
+        console.log(
+          '[YOLO] 필터링 후:',
+          filteredResults.map((r, i) => ({
+            frame: r.frame.timeMs,
+            before: rawResults[i].detections.length,
+            after: r.detections.length,
+          })),
+        );
 
         // ── 3단계: 재스코어링 ─────────────────────────────────────────────
         const scores: Omit<FrameScore, 'isBest'>[] = [];
@@ -78,6 +100,8 @@ export function usePlayerDetector(frames: ExtractedFrame[]): PlayerDetectionStat
           scores.push({
             uri: frame.uri,
             timeMs: frame.timeMs,
+            frameWidth: frame.width,
+            frameHeight: frame.height,
             personCount: detections.length,
             score,
             detections,
