@@ -16,12 +16,14 @@ export type PlayerSelectionData = {
   playerId: string;
   playerLabel: string;
   /** 영상 프레임 내 플레이어 바운딩 박스 좌표 (원본 프레임 기준 픽셀) */
-  bbox?: {
+  bbox: {
     x: number;
     y: number;
     width: number;
     height: number;
   };
+  /** bbox가 속한 프레임의 타임스탬프 (ms) */
+  frameTimeMs: number;
 };
 
 // ─── 워너비 선택 페이지에서 채워야 할 데이터 ───────────────────────────────────
