@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import shutil
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID
@@ -46,6 +47,11 @@ def _complete_callback_url(sub_analysis_id: UUID = SUB_ANALYSIS_ID) -> str:
 
 def _make_workspace(sub_analysis_id: UUID = SUB_ANALYSIS_ID) -> Path:
     workspace = TMP_DIR / str(sub_analysis_id)
+    if workspace.exists():
+        if workspace.is_dir():
+            shutil.rmtree(workspace)
+        else:
+            workspace.unlink()
     workspace.mkdir(parents=True, exist_ok=True)
     return workspace
 
