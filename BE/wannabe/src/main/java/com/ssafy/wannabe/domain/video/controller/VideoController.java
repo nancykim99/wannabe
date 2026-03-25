@@ -98,7 +98,6 @@ public class VideoController {
 						{
 						  "file_name": "best1_shot.mp4",
 						  "total_analysis_id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
-						  "best_worst": "BEST1",
 						  "part_count": 3
 						}"""
 				)
