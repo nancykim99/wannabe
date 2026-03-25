@@ -8,7 +8,7 @@ from uuid import UUID
 
 import pytest
 
-from ai.apps.serve_pose.schemas import BestWorst, ClipUploadForm
+from ai.apps.serve_pose.schemas import ClipUploadForm, TotalAnalysisCompletePayload
 from ai.apps.serve_pose.upload_client import CompletedPart, ServePoseUploadClient
 from ai.core.config import get_settings
 
@@ -95,7 +95,6 @@ def test_start_multipart_sends_ai_key_header_and_expected_payload(
     client = ServePoseUploadClient(base_url="http://be-server:8080", ai_api_key="test-ai-key")
     form = ClipUploadForm(
         file_name="clip_best1.mp4",
-        best_worst=BestWorst.BEST1,
         part_count=1,
     )
     result = asyncio.run(
@@ -111,7 +110,6 @@ def test_start_multipart_sends_ai_key_header_and_expected_payload(
     assert captured["json"] == {
         "file_name": "clip_best1.mp4",
         "total_analysis_id": "8f2a1b3c-e29b-41d4-a716-446655440000",
-        "best_worst": "BEST1",
         "part_count": 1,
     }
     assert result.bucket == "sub"
@@ -250,3 +248,61 @@ def test_put_part_reuses_single_async_client_instance(
 def test_completed_part_requires_quoted_etag() -> None:
     with pytest.raises(ValueError, match="must include surrounding double quotes"):
         CompletedPart(part_number=1, e_tag="d8e8fca2dc0f896fd7cb4cb0031ba249")
+
+
+def test_notify_total_analysis_complete_sends_expected_payload(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, Any] = {}
+
+    class FakeAsyncClient:
+        def __init__(self, *, timeout: int) -> None:
+            captured["timeout"] = timeout
+
+        async def request(
+            self,
+            method: str,
+            url: str,
+            *,
+            headers: dict[str, str] | None = None,
+            json: dict[str, object] | None = None,
+        ) -> _FakeResponse:
+            captured["method"] = method
+            captured["url"] = url
+            captured["headers"] = headers
+            captured["json"] = json
+            return _FakeResponse(
+                body={
+                    "status": "OK",
+                    "code": 200,
+                    "message": "ok",
+                    "data": None,
+                }
+            )
+
+        async def aclose(self) -> None:
+            captured["closed"] = True
+
+    monkeypatch.setattr("ai.apps.serve_pose.upload_client.httpx.AsyncClient", FakeAsyncClient)
+
+    client = ServePoseUploadClient(base_url="http://be-server:8080", ai_api_key="test-ai-key")
+    asyncio.run(
+        client.notify_total_analysis_complete(
+            total_analysis_id=UUID("8f2a1b3c-e29b-41d4-a716-446655440000"),
+            payload=TotalAnalysisCompletePayload.success(),
+        )
+    )
+
+    assert captured["method"] == "POST"
+    assert (
+        captured["url"]
+        == "http://be-server:8080/api/v1/analyses/total/8f2a1b3c-e29b-41d4-a716-446655440000/complete"
+    )
+    assert captured["headers"] == {"X-AI-Key": "test-ai-key"}
+    assert captured["json"] == {
+        "status": "SUCCEEDED",
+        "progress_pct": 100,
+        "error_message": None,
+    }
+    asyncio.run(client.aclose())
+    assert captured["closed"] is True

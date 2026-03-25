@@ -22,7 +22,7 @@
       },
       "usesCleartextTraffic": true,
       "predictiveBackGestureEnabled": false,
-      "package": "com.anonymous.wannabe"
+      "package": "com.wannabe.app"
     },
     "web": {
       "output": "static",
@@ -43,7 +43,16 @@
       ],
       "expo-video",
       "expo-web-browser",
-      "react-native-fast-tflite"
+      "react-native-fast-tflite",
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "갤러리 접근 권한이 필요합니다.",
+          "savePhotosPermission": "갤러리 저장 권한이 필요합니다.",
+          "isAccessMediaLocationEnabled": true,
+          "androidPermissions": ["READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "READ_EXTERNAL_STORAGE"]
+        }
+      ]
     ],
     "assetBundlePatterns": ["assets/models/*"],
     "experiments": {

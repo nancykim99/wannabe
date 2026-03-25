@@ -1,3 +1,8 @@
+import * as ImagePicker from 'expo-image-picker';
+import * as MediaLibrary from 'expo-media-library';
+import { useRouter } from 'expo-router';
+import type { Href } from 'expo-router';
+
 import { useCallback, useRef } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -13,6 +18,7 @@ import {
   calculatePartCount,
   uploadPartsInBackground,
 } from '@/features/create-analysis/lib/backgroundUpload';
+
 import { useAnalysisRequestStore } from '@/features/create-analysis/model/useAnalysisRequestStore';
 
 // ─────────────────────────────────────────
@@ -44,10 +50,67 @@ interface PendingUploadState {
 // - abort() 호출 또는 에러 발생 → /videos/multipart/abort
 // ─────────────────────────────────────────
 export function useVideoUpload() {
-  const { setUploadStatus, setUploadProgress } = useAnalysisRequestStore();
-
+  const router = useRouter();
+  const { setVideo, setUploadStatus, setUploadProgress } = useAnalysisRequestStore();
   // abort를 위해 현재 업로드 상태를 ref로 보관
   const currentUploadRef = useRef<PendingUploadState | null>(null);
+
+  // ─────────────────────────────────────────
+  // 영상 선택 (갤러리 picker)
+  // ─────────────────────────────────────────
+  const pickVideo = async () => {
+    const { granted } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!granted) return;
+
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['videos'],
+      allowsEditing: false,
+      quality: 1,
+    });
+
+    if (result.canceled) return;
+
+    const asset = result.assets[0];
+
+    let creationTime: number | undefined;
+    if (asset.assetId) {
+      const info = await MediaLibrary.getAssetInfoAsync(asset.assetId);
+      creationTime = info.creationTime;
+    } else if (asset.duration) {
+      const { granted: mediaGranted } = await MediaLibrary.requestPermissionsAsync(false, [
+        'video',
+      ]);
+      if (mediaGranted) {
+        try {
+          const { assets } = await MediaLibrary.getAssetsAsync({
+            mediaType: MediaLibrary.MediaType.video,
+            first: 50,
+          });
+          // ImagePicker duration은 ms, MediaLibrary duration은 초 단위
+          const durationSec = asset.duration / 1000;
+          const found = assets.find((a) => Math.abs(a.duration - durationSec) < 1);
+          creationTime = found?.creationTime;
+        } catch {
+          // creationTime 조회 실패 시 undefined로 유지
+        }
+      }
+    }
+
+    const fileInfo = await FileSystem.getInfoAsync(asset.uri);
+    const fileSize = fileInfo.exists
+      ? (fileInfo.size ?? asset.fileSize ?? undefined)
+      : (asset.fileSize ?? undefined);
+    const partCount = calculatePartCount(fileSize ?? 0);
+
+    setVideo({
+      uri: asset.uri,
+      fileName: asset.fileName ?? `video_${Date.now()}.mp4`,
+      partCount,
+      fileSize,
+      mimeType: asset.mimeType ?? 'video/mp4',
+      creationTime,
+    });
+  };
 
   // ─────────────────────────────────────────
   // 업로드 시작
@@ -137,7 +200,8 @@ export function useVideoUpload() {
     await AsyncStorage.removeItem(UPLOAD_STATE_KEY).catch(() => {});
     setUploadStatus('idle');
     setUploadProgress(0);
-  }, [setUploadStatus, setUploadProgress]);
+    router.push('/player-select' as Href);
+  }, [setUploadStatus, setUploadProgress, router]);
 
   // ─────────────────────────────────────────
   // 앱 재시작 시 미완료 업로드 정리
@@ -152,5 +216,5 @@ export function useVideoUpload() {
     await AsyncStorage.removeItem(UPLOAD_STATE_KEY);
   }, []);
 
-  return { upload, abort, resumeIfPending };
+  return { pickVideo, upload, abort, resumeIfPending };
 }

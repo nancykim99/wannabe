@@ -19,6 +19,7 @@ import com.ssafy.wannabe.common.response.ApiResponse;
 import com.ssafy.wannabe.domain.analysis.dto.request.SubAnalysisCompleteRequest;
 import com.ssafy.wannabe.domain.analysis.dto.request.TotalAnalysisCompleteRequest;
 import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisDetailResponse;
+import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisListResponse;
 import com.ssafy.wannabe.domain.analysis.dto.response.TotalAnalysisListResponse;
 import com.ssafy.wannabe.domain.analysis.entity.enums.AnalysisStatus;
 import com.ssafy.wannabe.domain.analysis.service.AnalysisService;
@@ -113,6 +114,56 @@ public class AnalysisController {
 
 		return ResponseEntity.ok(ApiResponse.ok("분석 목록 조회 성공", response));
 	}
+
+	// ── 클립 목록 조회 (BEST/WORST) ─────────────────────────────────────────
+
+	@Operation(
+		summary = "클립 목록 조회 (BEST/WORST)",
+		description = """
+			total_analysis_id에 속한 sub_analyses 중 BEST1/2/3, WORST1/2/3만 조회합니다.
+			NORMAL 타입은 제외됩니다.
+			"""
+	)
+	@ApiResponses({
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(
+			responseCode = "200",
+			description = "클립 목록 조회 성공"
+		),
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(
+			responseCode = "403",
+			description = "해당 분석에 접근 권한 없음",
+			content = @Content(schema = @Schema())
+		),
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(
+			responseCode = "404",
+			description = "전체 분석을 찾을 수 없음",
+			content = @Content(schema = @Schema())
+		)
+	})
+	@GetMapping("/{total_analysis_id}/sub-analyses")
+	public ResponseEntity<ApiResponse<SubAnalysisListResponse>> getSubAnalysesList(
+		@Parameter(
+			name = "X-User-Id",
+			description = "요청 사용자 ID",
+			required = true,
+			in = ParameterIn.HEADER,
+			schema = @Schema(type = "string", format = "uuid")
+		)
+		@RequestHeader("X-User-Id") UUID xUserId,
+
+		@Parameter(
+			name = "total_analysis_id",
+			description = "전체 분석 고유 ID (total_analyses.id)",
+			required = true,
+			in = ParameterIn.PATH,
+			schema = @Schema(type = "string", format = "uuid")
+		)
+		@PathVariable("total_analysis_id") UUID totalAnalysisId
+	) {
+		SubAnalysisListResponse response = analysisService.getSubAnalysesList(xUserId, totalAnalysisId);
+		return ResponseEntity.ok(ApiResponse.ok("클립 목록 조회 성공", response));
+	}
+
 
 	// ── 클립 분석 상세 조회 ───────────────────────────────────────────────────
 

@@ -101,9 +101,53 @@ class ClipUploadForm(BaseModel):
     """BE multipart 업로드 시작 호출에 필요한 clip 메타데이터."""
 
     file_name: str
-    best_worst: BestWorst
     part_count: int = Field(ge=1)
     local_clip_path: str | None = None
+
+
+class DetectedServeClip(BaseModel):
+    """검출 결과로 전달되는 clip 메타데이터."""
+
+    file_name: str
+    local_clip_path: str | None = None
+
+
+class TotalAnalysisCompletePayload(BaseModel):
+    """total 분석 완료 통보 payload."""
+
+    status: Literal["SUCCEEDED", "FAILED"]
+    progress_pct: int = Field(default=100, ge=0, le=100)
+    error_message: str | None = None
+
+    @classmethod
+    def success(cls) -> TotalAnalysisCompletePayload:
+        """성공 상태 payload를 생성한다."""
+        return cls(
+            status="SUCCEEDED",
+            progress_pct=100,
+            error_message=None,
+        )
+
+    @classmethod
+    def failure(cls, error_message: str) -> TotalAnalysisCompletePayload:
+        """실패 상태 payload를 생성한다."""
+        return cls(
+            status="FAILED",
+            progress_pct=100,
+            error_message=error_message,
+        )
+
+
+class ClipUploadManifestEntry(BaseModel):
+    """클립 업로드 manifest 항목."""
+
+    analysis_id: UUID | None = None
+    s3_key: str | None = None
+    upload_id: str | None = None
+    part_count: int = Field(ge=1)
+    file_name: str
+    status: str
+    error: str | None = None
 
 
 class VideoSection(BaseModel):

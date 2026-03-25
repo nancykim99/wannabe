@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -25,6 +26,12 @@ PHASE_REPORT_KEYS = {
     "backswing": "Phase 2 (Contact)",
     "finish": "Phase 3 (Follow)",
 }
+
+
+@dataclass(frozen=True, slots=True)
+class PhaseRangeMs:
+    start_ms: float
+    end_ms: float
 
 
 def build_analysis_result(
@@ -104,13 +111,16 @@ def build_timeline_section(
     ]
     total_duration_ms = round(metadata.total_frames * 1000.0 / metadata.fps, 3)
 
+    phase_ranges: dict[str, PhaseRangeMs] = {}
     phase_starts: dict[str, int] = {}
     for phase_name in PHASE_ORDER:
-        start_ms = float(phase_info[phase_name]["start_ms"])
+        start_ms, end_ms = _phase_range_ms(phase_info, phase_name)
+        phase_ranges[phase_name] = PhaseRangeMs(start_ms=start_ms, end_ms=end_ms)
         phase_starts[phase_name] = _first_frame_at_or_after(frame_times_ms, start_ms)
 
     phases: list[TimelinePhase] = []
     for index, phase_name in enumerate(PHASE_ORDER):
+        phase_range = phase_ranges[phase_name]
         start_frame = phase_starts[phase_name]
         if index < len(PHASE_ORDER) - 1:
             next_phase = PHASE_ORDER[index + 1]
@@ -123,8 +133,8 @@ def build_timeline_section(
                 name=phase_name,
                 start_frame=start_frame,
                 end_frame=end_frame,
-                start_ms=float(phase_info[phase_name]["start_ms"]),
-                end_ms=float(phase_info[phase_name]["end_ms"]),
+                start_ms=phase_range.start_ms,
+                end_ms=phase_range.end_ms,
             )
         )
 
@@ -184,6 +194,35 @@ def _first_frame_at_or_after(frame_times_ms: list[float], start_ms: float) -> in
         if value >= start_ms:
             return index
     return max(len(frame_times_ms) - 1, 0)
+
+
+def _phase_ms_value(
+    phase_info: dict[str, dict[str, float | str]],
+    phase_name: str,
+    key: str,
+    *,
+    default: float = 0.0,
+) -> float:
+    phase_payload = phase_info.get(phase_name)
+    if not isinstance(phase_payload, dict):
+        return default
+
+    raw_value = phase_payload.get(key, default)
+    try:
+        return float(raw_value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _phase_range_ms(
+    phase_info: dict[str, dict[str, float | str]],
+    phase_name: str,
+) -> tuple[float, float]:
+    start_ms = _phase_ms_value(phase_info, phase_name, "start_ms")
+    end_ms = _phase_ms_value(phase_info, phase_name, "end_ms")
+    if end_ms < start_ms:
+        end_ms = start_ms
+    return start_ms, end_ms
 
 
 def _phase_for_frame(frame_index: int, phases: list[TimelinePhase]) -> str:

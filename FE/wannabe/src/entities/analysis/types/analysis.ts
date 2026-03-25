@@ -82,11 +82,11 @@ export type AnalysisMetaDto = {
 };
 
 export type AnalysisResultJsonDto = {
-  // - 분석 상세 응답의 공용 원본 payload
   video?: AnalysisVideoDto;
   similarity?: AnalysisSimilarityDto;
   timeline?: AnalysisTimelineDto;
-  pose_2d?: Pose2dDto;
+  pose_2d_reference?: Pose2dDto;
+  pose_2d_user?: Pose2dDto;
   meta?: AnalysisMetaDto;
   [key: string]: unknown;
 };

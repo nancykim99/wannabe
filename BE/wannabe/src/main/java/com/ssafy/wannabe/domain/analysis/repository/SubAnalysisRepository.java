@@ -41,4 +41,7 @@ public interface SubAnalysisRepository extends JpaRepository<SubAnalyses, UUID> 
 		""")
 	Optional<SubAnalyses> findByS3KeyWithTotalAndWannabe(@Param("s3Key") String s3Key);
 
+	// GET /api/v1/analyses/{total_analysis_id}/sub-analyses
+	// bestWorst가 NORMAL이 아닌 클립만 조회 (BEST1/2/3, WORST1/2/3)
+	List<SubAnalyses> findAllByTotalAnalysisIdAndBestWorstNot(UUID totalAnalysisId, BestWorst bestWorst);
 }

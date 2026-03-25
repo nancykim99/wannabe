@@ -2,6 +2,7 @@ package com.ssafy.wannabe.domain.video.controller;
 
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.BDDMockito.*;
+import static org.mockito.Mockito.reset;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -12,20 +13,29 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.data.jpa.mapping.JpaMetamodelMappingContext;
 import org.springframework.http.MediaType;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.test.context.support.WithMockUser;
+import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ssafy.wannabe.common.exception.BusinessException;
 import com.ssafy.wannabe.common.exception.ErrorCode;
+import com.ssafy.wannabe.common.jwt.JwtService;
 import com.ssafy.wannabe.domain.video.dto.request.VideoUploadCompleteRequest.UploadType;
 import com.ssafy.wannabe.domain.video.dto.response.VideoDownloadResponse;
 import com.ssafy.wannabe.domain.video.dto.response.VideoUploadCompleteResponse;
@@ -35,12 +45,34 @@ import com.ssafy.wannabe.domain.video.service.VideoService;
 
 @WebMvcTest(VideoController.class)
 @MockBean(JpaMetamodelMappingContext.class)
+@Import(VideoControllerTest.TestSecurityConfig.class)
 @TestPropertySource(properties = "ai.api-key=test-ai-key")
 @DisplayName("VideoController 슬라이스 테스트")
 class VideoControllerTest {
 
+	/**
+	 * 테스트용 Security 설정
+	 * - 모든 경로 permitAll (컨트롤러에서 X-User-Id / X-AI-Key 검증)
+	 * - CSRF 비활성화
+	 */
+	@TestConfiguration
+	static class TestSecurityConfig {
+		@Bean
+		public SecurityFilterChain testFilterChain(HttpSecurity http) throws Exception {
+			http
+				.csrf(AbstractHttpConfigurer::disable)
+				.authorizeHttpRequests(auth -> auth
+					.anyRequest().permitAll()
+				);
+			return http.build();
+		}
+	}
+
 	@Autowired
 	private MockMvc mockMvc;
+
+	@MockBean
+	private JwtService jwtService;
 
 	@MockBean
 	private VideoService videoService;
@@ -67,7 +99,13 @@ class VideoControllerTest {
 
 		private static final String URL = "/videos/multipart/start";
 
+		@BeforeEach
+		void setUp() {
+			reset(videoService);
+		}
+
 		@Test
+		@WithMockUser
 		@DisplayName("X-User-Id 헤더로 요청하면 FE Multipart 업로드 응답이 반환된다")
 		void feUpload_success() throws Exception {
 			VideoUploadResponse serviceResponse = new VideoUploadResponse(
@@ -91,6 +129,7 @@ class VideoControllerTest {
 			));
 
 			mockMvc.perform(post(URL)
+
 					.header("X-User-Id", USER_ID.toString())
 					.contentType(MediaType.APPLICATION_JSON)
 					.content(body))
@@ -105,6 +144,7 @@ class VideoControllerTest {
 		}
 
 		@Test
+		@WithMockUser
 		@DisplayName("존재하지 않는 유저 → 404")
 		void feUpload_userNotFound() throws Exception {
 			given(videoService.startFeMultipartUpload(any(UUID.class), any()))
@@ -117,6 +157,7 @@ class VideoControllerTest {
 			));
 
 			mockMvc.perform(post(URL)
+
 					.header("X-User-Id", USER_ID.toString())
 					.contentType(MediaType.APPLICATION_JSON)
 					.content(body))
@@ -126,6 +167,7 @@ class VideoControllerTest {
 		}
 
 		@Test
+		@WithMockUser
 		@DisplayName("존재하지 않는 워너비 → 404")
 		void feUpload_wannabeNotFound() throws Exception {
 			given(videoService.startFeMultipartUpload(any(UUID.class), any()))
@@ -138,6 +180,7 @@ class VideoControllerTest {
 			));
 
 			mockMvc.perform(post(URL)
+
 					.header("X-User-Id", USER_ID.toString())
 					.contentType(MediaType.APPLICATION_JSON)
 					.content(body))
@@ -147,6 +190,7 @@ class VideoControllerTest {
 		}
 
 		@Test
+		@WithMockUser
 		@DisplayName("S3 Multipart 시작 실패 → 500")
 		void feUpload_s3PresignFailed() throws Exception {
 			given(videoService.startFeMultipartUpload(any(UUID.class), any()))
@@ -159,6 +203,7 @@ class VideoControllerTest {
 			));
 
 			mockMvc.perform(post(URL)
+
 					.header("X-User-Id", USER_ID.toString())
 					.contentType(MediaType.APPLICATION_JSON)
 					.content(body))
@@ -173,6 +218,11 @@ class VideoControllerTest {
 	class AiUpload {
 
 		private static final String URL = "/videos/multipart/start";
+
+		@BeforeEach
+		void setUp() {
+			reset(videoService);
+		}
 
 		@Test
 		@DisplayName("X-AI-Key 헤더로 요청하면 AI Multipart 업로드 응답이 반환된다")
@@ -197,6 +247,7 @@ class VideoControllerTest {
 			));
 
 			mockMvc.perform(post(URL)
+
 					.header("X-AI-Key", VALID_AI_KEY)
 					.contentType(MediaType.APPLICATION_JSON)
 					.content(body))
@@ -224,6 +275,7 @@ class VideoControllerTest {
 			));
 
 			mockMvc.perform(post(URL)
+
 					.header("X-AI-Key", VALID_AI_KEY)
 					.contentType(MediaType.APPLICATION_JSON)
 					.content(body))
@@ -239,6 +291,11 @@ class VideoControllerTest {
 
 		private static final String URL = "/videos/multipart/start";
 
+		@BeforeEach
+		void setUp() {
+			reset(videoService);
+		}
+
 		@Test
 		@DisplayName("X-User-Id, X-AI-Key 모두 없으면 401")
 		void upload_noAuthHeader() throws Exception {
@@ -249,6 +306,7 @@ class VideoControllerTest {
 			));
 
 			mockMvc.perform(post(URL)
+
 					.contentType(MediaType.APPLICATION_JSON)
 					.content(body))
 				.andDo(print())
@@ -270,7 +328,13 @@ class VideoControllerTest {
 
 		private static final String URL = "/videos/upload-complete";
 
+		@BeforeEach
+		void setUp() {
+			reset(videoService);
+		}
+
 		@Test
+		@WithMockUser
 		@DisplayName("FE 요청 → 분석 시작 완료 응답")
 		void feUploadComplete_success() throws Exception {
 			VideoUploadCompleteResponse serviceResponse =
@@ -284,6 +348,7 @@ class VideoControllerTest {
 			));
 
 			mockMvc.perform(post(URL)
+
 					.header("X-User-Id", USER_ID.toString())
 					.contentType(MediaType.APPLICATION_JSON)
 					.content(body))
@@ -301,6 +366,11 @@ class VideoControllerTest {
 
 		private static final String URL = "/videos/upload-complete";
 
+		@BeforeEach
+		void setUp() {
+			reset(videoService);
+		}
+
 		@Test
 		@DisplayName("AI 요청 → 클립 분석 시작 완료 응답")
 		void aiUploadComplete_success() throws Exception {
@@ -315,6 +385,7 @@ class VideoControllerTest {
 			));
 
 			mockMvc.perform(post(URL)
+
 					.header("X-AI-Key", VALID_AI_KEY)
 					.contentType(MediaType.APPLICATION_JSON)
 					.content(body))
@@ -337,6 +408,7 @@ class VideoControllerTest {
 			));
 
 			mockMvc.perform(post(URL)
+
 					.header("X-AI-Key", VALID_AI_KEY)
 					.contentType(MediaType.APPLICATION_JSON)
 					.content(body))
@@ -352,6 +424,11 @@ class VideoControllerTest {
 
 		private static final String URL = "/videos/upload-complete";
 
+		@BeforeEach
+		void setUp() {
+			reset(videoService);
+		}
+
 		@Test
 		@DisplayName("X-User-Id, X-AI-Key 모두 없으면 401")
 		void uploadComplete_noAuthHeader() throws Exception {
@@ -361,6 +438,7 @@ class VideoControllerTest {
 			));
 
 			mockMvc.perform(post(URL)
+
 					.contentType(MediaType.APPLICATION_JSON)
 					.content(body))
 				.andDo(print())
@@ -379,6 +457,7 @@ class VideoControllerTest {
 			));
 
 			mockMvc.perform(post(URL)
+
 					.header("X-AI-Key", INVALID_AI_KEY)
 					.contentType(MediaType.APPLICATION_JSON)
 					.content(body))
@@ -390,6 +469,7 @@ class VideoControllerTest {
 		}
 
 		@Test
+		@WithMockUser
 		@DisplayName("s3_key 필드 누락 → 400")
 		void uploadComplete_missingS3Key() throws Exception {
 			String body = objectMapper.writeValueAsString(Map.of(
@@ -397,6 +477,7 @@ class VideoControllerTest {
 			));
 
 			mockMvc.perform(post(URL)
+
 					.header("X-User-Id", USER_ID.toString())
 					.contentType(MediaType.APPLICATION_JSON)
 					.content(body))
@@ -408,6 +489,7 @@ class VideoControllerTest {
 		}
 
 		@Test
+		@WithMockUser
 		@DisplayName("upload_type 필드 누락 → 400")
 		void uploadComplete_missingUploadType() throws Exception {
 			String body = objectMapper.writeValueAsString(Map.of(
@@ -415,6 +497,7 @@ class VideoControllerTest {
 			));
 
 			mockMvc.perform(post(URL)
+
 					.header("X-User-Id", USER_ID.toString())
 					.contentType(MediaType.APPLICATION_JSON)
 					.content(body))
@@ -426,11 +509,13 @@ class VideoControllerTest {
 		}
 
 		@Test
+		@WithMockUser
 		@DisplayName("upload_type 유효하지 않은 값 → 400")
 		void uploadComplete_invalidUploadType() throws Exception {
 			String body = "{\"s3_key\": \"" + TOTAL_ID + "/serve.mp4\", \"upload_type\": \"INVALID\"}";
 
 			mockMvc.perform(post(URL)
+
 					.header("X-User-Id", USER_ID.toString())
 					.contentType(MediaType.APPLICATION_JSON)
 					.content(body))
@@ -448,7 +533,13 @@ class VideoControllerTest {
 	@DisplayName("GET /videos/{videoId}/download - USER 요청")
 	class UserDownload {
 
+		@BeforeEach
+		void setUp() {
+			reset(videoService);
+		}
+
 		@Test
+		@WithMockUser
 		@DisplayName("X-User-Id 헤더로 요청하면 sub 버킷 Presigned URL이 반환된다")
 		void shouldReturnSubBucketPresignedUrlWhenXUserIdHeaderPresent() throws Exception {
 			VideoDownloadResponse serviceResponse = new VideoDownloadResponse(
@@ -469,6 +560,7 @@ class VideoControllerTest {
 		}
 
 		@Test
+		@WithMockUser
 		@DisplayName("BEST1 SubAnalyses가 없으면 404를 반환한다")
 		void shouldReturn404WhenSubAnalysisNotFound() throws Exception {
 			given(videoService.getDownloadPresignedUrl(any(UUID.class), any(UUID.class), isNull()))
@@ -481,6 +573,7 @@ class VideoControllerTest {
 		}
 
 		@Test
+		@WithMockUser
 		@DisplayName("S3 Presign 실패 시 500을 반환한다")
 		void shouldReturn500WhenPresignFails() throws Exception {
 			given(videoService.getDownloadPresignedUrl(any(UUID.class), any(UUID.class), isNull()))
@@ -498,6 +591,11 @@ class VideoControllerTest {
 	@Nested
 	@DisplayName("GET /videos/{videoId}/download - AI 요청")
 	class AiDownload {
+
+		@BeforeEach
+		void setUp() {
+			reset(videoService);
+		}
 
 		@Test
 		@DisplayName("X-AI-Key 헤더로 요청하면 total 버킷 Presigned URL이 반환된다")
@@ -538,7 +636,13 @@ class VideoControllerTest {
 	@DisplayName("GET /videos/{videoId}/download - 헤더 유효성 오류")
 	class InvalidDownloadHeader {
 
+		@BeforeEach
+		void setUp() {
+			reset(videoService);
+		}
+
 		@Test
+		@WithMockUser
 		@DisplayName("두 헤더가 모두 없으면 400을 반환한다")
 		void shouldReturn400WhenBothHeadersMissing() throws Exception {
 			mockMvc.perform(get(DOWNLOAD_URL))
@@ -567,7 +671,13 @@ class VideoControllerTest {
 
 		private static final String URL = "/videos/multipart/abort";
 
+		@BeforeEach
+		void setUp() {
+			reset(videoService);
+		}
+
 		@Test
+		@WithMockUser
 		@DisplayName("FE 요청 - 정상 중단")
 		void abort_success_fe() throws Exception {
 			doNothing().when(videoService).abortMultipartUpload(any());
@@ -579,6 +689,7 @@ class VideoControllerTest {
 			));
 
 			mockMvc.perform(post(URL)
+
 					.header("X-User-Id", USER_ID.toString())
 					.contentType(MediaType.APPLICATION_JSON)
 					.content(body))
@@ -599,6 +710,7 @@ class VideoControllerTest {
 			));
 
 			mockMvc.perform(post(URL)
+
 					.header("X-AI-Key", VALID_AI_KEY)
 					.contentType(MediaType.APPLICATION_JSON)
 					.content(body))
@@ -617,6 +729,7 @@ class VideoControllerTest {
 			));
 
 			mockMvc.perform(post(URL)
+
 					.contentType(MediaType.APPLICATION_JSON)
 					.content(body))
 				.andDo(print())
@@ -636,6 +749,7 @@ class VideoControllerTest {
 			));
 
 			mockMvc.perform(post(URL)
+
 					.header("X-AI-Key", INVALID_AI_KEY)
 					.contentType(MediaType.APPLICATION_JSON)
 					.content(body))
@@ -647,6 +761,7 @@ class VideoControllerTest {
 		}
 
 		@Test
+		@WithMockUser
 		@DisplayName("upload_id 누락 → 400")
 		void abort_missingUploadId() throws Exception {
 			String body = objectMapper.writeValueAsString(Map.of(
@@ -655,6 +770,7 @@ class VideoControllerTest {
 			));
 
 			mockMvc.perform(post(URL)
+
 					.header("X-User-Id", USER_ID.toString())
 					.contentType(MediaType.APPLICATION_JSON)
 					.content(body))
@@ -666,6 +782,7 @@ class VideoControllerTest {
 		}
 
 		@Test
+		@WithMockUser
 		@DisplayName("s3Key로 레코드 없음 → 404")
 		void abort_recordNotFound() throws Exception {
 			doThrow(new BusinessException(ErrorCode.TOTAL_ANALYSIS_NOT_FOUND))
@@ -678,6 +795,7 @@ class VideoControllerTest {
 			));
 
 			mockMvc.perform(post(URL)
+
 					.header("X-User-Id", USER_ID.toString())
 					.contentType(MediaType.APPLICATION_JSON)
 					.content(body))
@@ -687,6 +805,7 @@ class VideoControllerTest {
 		}
 
 		@Test
+		@WithMockUser
 		@DisplayName("S3 중단 실패 → 500")
 		void abort_s3Failed() throws Exception {
 			doThrow(new BusinessException(ErrorCode.S3_PRESIGN_FAILED))
@@ -699,6 +818,7 @@ class VideoControllerTest {
 			));
 
 			mockMvc.perform(post(URL)
+
 					.header("X-User-Id", USER_ID.toString())
 					.contentType(MediaType.APPLICATION_JSON)
 					.content(body))

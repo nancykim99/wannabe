@@ -2,37 +2,71 @@ package com.ssafy.wannabe.domain.auth.controller;
 
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.BDDMockito.*;
+import static org.mockito.Mockito.reset;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+import java.util.UUID;
+
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.data.jpa.mapping.JpaMetamodelMappingContext;
 import org.springframework.http.MediaType;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.test.web.servlet.MockMvc;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ssafy.wannabe.common.exception.BusinessException;
 import com.ssafy.wannabe.common.exception.ErrorCode;
+import com.ssafy.wannabe.common.jwt.JwtService;
 import com.ssafy.wannabe.domain.auth.dto.response.AccessTokenResponse;
 import com.ssafy.wannabe.domain.auth.dto.response.TokenResponse;
 import com.ssafy.wannabe.domain.auth.service.AuthService;
 
 @WebMvcTest(AuthController.class)
 @MockBean(JpaMetamodelMappingContext.class)
+@Import(AuthControllerTest.TestSecurityConfig.class)
 @DisplayName("AuthController 슬라이스 테스트")
 class AuthControllerTest {
+
+	/**
+	 * 테스트용 Security 설정
+	 * - /auth/** 경로는 인증 없이 접근 가능
+	 * - CSRF 비활성화 (테스트 편의)
+	 */
+	@TestConfiguration
+	static class TestSecurityConfig {
+		@Bean
+		public SecurityFilterChain testFilterChain(HttpSecurity http) throws Exception {
+			http
+				.csrf(AbstractHttpConfigurer::disable)
+				.authorizeHttpRequests(auth -> auth
+					.requestMatchers("/auth/**").permitAll()
+					.anyRequest().permitAll()
+				);
+			return http.build();
+		}
+	}
 
 	@Autowired
 	private MockMvc mockMvc;
 
 	@Autowired
 	private ObjectMapper objectMapper;
+
+	@MockBean
+	private JwtService jwtService;
 
 	@MockBean
 	private AuthService authService;
@@ -47,10 +81,15 @@ class AuthControllerTest {
 
 		private static final String URL = "/auth/oauth2/{provider}/callback";
 
+		@BeforeEach
+		void setUp() {
+			reset(authService);
+		}
+
 		@Test
 		@DisplayName("정상 요청 → 200 OK, accessToken·refreshToken 반환")
 		void login_정상_200반환() throws Exception {
-			TokenResponse mockResponse = new TokenResponse("access-token-value", "refresh-token-value");
+			TokenResponse mockResponse = new TokenResponse(UUID.fromString("00000000-0000-0000-0000-000000000001"), "access-token-value", "refresh-token-value");
 
 			given(authService.login(any(), any())).willReturn(mockResponse);
 
@@ -117,6 +156,11 @@ class AuthControllerTest {
 	class Refresh {
 
 		private static final String URL = "/auth/refresh";
+
+		@BeforeEach
+		void setUp() {
+			reset(authService);
+		}
 
 		@Test
 		@DisplayName("정상 요청 → 200 OK, 새 토큰 2개와 expiresIn 반환")
