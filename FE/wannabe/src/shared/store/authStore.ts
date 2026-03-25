@@ -30,7 +30,7 @@ export const useAuthStore = create<AuthState>((set) => ({
 
   // 로그인 성공 후 호출 — 상태 업데이트
   setAuth: ({ userId, accessToken }) => {
-    set({ userId, accessToken, isLoggedIn: true });
+    set({ userId, accessToken, isLoggedIn: true, isInitialized: true });
   },
 
   // 로그아웃 — AsyncStorage + 상태 초기화
