@@ -12,11 +12,13 @@ services:
     volumes:
       - ../AI/data:/app/data
       - ../AI/weights:/app/weights
+      - ../AI/temp_pdh:/app/temp_pdh
     env_file:
       - ../AI/.env
     environment:
+      - TZ=Asia/Seoul
       - DATA_DIR=/app/data
-      - MINIO_ENDPOINT=minio:9000          # ✅ 추가
+      - MINIO_ENDPOINT=http://minio:9000          # ✅ 추가
       - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY}  # ✅ 추가
       - MINIO_SECRET_KEY=${MINIO_SECRET_KEY}  # ✅ 추가
     networks:
@@ -38,9 +40,11 @@ services:
     volumes:
       - ../AI/data:/app/data
       - ../AI/weights:/app/weights
+      - ../AI/temp_pdh:/app/temp_pdh
     env_file:
       - ../AI/.env
     environment:
+      - TZ=Asia/Seoul 
       - DATA_DIR=/app/data
       - MINIO_ENDPOINT=minio:9000          # ✅ 추가
       - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY}  # ✅ 추가
