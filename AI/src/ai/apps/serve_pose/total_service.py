@@ -389,6 +389,9 @@ def _build_detect_serve_args(
         cooldown_frames=_DETECT_SERVE_COOLDOWN_FRAMES,
         left_handed=left_handed,
         input_scale=_DETECT_SERVE_INPUT_SCALE,
+        crop_person=True,
+        crop_width=360,
+        crop_height=800,
     )
 
 
