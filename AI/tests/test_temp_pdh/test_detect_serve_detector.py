@@ -691,6 +691,154 @@ def test_mark_all_clips_skipped_preserves_existing_reason() -> None:
     assert records[1].skipped_reason == "existing_reason"
 
 
+def test_seek_to_frame_with_discard_discards_when_seek_is_behind_target() -> None:
+    original_cv2 = detect_serve.cv2
+
+    class FakeCv2:
+        CAP_PROP_POS_FRAMES = 1
+
+    class FakeCapture:
+        def __init__(self) -> None:
+            self.position = 0
+            self.read_calls = 0
+
+        def set(self, prop: int, value: float) -> bool:
+            del prop
+            self.position = int(value) - 2
+            return True
+
+        def get(self, prop: int) -> float:
+            del prop
+            return float(self.position)
+
+        def read(self) -> tuple[bool, np.ndarray | None]:
+            self.read_calls += 1
+            self.position += 1
+            return True, np.zeros((2, 2, 3), dtype=np.uint8)
+
+    capture = FakeCapture()
+    detect_serve.cv2 = FakeCv2()
+    try:
+        error = detect_serve._seek_to_frame_with_discard(cap=capture, start_frame=10)
+    finally:
+        detect_serve.cv2 = original_cv2
+
+    assert error is None
+    assert capture.read_calls == 2
+
+
+def test_seek_to_frame_with_discard_returns_error_when_set_fails() -> None:
+    original_cv2 = detect_serve.cv2
+
+    class FakeCv2:
+        CAP_PROP_POS_FRAMES = 1
+
+    class FakeCapture:
+        def set(self, prop: int, value: float) -> bool:
+            del prop
+            del value
+            return False
+
+    detect_serve.cv2 = FakeCv2()
+    try:
+        error = detect_serve._seek_to_frame_with_discard(cap=FakeCapture(), start_frame=15)
+    finally:
+        detect_serve.cv2 = original_cv2
+
+    assert error == "set_failed(target_index=14)"
+
+
+def test_seek_to_frame_with_discard_returns_error_when_discard_fails() -> None:
+    original_cv2 = detect_serve.cv2
+
+    class FakeCv2:
+        CAP_PROP_POS_FRAMES = 1
+
+    class FakeCapture:
+        def __init__(self) -> None:
+            self.position = 0
+            self.read_calls = 0
+
+        def set(self, prop: int, value: float) -> bool:
+            del prop
+            self.position = int(value) - 3
+            return True
+
+        def get(self, prop: int) -> float:
+            del prop
+            return float(self.position)
+
+        def read(self) -> tuple[bool, np.ndarray | None]:
+            self.read_calls += 1
+            if self.read_calls >= 2:
+                return False, None
+            self.position += 1
+            return True, np.zeros((2, 2, 3), dtype=np.uint8)
+
+    detect_serve.cv2 = FakeCv2()
+    try:
+        error = detect_serve._seek_to_frame_with_discard(cap=FakeCapture(), start_frame=10)
+    finally:
+        detect_serve.cv2 = original_cv2
+
+    assert error == "discard_failed(discarded=2, required=3, target_index=9)"
+
+
+def test_seek_to_frame_with_discard_allows_capture_without_get() -> None:
+    original_cv2 = detect_serve.cv2
+
+    class FakeCv2:
+        CAP_PROP_POS_FRAMES = 1
+
+    class FakeCapture:
+        def set(self, prop: int, value: float) -> bool:
+            del prop
+            del value
+            return True
+
+    detect_serve.cv2 = FakeCv2()
+    try:
+        error = detect_serve._seek_to_frame_with_discard(cap=FakeCapture(), start_frame=22)
+    finally:
+        detect_serve.cv2 = original_cv2
+
+    assert error is None
+
+
+def test_write_single_serve_clip_marks_skip_when_seek_fails() -> None:
+    original_cv2 = detect_serve.cv2
+
+    class FakeCv2:
+        CAP_PROP_POS_FRAMES = 1
+
+    class FakeCapture:
+        def set(self, prop: int, value: float) -> bool:
+            del prop
+            del value
+            return False
+
+        def read(self) -> tuple[bool, np.ndarray | None]:
+            return False, None
+
+    detect_serve.cv2 = FakeCv2()
+    record = detect_serve.ServeClipRecord(event_frame_id=9, clip_start_frame=3, clip_end_frame=4)
+    try:
+        detect_serve._write_single_serve_clip(
+            cap=FakeCapture(),
+            serve_clips_dir=Path("clips"),
+            index=1,
+            record=record,
+            width=100,
+            height=100,
+            fps=30.0,
+        )
+    finally:
+        detect_serve.cv2 = original_cv2
+
+    assert record.clip_path == ""
+    assert "failed_to_seek_start_frame(" in record.skipped_reason
+
+
 def test_write_single_serve_clip_propagates_writer_open_failure() -> None:
     original_cv2 = detect_serve.cv2
 
