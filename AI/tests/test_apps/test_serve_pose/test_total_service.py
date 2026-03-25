@@ -19,6 +19,7 @@ from ai.apps.serve_pose.schemas import (
     WannabeHandedness,
 )
 from ai.apps.serve_pose.total_service import (
+    _build_detect_serve_args,
     _calculate_part_count,
     _collect_valid_detected_clips,
     _upload_single_clip_with_abort,
@@ -109,6 +110,18 @@ def test_collect_valid_detected_clips_raises_when_serve_clips_schema_is_invalid(
 def test_calculate_part_count_boundary() -> None:
     assert _calculate_part_count(PART_SIZE_BYTES) == 1
     assert _calculate_part_count(PART_SIZE_BYTES + 1) == 2
+
+
+def test_build_detect_serve_args_contains_crop_options() -> None:
+    args = _build_detect_serve_args(
+        input_video_path=Path("tests/.tmp/input_total.mp4"),
+        workspace=Path("tests/.tmp/workspace"),
+        left_handed=False,
+    )
+
+    assert args.crop_person is True
+    assert args.crop_width == 360
+    assert args.crop_height == 800
 
 
 def test_run_total_analysis_form_only_skips_download_upload_and_callback(
