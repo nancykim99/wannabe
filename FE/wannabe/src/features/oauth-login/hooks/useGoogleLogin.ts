@@ -2,8 +2,11 @@ import { useEffect } from 'react';
 import { GoogleSignin, statusCodes } from '@react-native-google-signin/google-signin';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { loginWithGoogle } from '@/entities/auth/api/auth';
+import { useAuthStore } from '@/shared/store/authStore';
 
 export function useGoogleLogin(onSuccess: () => void) {
+  const setAuth = useAuthStore((state) => state.setAuth);
+
   useEffect(() => {
     const webClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID;
     console.log('🔧 webClientId:', webClientId);
@@ -30,11 +33,18 @@ export function useGoogleLogin(onSuccess: () => void) {
       }
 
       console.log('📡 백엔드 호출 시작');
-      const { accessToken, refreshToken } = await loginWithGoogle(idToken);
+      const { userId, accessToken, refreshToken } = await loginWithGoogle(idToken);
       console.log('🎉 로그인 성공');
 
-      await AsyncStorage.setItem('accessToken', accessToken);
-      await AsyncStorage.setItem('refreshToken', refreshToken);
+      // AsyncStorage에 세 값 모두 저장 (독립적이므로 병렬 실행)
+      await Promise.all([
+        AsyncStorage.setItem('userId', userId),
+        AsyncStorage.setItem('accessToken', accessToken),
+        AsyncStorage.setItem('refreshToken', refreshToken),
+      ]);
+
+      // 앱 상태(authStore)도 즉시 업데이트
+      setAuth({ userId, accessToken });
 
       onSuccess();
     } catch (error: unknown) {

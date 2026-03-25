@@ -1,2 +1,2 @@
-export * from './AnalysisItemRow';
-export * from './NoAnalysesView';
+export { AnalysisItemRow } from './AnalysisItemRow';
+export { NoAnalysesView } from './NoAnalysesView';

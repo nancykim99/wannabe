@@ -1,6 +1,7 @@
 import client from '@/shared/lib/client';
 
 interface TokenResponse {
+  userId: string;
   accessToken: string;
   refreshToken: string;
 }
