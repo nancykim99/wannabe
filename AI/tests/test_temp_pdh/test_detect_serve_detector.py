@@ -73,6 +73,123 @@ def test_build_feature_vector_returns_none_when_valid_keypoints_are_short() -> N
     assert feature is None
 
 
+def test_build_feature_vector_wrist_confidence_cases() -> None:
+    for wrist_index in (9, 10):
+        for confidence, expect_none in ((0.0, True), (0.01, False), (0.05, False)):
+            keypoints = _make_movenet_keypoints()
+            keypoints[0, 0, wrist_index, 2] = confidence
+
+            feature = detect_serve.build_feature_vector(keypoints, left_handed=False)
+
+            if expect_none:
+                assert feature is None
+            else:
+                assert feature is not None
+                assert feature.shape == (26,)
+
+
+def test_build_feature_vector_uses_fixed_keypoint_indices() -> None:
+    baseline_keypoints = _make_movenet_keypoints()
+    baseline = detect_serve.build_feature_vector(baseline_keypoints, left_handed=False)
+
+    keypoints = _make_movenet_keypoints()
+    keypoints[0, 0, 1, 2] = 0.01
+    keypoints[0, 0, 1, 0] = 0.99
+    keypoints[0, 0, 1, 1] = 0.01
+
+    feature = detect_serve.build_feature_vector(keypoints, left_handed=False)
+
+    assert baseline is not None
+    assert feature is not None
+    np.testing.assert_allclose(feature, baseline)
+
+
+def test_build_feature_vector_hold_recovers_wrist_missing() -> None:
+    hold_state = detect_serve.FeatureHoldState()
+    initial_keypoints = _make_movenet_keypoints()
+    initial_feature = detect_serve.build_feature_vector(
+        initial_keypoints,
+        left_handed=False,
+        hold_state=hold_state,
+    )
+
+    next_keypoints = _make_movenet_keypoints()
+    next_keypoints[0, 0, 9, 2] = 0.0
+    recovered_feature = detect_serve.build_feature_vector(
+        next_keypoints,
+        left_handed=False,
+        hold_state=hold_state,
+    )
+
+    assert initial_feature is not None
+    assert recovered_feature is not None
+    np.testing.assert_allclose(recovered_feature[10:12], initial_feature[10:12])
+
+
+def test_build_feature_vector_hold_returns_none_without_history() -> None:
+    hold_state = detect_serve.FeatureHoldState()
+    keypoints = _make_movenet_keypoints()
+    keypoints[0, 0, 9, 2] = 0.0
+
+    feature = detect_serve.build_feature_vector(
+        keypoints,
+        left_handed=False,
+        hold_state=hold_state,
+    )
+
+    assert feature is None
+
+
+def test_build_feature_vector_hold_expires_after_max_frames() -> None:
+    hold_state = detect_serve.FeatureHoldState()
+    warmup_keypoints = _make_movenet_keypoints()
+    warmup_feature = detect_serve.build_feature_vector(
+        warmup_keypoints,
+        left_handed=False,
+        hold_state=hold_state,
+    )
+    assert warmup_feature is not None
+
+    missing_wrist = _make_movenet_keypoints()
+    missing_wrist[0, 0, 9, 2] = 0.0
+    for _ in range(detect_serve.FEATURE_HOLD_MAX_FRAMES):
+        feature = detect_serve.build_feature_vector(
+            missing_wrist,
+            left_handed=False,
+            hold_state=hold_state,
+        )
+        assert feature is not None
+
+    expired_feature = detect_serve.build_feature_vector(
+        missing_wrist,
+        left_handed=False,
+        hold_state=hold_state,
+    )
+    assert expired_feature is None
+
+
+def test_build_feature_vector_left_handed_hold_keeps_flipped_x() -> None:
+    hold_state = detect_serve.FeatureHoldState()
+    initial_keypoints = _make_movenet_keypoints()
+    initial_feature = detect_serve.build_feature_vector(
+        initial_keypoints,
+        left_handed=True,
+        hold_state=hold_state,
+    )
+    assert initial_feature is not None
+
+    missing_wrist = _make_movenet_keypoints()
+    missing_wrist[0, 0, 10, 2] = 0.0
+    held_feature = detect_serve.build_feature_vector(
+        missing_wrist,
+        left_handed=True,
+        hold_state=hold_state,
+    )
+
+    assert held_feature is not None
+    np.testing.assert_allclose(held_feature, initial_feature)
+
+
 def test_short_video_result_sets_insufficient_data_true() -> None:
     predictor = PredictorStub([np.array([0.0, 0.0, 0.0, 0.99], dtype=np.float32)])
     detector = detect_serve.ServeDetector(
@@ -358,8 +475,10 @@ def test_process_single_frame_pose_reject_not_counted_when_hold_recovers() -> No
 
     detect_serve._is_candidate_bbox_valid = fake_is_candidate_bbox_valid
     detect_serve._is_torso_pose_valid = lambda _keypoints: torso_states.pop(0)
-    detect_serve.build_feature_vector = lambda keypoints_with_scores, left_handed=False: np.ones(
-        26, dtype=np.float32
+    detect_serve.build_feature_vector = (
+        lambda keypoints_with_scores, left_handed=False, hold_state=None: np.ones(
+            26, dtype=np.float32
+        )
     )
 
     counters = detect_serve.DetectionCounters()
@@ -441,8 +560,10 @@ def test_process_single_frame_pose_reject_counted_when_hold_fails() -> None:
 
     detect_serve._is_candidate_bbox_valid = fake_is_candidate_bbox_valid
     detect_serve._is_torso_pose_valid = lambda _keypoints: torso_states.pop(0)
-    detect_serve.build_feature_vector = lambda keypoints_with_scores, left_handed=False: np.ones(
-        26, dtype=np.float32
+    detect_serve.build_feature_vector = (
+        lambda keypoints_with_scores, left_handed=False, hold_state=None: np.ones(
+            26, dtype=np.float32
+        )
     )
 
     counters = detect_serve.DetectionCounters()
@@ -509,8 +630,10 @@ def test_process_single_frame_hold_only_failure_counts_pose_reject() -> None:
         "miss",
     )
     detect_serve._is_torso_pose_valid = lambda _keypoints: False
-    detect_serve.build_feature_vector = lambda keypoints_with_scores, left_handed=False: np.ones(
-        26, dtype=np.float32
+    detect_serve.build_feature_vector = (
+        lambda keypoints_with_scores, left_handed=False, hold_state=None: np.ones(
+            26, dtype=np.float32
+        )
     )
 
     counters = detect_serve.DetectionCounters()
