@@ -19,7 +19,7 @@
       },
       "usesCleartextTraffic": true,
       "predictiveBackGestureEnabled": false,
-      "package": "com.anonymous.wannabe"
+      "package": "com.wannabe.app"
     },
     "web": {
       "output": "static",
