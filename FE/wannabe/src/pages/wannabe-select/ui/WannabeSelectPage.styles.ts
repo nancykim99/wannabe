@@ -43,4 +43,7 @@ export const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#0A0F1E',
   },
+  loader: {
+    flex: 1,
+  },
 });

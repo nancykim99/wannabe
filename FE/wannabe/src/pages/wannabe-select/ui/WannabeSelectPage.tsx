@@ -1,35 +1,27 @@
-import { useState } from 'react';
-import { Text, TouchableOpacity, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import nadalImage from '@/assets/images/wannabe/Rafael_Nadal.jpg';
-import sabalenkaImage from '@/assets/images/wannabe/Aryna_Sabalenka.jpg';
 import { useSubmitAnalysis } from '@/features/create-analysis/hooks/useSubmitAnalysis';
+import { useWannabeList } from '@/features/create-analysis/hooks/useWannabeList';
 import { useWannabeSelect } from '@/features/create-analysis/hooks/useWannabeSelect';
 import OverlayHeader from '@/shared/ui/header/OverlayHeader';
 import WannabeCardList from '@/widgets/wannabe-card-list/ui/WannabeCardList';
-import { WannabeItem } from '@/widgets/wannabe-card-list/model/types';
 import { styles } from './WannabeSelectPage.styles';
 
-const WANNABE_LIST: WannabeItem[] = [
-  {
-    id: '1',
-    label: '라파엘 나달',
-    imageSource: nadalImage,
-  },
-  {
-    id: '2',
-    label: '아리나 사바렌카',
-    imageSource: sabalenkaImage,
-  },
-];
-
 export default function WannabeSelectPage() {
-  const [selectedId, setSelectedId] = useState<string>(WANNABE_LIST[0].id);
+  const [selectedId, setSelectedId] = useState<string>('');
   const insets = useSafeAreaInsets();
 
-  const { saveWannabe } = useWannabeSelect({ selectedId, wannabeList: WANNABE_LIST });
+  const { wannabeList, isLoading } = useWannabeList();
+  const { saveWannabe } = useWannabeSelect({ selectedId, wannabeList });
   const { handleAnalyze } = useSubmitAnalysis();
+
+  useEffect(() => {
+    if (wannabeList.length > 0 && !selectedId) {
+      setSelectedId(wannabeList[0].id);
+    }
+  }, [wannabeList]);
 
   const onPressAnalyze = () => {
     saveWannabe();
@@ -40,7 +32,11 @@ export default function WannabeSelectPage() {
     <View style={styles.container}>
       <View style={styles.content}>
         <Text style={styles.subtitle}>워너비를 선택해주세요.</Text>
-        <WannabeCardList data={WANNABE_LIST} selectedId={selectedId} onSelectId={setSelectedId} />
+        {isLoading ? (
+          <ActivityIndicator style={styles.loader} />
+        ) : (
+          <WannabeCardList data={wannabeList} selectedId={selectedId} onSelectId={setSelectedId} />
+        )}
       </View>
 
       <View style={[styles.footer, { paddingBottom: insets.bottom + 20 }]}>
