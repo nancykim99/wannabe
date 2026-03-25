@@ -3,7 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +26,12 @@ except ModuleNotFoundError:  # pragma: no cover - exercised at runtime environme
 
 
 EXCLUDED_KEYPOINTS = ("left_eye", "right_eye", "left_ear", "right_ear")
+# MoveNet 17개 키포인트 인덱스 중 RNN feature에 사용하는 13개:
+# 0:nose, 5:left_shoulder, 6:right_shoulder, 7:left_elbow, 8:right_elbow,
+# 9:left_wrist, 10:right_wrist, 11:left_hip, 12:right_hip,
+# 13:left_knee, 14:right_knee, 15:left_ankle, 16:right_ankle
+FEATURE_KEYPOINT_INDICES = (0, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16)
+FEATURE_KEYPOINT_COUNT = 13
 CLASS_INDEX_SERVE = 3
 EXPECTED_FEATURE_LENGTH = 26
 YOLO_INPUT_SIZE = 640
@@ -43,6 +49,8 @@ BBOX_MIN_WIDTH_KEEP_RATIO = 0.45
 BBOX_MAX_CENTER_SHIFT_RATIO = 0.60
 BBOX_MAX_TOP_DROP_RATIO = 0.35
 TORSO_CONFIDENCE_THRESHOLD = 0.20
+FEATURE_MISSING_CONFIDENCE_THRESHOLD = 0.0
+FEATURE_HOLD_MAX_FRAMES = 8
 SERVE_CLIP_START_OFFSET_FRAMES = 70
 SERVE_CLIP_END_OFFSET_FRAMES = 20
 SERVE_CLIP_CROP_DEFAULT_WIDTH = 360
@@ -118,11 +126,25 @@ class DetectionCounters:
 
 
 @dataclass
+class FeatureHoldState:
+    last_coords: np.ndarray = field(
+        default_factory=lambda: np.zeros((FEATURE_KEYPOINT_COUNT, 2), dtype=np.float32)
+    )
+    hold_ages: np.ndarray = field(
+        default_factory=lambda: np.zeros(FEATURE_KEYPOINT_COUNT, dtype=np.int32)
+    )
+    has_last: np.ndarray = field(
+        default_factory=lambda: np.zeros(FEATURE_KEYPOINT_COUNT, dtype=bool)
+    )
+
+
+@dataclass
 class TrackingState:
     last_person_box: CropBox | None = None
     last_good_yolo_box: CropBox | None = None
     hold_remaining: int = 0
     extractor: MoveNetPoseExtractor | None = None
+    feature_hold_state: FeatureHoldState = field(default_factory=FeatureHoldState)
 
 
 @dataclass
@@ -829,18 +851,63 @@ class MoveNetPoseExtractor:
 
 
 def build_feature_vector(
-    keypoints_with_scores: np.ndarray, *, left_handed: bool = False
+    keypoints_with_scores: np.ndarray,
+    *,
+    left_handed: bool = False,
+    hold_state: FeatureHoldState | None = None,
 ) -> np.ndarray | None:
-    """Convert [1,1,17,3] keypoints to 26-dim vector (13 keypoints x [y,x])."""
+    """MoveNet 키포인트를 RNN 입력용 26차원 feature(13관절 x [y, x])로 변환한다."""
     keypoints = keypoints_with_scores.reshape(17, 3).copy()
+    # 왼손잡이 분석 모드에서는 x축 좌표를 미러링해 우손 기준 feature 형태로 맞춘다.
     if left_handed:
         keypoints[:, 1] = 1.0 - keypoints[:, 1]
 
-    valid = keypoints[keypoints[:, 2] > 0][:, :2]
-    if valid.shape[0] != 13:
+    # 모델 입력으로 사용하는 13개 관절만 고정 인덱스로 선택한다.
+    feature_keypoints = keypoints[np.array(FEATURE_KEYPOINT_INDICES, dtype=np.int32)]
+    coords = feature_keypoints[:, :2].astype(np.float32)
+    confidences = feature_keypoints[:, 2]
+    is_missing = confidences <= FEATURE_MISSING_CONFIDENCE_THRESHOLD
+
+    # hold 상태가 없으면 기존 정책대로 결측 관절이 하나라도 있으면 프레임을 폐기한다.
+    if hold_state is None:
+        if np.any(is_missing):
+            return None
+        feature = coords.reshape(EXPECTED_FEATURE_LENGTH).astype(np.float32)
+        return feature
+
+    # hold 적용 경로: 현재 프레임 좌표와 직전 유효 좌표를 관절 단위로 병합한다.
+    resolved_coords = np.zeros((FEATURE_KEYPOINT_COUNT, 2), dtype=np.float32)
+    next_last_coords = hold_state.last_coords.copy()
+    next_hold_ages = hold_state.hold_ages.copy()
+    next_has_last = hold_state.has_last.copy()
+
+    for joint_index in range(FEATURE_KEYPOINT_COUNT):
+        if not is_missing[joint_index]:
+            resolved_coords[joint_index] = coords[joint_index]
+            next_last_coords[joint_index] = coords[joint_index]
+            next_hold_ages[joint_index] = 0
+            next_has_last[joint_index] = True
+            continue
+
+        can_hold = next_has_last[joint_index] and (
+            next_hold_ages[joint_index] < FEATURE_HOLD_MAX_FRAMES
+        )
+        # 초기 결측(이력 없음) 또는 hold 만료는 신뢰할 수 없는 프레임으로 간주해 폐기한다.
+        if not can_hold:
+            return None
+
+        resolved_coords[joint_index] = next_last_coords[joint_index]
+        next_hold_ages[joint_index] += 1
+
+    # 모든 관절이 유효하면 다음 프레임에서 재사용할 hold 상태를 갱신한다.
+    hold_state.last_coords = next_last_coords
+    hold_state.hold_ages = next_hold_ages
+    hold_state.has_last = next_has_last
+
+    feature = resolved_coords.reshape(EXPECTED_FEATURE_LENGTH).astype(np.float32)
+    if feature.shape[0] != EXPECTED_FEATURE_LENGTH:
         return None
 
-    feature = valid.reshape(EXPECTED_FEATURE_LENGTH).astype(np.float32)
     return feature
 
 
@@ -1770,6 +1837,7 @@ def _process_single_frame(
             feature_vector = build_feature_vector(
                 extractor.keypoints_with_scores,
                 left_handed=left_handed,
+                hold_state=tracking_state.feature_hold_state,
             )
         elif pose_crop_box is not None and not is_valid_torso:
             box_status = "hold_pose_invalid"
