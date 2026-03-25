@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import shutil
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID
@@ -46,6 +47,11 @@ def _complete_callback_url(sub_analysis_id: UUID = SUB_ANALYSIS_ID) -> str:
 
 def _make_workspace(sub_analysis_id: UUID = SUB_ANALYSIS_ID) -> Path:
     workspace = TMP_DIR / str(sub_analysis_id)
+    if workspace.exists():
+        if workspace.is_dir():
+            shutil.rmtree(workspace)
+        else:
+            workspace.unlink()
     workspace.mkdir(parents=True, exist_ok=True)
     return workspace
 
@@ -69,7 +75,7 @@ def test_build_complete_callback_url_uses_fixed_path() -> None:
 def test_complete_callback_response_validator_requires_non_empty_file_url() -> None:
     valid_response = httpx.Response(
         status_code=200,
-        json={"status": "OK", "code": 200, "data": "s3://bucket/result.json"},
+        json={"status": "OK", "code": 200, "message": "ok", "data": None},
     )
     invalid_data_response = httpx.Response(
         status_code=200,
@@ -86,7 +92,9 @@ def test_complete_callback_response_validator_requires_non_empty_file_url() -> N
     )
     unread_stream_response = httpx.Response(
         status_code=200,
-        stream=httpx.ByteStream(b'{"status":"OK","code":200,"data":"s3://bucket/result.json"}'),
+        stream=httpx.ByteStream(
+            b'{"status":"OK","code":200,"message":"ok","data":null}'
+        ),
     )
 
     assert service._is_complete_callback_response_valid(valid_response) is True
@@ -913,3 +921,319 @@ def test_analyze_video_uses_slow_factor_when_converting_phase_timestamps(
     assert align_calls[0]["ref_phases"]["finish_end"]["timestamp_ms"] == pytest.approx(12_000.0)
     assert align_calls[0]["target_phases"]["toss_start"]["timestamp_ms"] == pytest.approx(1_500.0)
     assert align_calls[0]["target_phases"]["finish_end"]["timestamp_ms"] == pytest.approx(10_500.0)
+
+
+def test_analyze_video_normalizes_user_fps_on_mismatch(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    analysis_id = SUB_ANALYSIS_ID
+    temp_dir = _make_local_dir("analyze-video-fps-normalize-mismatch")
+    workspace = temp_dir / "analysis"
+    user_video = temp_dir / "user.mp4"
+    reference_video = temp_dir / "reference.mp4"
+    normalized_user_video = workspace / "input_user_normalized.mp4"
+    user_slow_path = workspace / "user_slow.mp4"
+    user_video.write_bytes(b"user")
+    reference_video.write_bytes(b"reference")
+    workspace.mkdir(parents=True, exist_ok=True)
+    captured: Payload = {}
+
+    def _phase_payload() -> dict[str, dict[str, float | str]]:
+        return {
+            "toss_start": {"timestamp": "00:00:00:00", "timestamp_ms": 0.0},
+            "toss_end": {"timestamp": "00:00:00:10", "timestamp_ms": 333.0},
+            "backswing_start": {"timestamp": "00:00:00:10", "timestamp_ms": 333.0},
+            "backswing_end": {"timestamp": "00:00:00:20", "timestamp_ms": 666.0},
+            "finish_start": {"timestamp": "00:00:00:20", "timestamp_ms": 666.0},
+            "finish_end": {"timestamp": "00:00:00:30", "timestamp_ms": 1_000.0},
+        }
+
+    class FakeResult:
+        def model_dump(self) -> dict[str, object]:
+            return {
+                "video": {},
+                "similarity": {},
+                "timeline": {},
+                "pose_2d_reference": {},
+                "pose_2d_user": {},
+                "meta": {},
+            }
+
+    def fake_read_video_metadata(video_path: Path) -> VideoMetadata:
+        if video_path == reference_video:
+            return VideoMetadata(fps=30.0, total_frames=120, width=1920, height=1080)
+        if video_path == user_video:
+            return VideoMetadata(fps=59.94, total_frames=240, width=1920, height=1080)
+        if video_path == normalized_user_video:
+            return VideoMetadata(fps=30.0, total_frames=120, width=1920, height=1080)
+        if video_path == user_slow_path:
+            return VideoMetadata(fps=30.0, total_frames=3_600, width=1920, height=1080)
+        raise AssertionError(f"Unexpected metadata request: {video_path}")
+
+    def fake_normalize_video_fps(
+        input_path: Path,
+        output_path: Path,
+        *,
+        target_fps: float,
+    ) -> VideoMetadata:
+        captured["normalize_input_path"] = input_path
+        captured["normalize_output_path"] = output_path
+        captured["normalize_target_fps"] = target_fps
+        output_path.write_bytes(b"normalized")
+        return VideoMetadata(fps=30.0, total_frames=120, width=1920, height=1080)
+
+    def fake_slow_video(input_path: Path, output_path: Path) -> SlowVideoMetadata:
+        captured.setdefault("slow_inputs", []).append(input_path)
+        output_path.write_bytes(b"slow")
+        return SlowVideoMetadata(original_fps=30.0, slow_factor=30.0, has_audio=False)
+
+    def fake_align_videos(
+        ref_phases: dict[str, dict[str, float | str]],
+        ref_video: Path,
+        target_phases: dict[str, dict[str, float | str]],
+        target_video: Path,
+        output_dir: Path,
+        *,
+        fps: float,
+        name_suffix: str = "",
+    ) -> SimpleNamespace:
+        captured["align_target_video"] = target_video
+        captured["align_fps"] = fps
+        return SimpleNamespace(
+            user_aligned_path=workspace / "output_aligned.mp4",
+            reference_aligned_path=workspace / "output2_aligned.mp4",
+            phase_info={"toss": {"start_ms": 0.0, "end_ms": 1_000.0}},
+            phase_info_path=workspace / "aligned_timestamps.json",
+        )
+
+    def fake_run_scoring_analysis(
+        reference_pose_frames: list[dict[str, object]],
+        user_pose_frames: list[dict[str, object]],
+        dtw_path: list[tuple[int, int]],
+        *,
+        phase_info: dict[str, object],
+        fps: float,
+    ) -> dict[str, object]:
+        captured["score_fps"] = fps
+        return {}
+
+    monkeypatch.setattr(service, "ensure_analysis_workspace", lambda _: workspace)
+    monkeypatch.setattr(service, "read_video_metadata", fake_read_video_metadata)
+    monkeypatch.setattr(service, "normalize_video_fps", fake_normalize_video_fps)
+    monkeypatch.setattr(service, "slow_video", fake_slow_video)
+    monkeypatch.setattr(
+        service,
+        "extract_pose_from_slow_video",
+        lambda _: [{"frame": 0, "timestamp_ms": 0.0, "detected": True, "landmarks": []}],
+    )
+    monkeypatch.setattr(service, "detect_phase_markers", lambda *args, **kwargs: ({}, object()))
+    monkeypatch.setattr(
+        service,
+        "serialize_phase_markers",
+        lambda *args, **kwargs: _phase_payload(),
+    )
+    monkeypatch.setattr(service, "save_phase_json", lambda *args, **kwargs: None)
+    monkeypatch.setattr(service, "align_videos", fake_align_videos)
+    monkeypatch.setattr(service, "build_dtw_path", lambda *args, **kwargs: [])
+    monkeypatch.setattr(service, "run_scoring_analysis", fake_run_scoring_analysis)
+    monkeypatch.setattr(service, "extract_dense_pose", lambda _: [])
+    monkeypatch.setattr(service, "build_analysis_result", lambda **kwargs: FakeResult())
+
+    caplog.set_level("WARNING", logger="ai.apps.serve_pose.service")
+    service._analyze_video(
+        user_video,
+        analysis_id=analysis_id,
+        video_url=user_video.resolve().as_uri(),
+        reference_video_path=reference_video,
+    )
+
+    assert captured["normalize_input_path"] == user_video
+    assert captured["normalize_output_path"] == normalized_user_video
+    assert captured["normalize_target_fps"] == 30.0
+    assert captured["align_target_video"] == normalized_user_video
+    assert captured["align_fps"] == 30.0
+    assert captured["score_fps"] == 30.0
+    assert captured["slow_inputs"] == [reference_video, normalized_user_video]
+    assert any(
+        "Reference/user FPS mismatch resolved by normalization" in message
+        for message in caplog.messages
+    )
+
+
+def test_analyze_video_skips_fps_normalization_when_match(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    analysis_id = SUB_ANALYSIS_ID
+    temp_dir = _make_local_dir("analyze-video-fps-normalize-match")
+    workspace = temp_dir / "analysis"
+    user_video = temp_dir / "user.mp4"
+    reference_video = temp_dir / "reference.mp4"
+    user_video.write_bytes(b"user")
+    reference_video.write_bytes(b"reference")
+    workspace.mkdir(parents=True, exist_ok=True)
+    captured: Payload = {}
+
+    def _phase_payload() -> dict[str, dict[str, float | str]]:
+        return {
+            "toss_start": {"timestamp": "00:00:00:00", "timestamp_ms": 0.0},
+            "toss_end": {"timestamp": "00:00:00:10", "timestamp_ms": 333.0},
+            "backswing_start": {"timestamp": "00:00:00:10", "timestamp_ms": 333.0},
+            "backswing_end": {"timestamp": "00:00:00:20", "timestamp_ms": 666.0},
+            "finish_start": {"timestamp": "00:00:00:20", "timestamp_ms": 666.0},
+            "finish_end": {"timestamp": "00:00:00:30", "timestamp_ms": 1_000.0},
+        }
+
+    class FakeResult:
+        def model_dump(self) -> dict[str, object]:
+            return {
+                "video": {},
+                "similarity": {},
+                "timeline": {},
+                "pose_2d_reference": {},
+                "pose_2d_user": {},
+                "meta": {},
+            }
+
+    def fake_read_video_metadata(video_path: Path) -> VideoMetadata:
+        if video_path in (reference_video, user_video):
+            return VideoMetadata(fps=30.0, total_frames=120, width=1920, height=1080)
+        raise AssertionError(f"Unexpected metadata request: {video_path}")
+
+    def fake_slow_video(input_path: Path, output_path: Path) -> SlowVideoMetadata:
+        captured.setdefault("slow_inputs", []).append(input_path)
+        output_path.write_bytes(b"slow")
+        return SlowVideoMetadata(original_fps=30.0, slow_factor=30.0, has_audio=False)
+
+    def fake_align_videos(
+        ref_phases: dict[str, dict[str, float | str]],
+        ref_video: Path,
+        target_phases: dict[str, dict[str, float | str]],
+        target_video: Path,
+        output_dir: Path,
+        *,
+        fps: float,
+        name_suffix: str = "",
+    ) -> SimpleNamespace:
+        captured["align_target_video"] = target_video
+        captured["align_fps"] = fps
+        return SimpleNamespace(
+            user_aligned_path=workspace / "output_aligned.mp4",
+            reference_aligned_path=workspace / "output2_aligned.mp4",
+            phase_info={"toss": {"start_ms": 0.0, "end_ms": 1_000.0}},
+            phase_info_path=workspace / "aligned_timestamps.json",
+        )
+
+    monkeypatch.setattr(service, "ensure_analysis_workspace", lambda _: workspace)
+    monkeypatch.setattr(service, "read_video_metadata", fake_read_video_metadata)
+    monkeypatch.setattr(
+        service,
+        "normalize_video_fps",
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            AssertionError("normalize_video_fps should not be called when fps matches")
+        ),
+    )
+    monkeypatch.setattr(service, "slow_video", fake_slow_video)
+    monkeypatch.setattr(
+        service,
+        "extract_pose_from_slow_video",
+        lambda _: [{"frame": 0, "timestamp_ms": 0.0, "detected": True, "landmarks": []}],
+    )
+    monkeypatch.setattr(service, "detect_phase_markers", lambda *args, **kwargs: ({}, object()))
+    monkeypatch.setattr(
+        service,
+        "serialize_phase_markers",
+        lambda *args, **kwargs: _phase_payload(),
+    )
+    monkeypatch.setattr(service, "save_phase_json", lambda *args, **kwargs: None)
+    monkeypatch.setattr(service, "align_videos", fake_align_videos)
+    monkeypatch.setattr(service, "build_dtw_path", lambda *args, **kwargs: [])
+    monkeypatch.setattr(service, "run_scoring_analysis", lambda *args, **kwargs: {})
+    monkeypatch.setattr(service, "extract_dense_pose", lambda _: [])
+    monkeypatch.setattr(
+        service,
+        "build_analysis_result",
+        lambda **kwargs: SimpleNamespace(model_dump=lambda: {}),
+    )
+
+    service._analyze_video(
+        user_video,
+        analysis_id=analysis_id,
+        video_url=user_video.resolve().as_uri(),
+        reference_video_path=reference_video,
+    )
+
+    assert captured["slow_inputs"] == [reference_video, user_video]
+    assert captured["align_target_video"] == user_video
+    assert captured["align_fps"] == 30.0
+
+
+def test_run_analysis_sends_failed_callback_when_fps_normalization_fails_and_cleans_artifacts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    workspace = _make_workspace()
+    local_input_file = workspace / "input.mp4"
+    normalized_user_video = workspace / "input_user_normalized.mp4"
+    reference_file = workspace / "reference.mp4"
+    captured: Payload = {}
+
+    monkeypatch.setattr(service, "ensure_analysis_workspace", lambda _: workspace)
+    monkeypatch.setattr(service, "get_reference_video_path", lambda _: reference_file)
+
+    def fake_download_input_video_from_s3(
+        s3_bucket: str,
+        s3_key: str,
+        destination_path: Path,
+    ) -> None:
+        destination_path.write_bytes(b"video")
+
+    def fake_read_video_metadata(video_path: Path) -> VideoMetadata:
+        if video_path == reference_file:
+            return VideoMetadata(fps=30.0, total_frames=120, width=1920, height=1080)
+        if video_path == local_input_file:
+            return VideoMetadata(fps=59.94, total_frames=240, width=1920, height=1080)
+        raise AssertionError(f"Unexpected metadata request: {video_path}")
+
+    def fake_normalize_video_fps(
+        input_path: Path,
+        output_path: Path,
+        *,
+        target_fps: float,
+    ) -> VideoMetadata:
+        output_path.write_bytes(b"normalized")
+        raise RuntimeError("normalize exploded")
+
+    async def fake_send_callback_async(
+        callback_url: str,
+        payload: Payload,
+        **kwargs: object,
+    ) -> bool:
+        captured["callback_url"] = callback_url
+        captured["payload"] = payload
+        captured["callback_kwargs"] = kwargs
+        return True
+
+    monkeypatch.setattr(service, "_download_input_video_from_s3", fake_download_input_video_from_s3)
+    monkeypatch.setattr(service, "read_video_metadata", fake_read_video_metadata)
+    monkeypatch.setattr(service, "normalize_video_fps", fake_normalize_video_fps)
+    monkeypatch.setattr(service, "send_callback_async", fake_send_callback_async)
+
+    asyncio.run(
+        service.run_analysis(
+            sub_analysis_id=SUB_ANALYSIS_ID,
+            total_analysis_id=TOTAL_ANALYSIS_ID,
+            s3_bucket=S3_BUCKET,
+            s3_key=S3_KEY,
+            wannabe_id=WANNABE_ID,
+            wannabe_name=WANNABE_NAME,
+            wannabe_handedness=WannabeHandedness.RIGHT,
+        )
+    )
+
+    assert captured["callback_url"] == _complete_callback_url()
+    assert captured["callback_kwargs"]["api_key_header_name"] == "X-AI-Key"
+    assert captured["callback_kwargs"]["retry_on_client_errors"] is False
+    assert captured["payload"]["status"] == "FAILED"
+    assert "normalize exploded" in str(captured["payload"]["error_message"])
+    assert local_input_file.exists() is False
+    assert normalized_user_video.exists() is False
