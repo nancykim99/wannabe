@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +27,12 @@ except ModuleNotFoundError:  # pragma: no cover - exercised at runtime environme
 
 
 EXCLUDED_KEYPOINTS = ("left_eye", "right_eye", "left_ear", "right_ear")
+# MoveNet 17개 키포인트 인덱스 중 RNN feature에 사용하는 13개:
+# 0:nose, 5:left_shoulder, 6:right_shoulder, 7:left_elbow, 8:right_elbow,
+# 9:left_wrist, 10:right_wrist, 11:left_hip, 12:right_hip,
+# 13:left_knee, 14:right_knee, 15:left_ankle, 16:right_ankle
+FEATURE_KEYPOINT_INDICES = (0, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16)
+FEATURE_KEYPOINT_COUNT = 13
 CLASS_INDEX_SERVE = 3
 EXPECTED_FEATURE_LENGTH = 26
 YOLO_INPUT_SIZE = 640
@@ -43,9 +50,18 @@ BBOX_MIN_WIDTH_KEEP_RATIO = 0.45
 BBOX_MAX_CENTER_SHIFT_RATIO = 0.60
 BBOX_MAX_TOP_DROP_RATIO = 0.35
 TORSO_CONFIDENCE_THRESHOLD = 0.20
+FEATURE_MISSING_CONFIDENCE_THRESHOLD = 0.0
+FEATURE_HOLD_MAX_FRAMES = 8
 SERVE_CLIP_START_OFFSET_FRAMES = 70
 SERVE_CLIP_END_OFFSET_FRAMES = 20
+SERVE_CLIP_CROP_DEFAULT_WIDTH = 360
+SERVE_CLIP_CROP_DEFAULT_HEIGHT = 800
+SERVE_CLIP_ASPECT_WIDTH = 9
+SERVE_CLIP_ASPECT_HEIGHT = 20
+SERVE_CLIP_CROP_EMA_ALPHA = 0.35
 CropBox = tuple[int, int, int, int]
+
+logger = logging.getLogger(__name__)
 
 
 def _require_runtime_dependencies() -> None:
@@ -113,11 +129,25 @@ class DetectionCounters:
 
 
 @dataclass
+class FeatureHoldState:
+    last_coords: np.ndarray = field(
+        default_factory=lambda: np.zeros((FEATURE_KEYPOINT_COUNT, 2), dtype=np.float32)
+    )
+    hold_ages: np.ndarray = field(
+        default_factory=lambda: np.zeros(FEATURE_KEYPOINT_COUNT, dtype=np.int32)
+    )
+    has_last: np.ndarray = field(
+        default_factory=lambda: np.zeros(FEATURE_KEYPOINT_COUNT, dtype=bool)
+    )
+
+
+@dataclass
 class TrackingState:
     last_person_box: CropBox | None = None
     last_good_yolo_box: CropBox | None = None
     hold_remaining: int = 0
     extractor: MoveNetPoseExtractor | None = None
+    feature_hold_state: FeatureHoldState = field(default_factory=FeatureHoldState)
 
 
 @dataclass
@@ -125,6 +155,7 @@ class FrameStepOutput:
     feature_vector: np.ndarray | None
     selected_person_box: CropBox | None
     pose_crop_box: CropBox | None
+    clip_person_box: CropBox | None
     debug_keypoints: np.ndarray | None
     yolo_mode: str
     box_status: str
@@ -168,6 +199,58 @@ def _sanitize_crop_box(
     right = max(left + 1, min(int(right), frame_width))
     bottom = max(top + 1, min(int(bottom), frame_height))
     return (left, top, right, bottom)
+
+
+def _extract_crop(frame: np.ndarray, x: int, y: int, cw: int, ch: int) -> np.ndarray:
+    if cw <= 0 or ch <= 0:
+        raise ValueError(f"crop width/height must be positive: cw={cw}, ch={ch}")
+
+    frame_height, frame_width = frame.shape[:2]
+    if frame.ndim == 2:
+        canvas = np.zeros((ch, cw), dtype=frame.dtype)
+    else:
+        canvas = np.zeros((ch, cw, frame.shape[2]), dtype=frame.dtype)
+
+    src_x1 = max(0, x)
+    src_y1 = max(0, y)
+    src_x2 = min(frame_width, x + cw)
+    src_y2 = min(frame_height, y + ch)
+    if src_x1 >= src_x2 or src_y1 >= src_y2:
+        return canvas
+
+    dst_x1 = src_x1 - x
+    dst_y1 = src_y1 - y
+    dst_x2 = dst_x1 + (src_x2 - src_x1)
+    dst_y2 = dst_y1 + (src_y2 - src_y1)
+    canvas[dst_y1:dst_y2, dst_x1:dst_x2] = frame[src_y1:src_y2, src_x1:src_x2]
+    return canvas
+
+
+def _calculate_person_crop_box(
+    person_box: CropBox,
+    frame_width: int,
+    frame_height: int,
+) -> tuple[int, int, int, int]:
+    person_left, person_top, person_right, person_bottom = _sanitize_crop_box(
+        person_box,
+        frame_width=frame_width,
+        frame_height=frame_height,
+    )
+    person_width = max(person_right - person_left, 1)
+    person_height = max(person_bottom - person_top, 1)
+    left_margin = person_width // 4
+    crop_height = max(
+        person_height * 2,
+        int(np.ceil(person_width * SERVE_CLIP_ASPECT_HEIGHT / SERVE_CLIP_ASPECT_WIDTH)),
+        1,
+    )
+    crop_width = max(
+        1,
+        int(round(crop_height * SERVE_CLIP_ASPECT_WIDTH / SERVE_CLIP_ASPECT_HEIGHT)),
+    )
+    crop_x = person_left - left_margin
+    crop_y = person_top - (person_height // 2)
+    return crop_x, crop_y, crop_width, crop_height
 
 
 def _resized_width_after_height_resize(
@@ -771,18 +854,63 @@ class MoveNetPoseExtractor:
 
 
 def build_feature_vector(
-    keypoints_with_scores: np.ndarray, *, left_handed: bool = False
+    keypoints_with_scores: np.ndarray,
+    *,
+    left_handed: bool = False,
+    hold_state: FeatureHoldState | None = None,
 ) -> np.ndarray | None:
-    """Convert [1,1,17,3] keypoints to 26-dim vector (13 keypoints x [y,x])."""
+    """MoveNet 키포인트를 RNN 입력용 26차원 feature(13관절 x [y, x])로 변환한다."""
     keypoints = keypoints_with_scores.reshape(17, 3).copy()
+    # 왼손잡이 분석 모드에서는 x축 좌표를 미러링해 우손 기준 feature 형태로 맞춘다.
     if left_handed:
         keypoints[:, 1] = 1.0 - keypoints[:, 1]
 
-    valid = keypoints[keypoints[:, 2] > 0][:, :2]
-    if valid.shape[0] != 13:
+    # 모델 입력으로 사용하는 13개 관절만 고정 인덱스로 선택한다.
+    feature_keypoints = keypoints[np.array(FEATURE_KEYPOINT_INDICES, dtype=np.int32)]
+    coords = feature_keypoints[:, :2].astype(np.float32)
+    confidences = feature_keypoints[:, 2]
+    is_missing = confidences <= FEATURE_MISSING_CONFIDENCE_THRESHOLD
+
+    # hold 상태가 없으면 기존 정책대로 결측 관절이 하나라도 있으면 프레임을 폐기한다.
+    if hold_state is None:
+        if np.any(is_missing):
+            return None
+        feature = coords.reshape(EXPECTED_FEATURE_LENGTH).astype(np.float32)
+        return feature
+
+    # hold 적용 경로: 현재 프레임 좌표와 직전 유효 좌표를 관절 단위로 병합한다.
+    resolved_coords = np.zeros((FEATURE_KEYPOINT_COUNT, 2), dtype=np.float32)
+    next_last_coords = hold_state.last_coords.copy()
+    next_hold_ages = hold_state.hold_ages.copy()
+    next_has_last = hold_state.has_last.copy()
+
+    for joint_index in range(FEATURE_KEYPOINT_COUNT):
+        if not is_missing[joint_index]:
+            resolved_coords[joint_index] = coords[joint_index]
+            next_last_coords[joint_index] = coords[joint_index]
+            next_hold_ages[joint_index] = 0
+            next_has_last[joint_index] = True
+            continue
+
+        can_hold = next_has_last[joint_index] and (
+            next_hold_ages[joint_index] < FEATURE_HOLD_MAX_FRAMES
+        )
+        # 초기 결측(이력 없음) 또는 hold 만료는 신뢰할 수 없는 프레임으로 간주해 폐기한다.
+        if not can_hold:
+            return None
+
+        resolved_coords[joint_index] = next_last_coords[joint_index]
+        next_hold_ages[joint_index] += 1
+
+    # 모든 관절이 유효하면 다음 프레임에서 재사용할 hold 상태를 갱신한다.
+    hold_state.last_coords = next_last_coords
+    hold_state.hold_ages = next_hold_ages
+    hold_state.has_last = next_has_last
+
+    feature = resolved_coords.reshape(EXPECTED_FEATURE_LENGTH).astype(np.float32)
+    if feature.shape[0] != EXPECTED_FEATURE_LENGTH:
         return None
 
-    feature = valid.reshape(EXPECTED_FEATURE_LENGTH).astype(np.float32)
     return feature
 
 
@@ -908,8 +1036,11 @@ def _build_predictor(model: Any) -> Callable[[np.ndarray], np.ndarray]:
 
 
 def _warn_serve_clip_skip(*, index: int, event_frame_id: int, reason: str) -> None:
-    print(
-        f"WARN: skipped serve clip index={index}, event_frame_id={event_frame_id}, reason={reason}"
+    logger.warning(
+        "Skipped serve clip: index=%s event_frame_id=%s reason=%s",
+        index,
+        event_frame_id,
+        reason,
     )
 
 
@@ -964,7 +1095,55 @@ def _build_serve_clip_records(
                 skipped_reason=skipped_reason,
             )
         )
+    logger.info(
+        "Serve clip records built: serve_event_count=%s clip_record_count=%s frame_count=%s",
+        len(serve_events),
+        len(records),
+        frame_count,
+    )
     return records
+
+
+def _seek_to_frame_with_discard(*, cap: Any, start_frame: int) -> str | None:
+    if cv2 is None:  # pragma: no cover - exercised only at runtime.
+        raise RuntimeError("OpenCV is not available.")
+
+    target_index = max(int(start_frame) - 1, 0)
+    seek_ok = cap.set(cv2.CAP_PROP_POS_FRAMES, float(target_index))
+    if not seek_ok:
+        return f"set_failed(target_index={target_index})"
+
+    get_fn = getattr(cap, "get", None)
+    if not callable(get_fn):
+        logger.warning(
+            "Seek fallback without position probe: start_frame=%s reason=no_cap_get",
+            start_frame,
+        )
+        return None
+
+    reported_position = get_fn(cv2.CAP_PROP_POS_FRAMES)
+    if not np.isfinite(reported_position):
+        logger.warning(
+            "Seek fallback without finite position: start_frame=%s reported_position=%s",
+            start_frame,
+            reported_position,
+        )
+        return None
+
+    current_index = max(int(round(float(reported_position))), 0)
+    if current_index >= target_index:
+        return None
+
+    discard_count = target_index - current_index
+    for discarded in range(discard_count):
+        ret, _ = cap.read()
+        if not ret:
+            return (
+                "discard_failed("
+                f"discarded={discarded + 1}, required={discard_count}, "
+                f"target_index={target_index})"
+            )
+    return None
 
 
 def _write_single_serve_clip(
@@ -976,6 +1155,10 @@ def _write_single_serve_clip(
     width: int,
     height: int,
     fps: float,
+    crop_person: bool = False,
+    crop_width: int = SERVE_CLIP_CROP_DEFAULT_WIDTH,
+    crop_height: int = SERVE_CLIP_CROP_DEFAULT_HEIGHT,
+    frame_person_boxes: list[CropBox | None] | None = None,
 ) -> None:
     if cv2 is None:  # pragma: no cover - exercised only at runtime.
         raise RuntimeError("OpenCV is not available.")
@@ -991,13 +1174,30 @@ def _write_single_serve_clip(
     end = int(record.clip_end_frame)
     expected_frames = max(end - start + 1, 0)
     output_path = serve_clips_dir / f"serve_{index}_{start}_{end}.mp4"
-    cap.set(cv2.CAP_PROP_POS_FRAMES, float(max(start - 1, 0)))
+    seek_error = _seek_to_frame_with_discard(cap=cap, start_frame=start)
+    if seek_error:
+        _mark_clip_skipped(
+            record,
+            index=index,
+            reason=f"failed_to_seek_start_frame({seek_error})",
+        )
+        return
+    if crop_person and (crop_width <= 0 or crop_height <= 0):
+        _mark_clip_skipped(
+            record,
+            index=index,
+            reason=f"invalid_crop_size(crop_width={crop_width}, crop_height={crop_height})",
+        )
+        return
+
+    output_width = crop_width if crop_person else width
+    output_height = crop_height if crop_person else height
 
     writer = cv2.VideoWriter(
         str(output_path),
         cv2.VideoWriter_fourcc(*"mp4v"),
         fps,
-        (width, height),
+        (output_width, output_height),
     )
     if not writer.isOpened():
         writer.release()
@@ -1005,17 +1205,101 @@ def _write_single_serve_clip(
         return
 
     written_frames = 0
+    last_smoothed_crop_box: tuple[float, float, float, float] | None = None
     try:
-        for _ in range(expected_frames):
+        for frame_offset in range(expected_frames):
             ret, frame = cap.read()
             if not ret or frame is None:
                 break
-            writer.write(frame)
+
+            if crop_person:
+                frame_height, frame_width = frame.shape[:2]
+                frame_index = start - 1 + frame_offset
+                person_box: CropBox | None = None
+                if frame_person_boxes is not None and 0 <= frame_index < len(frame_person_boxes):
+                    person_box = frame_person_boxes[frame_index]
+
+                raw_crop_box: tuple[float, float, float, float]
+                if person_box is not None:
+                    raw_x, raw_y, raw_w, raw_h = _calculate_person_crop_box(
+                        person_box,
+                        frame_width=frame_width,
+                        frame_height=frame_height,
+                    )
+                    raw_crop_box = (
+                        float(raw_x),
+                        float(raw_y),
+                        float(raw_w),
+                        float(raw_h),
+                    )
+                elif last_smoothed_crop_box is not None:
+                    raw_crop_box = last_smoothed_crop_box
+                else:
+                    fallback_height = max(frame_height, 1)
+                    fallback_width = max(
+                        1,
+                        int(
+                            round(
+                                fallback_height
+                                * SERVE_CLIP_ASPECT_WIDTH
+                                / SERVE_CLIP_ASPECT_HEIGHT
+                            )
+                        ),
+                    )
+                    fallback_x = (frame_width - fallback_width) // 2
+                    fallback_y = (frame_height - fallback_height) // 2
+                    raw_crop_box = (
+                        float(fallback_x),
+                        float(fallback_y),
+                        float(fallback_width),
+                        float(fallback_height),
+                    )
+
+                if last_smoothed_crop_box is None:
+                    smoothed_crop_box = raw_crop_box
+                else:
+                    alpha = SERVE_CLIP_CROP_EMA_ALPHA
+                    prev_x, prev_y, prev_w, prev_h = last_smoothed_crop_box
+                    raw_x, raw_y, raw_w, raw_h = raw_crop_box
+                    smoothed_crop_box = (
+                        (alpha * raw_x) + ((1.0 - alpha) * prev_x),
+                        (alpha * raw_y) + ((1.0 - alpha) * prev_y),
+                        max(1.0, (alpha * raw_w) + ((1.0 - alpha) * prev_w)),
+                        max(1.0, (alpha * raw_h) + ((1.0 - alpha) * prev_h)),
+                    )
+                last_smoothed_crop_box = smoothed_crop_box
+
+                smooth_x, smooth_y, smooth_w, smooth_h = smoothed_crop_box
+                crop_x = int(round(smooth_x))
+                crop_y = int(round(smooth_y))
+                crop_w = max(1, int(round(smooth_w)))
+                crop_h = max(1, int(round(smooth_h)))
+                cropped = _extract_crop(frame, crop_x, crop_y, crop_w, crop_h)
+                frame_to_write = cv2.resize(
+                    cropped,
+                    (crop_width, crop_height),
+                    interpolation=cv2.INTER_LINEAR,
+                )
+            else:
+                frame_to_write = frame
+
+            writer.write(frame_to_write)
             written_frames += 1
     finally:
         writer.release()
 
     if written_frames != expected_frames:
+        logger.warning(
+            "Serve clip read range mismatch: "
+            "index=%s event_frame_id=%s start_frame=%s end_frame=%s "
+            "written_frames=%s expected_frames=%s status=FAILED",
+            index,
+            record.event_frame_id,
+            start,
+            end,
+            written_frames,
+            expected_frames,
+        )
         output_path.unlink(missing_ok=True)
         _mark_clip_skipped(
             record,
@@ -1028,6 +1312,17 @@ def _write_single_serve_clip(
 
     record.clip_path = str(output_path.resolve())
     record.skipped_reason = ""
+    logger.info(
+        "Serve clip exported: index=%s event_frame_id=%s start_frame=%s end_frame=%s "
+        "written_frames=%s expected_frames=%s status=SUCCEEDED clip_path=%s",
+        index,
+        record.event_frame_id,
+        start,
+        end,
+        written_frames,
+        expected_frames,
+        record.clip_path,
+    )
 
 
 def _export_serve_clips(
@@ -1035,12 +1330,25 @@ def _export_serve_clips(
     video_path: Path,
     serve_clips_dir: Path,
     clip_records: list[ServeClipRecord],
+    crop_person: bool = False,
+    crop_width: int = SERVE_CLIP_CROP_DEFAULT_WIDTH,
+    crop_height: int = SERVE_CLIP_CROP_DEFAULT_HEIGHT,
+    frame_person_boxes: list[CropBox | None] | None = None,
 ) -> list[ServeClipRecord]:
     if cv2 is None:  # pragma: no cover - exercised only at runtime.
         raise RuntimeError("OpenCV is not available.")
     if not clip_records:
         return []
 
+    logger.info(
+        "Serve clip export start: "
+        "video_path=%s clip_count=%s crop_person=%s crop_width=%s crop_height=%s",
+        video_path,
+        len(clip_records),
+        crop_person,
+        crop_width,
+        crop_height,
+    )
     serve_clips_dir.mkdir(parents=True, exist_ok=True)
     cap = cv2.VideoCapture(str(video_path))
     if not cap.isOpened():
@@ -1075,10 +1383,24 @@ def _export_serve_clips(
                 width=width,
                 height=height,
                 fps=fps,
+                crop_person=crop_person,
+                crop_width=crop_width,
+                crop_height=crop_height,
+                frame_person_boxes=frame_person_boxes,
             )
     finally:
         cap.release()
 
+    exported_count = sum(1 for record in clip_records if record.clip_path)
+    skipped_count = sum(1 for record in clip_records if record.skipped_reason)
+    logger.info(
+        "Serve clip export completed: "
+        "video_path=%s clip_count=%s exported_count=%s skipped_count=%s",
+        video_path,
+        len(clip_records),
+        exported_count,
+        skipped_count,
+    )
     return clip_records
 
 
@@ -1088,6 +1410,10 @@ def _collect_serve_clips(
     serve_events: list[ServeEvent],
     frame_count: int,
     serve_clips_dir: Path | None,
+    crop_person: bool = False,
+    crop_width: int = SERVE_CLIP_CROP_DEFAULT_WIDTH,
+    crop_height: int = SERVE_CLIP_CROP_DEFAULT_HEIGHT,
+    frame_person_boxes: list[CropBox | None] | None = None,
 ) -> list[dict[str, Any]]:
     if serve_clips_dir is None:
         return []
@@ -1096,6 +1422,10 @@ def _collect_serve_clips(
         video_path=video_path,
         serve_clips_dir=serve_clips_dir,
         clip_records=clip_records,
+        crop_person=crop_person,
+        crop_width=crop_width,
+        crop_height=crop_height,
+        frame_person_boxes=frame_person_boxes,
     )
     return [record.to_result_dict() for record in exported_records]
 
@@ -1356,8 +1686,8 @@ def _load_rnn_model(rnn_path: Path) -> Any:
                 kwargs.pop("time_major", None)
                 super().__init__(*args, **kwargs)
 
-        print(
-            "INFO: Applying GRU compatibility loader for legacy model config "
+        logger.info(
+            "Applying GRU compatibility loader for legacy model config "
             "(removed `time_major` argument)."
         )
         return tf.keras.models.load_model(
@@ -1427,6 +1757,23 @@ def parse_args() -> argparse.Namespace:
         "--serve-clips-dir",
         default="",
         help="Optional output directory for per-serve clips.",
+    )
+    parser.add_argument(
+        "--crop-person",
+        action="store_true",
+        help="Enable person-centered 9:20 crop when exporting serve clips.",
+    )
+    parser.add_argument(
+        "--crop-width",
+        type=int,
+        default=SERVE_CLIP_CROP_DEFAULT_WIDTH,
+        help="Output width for cropped serve clips.",
+    )
+    parser.add_argument(
+        "--crop-height",
+        type=int,
+        default=SERVE_CLIP_CROP_DEFAULT_HEIGHT,
+        help="Output height for cropped serve clips.",
     )
     return parser.parse_args()
 
@@ -1592,6 +1939,7 @@ def _process_single_frame(
             feature_vector = build_feature_vector(
                 extractor.keypoints_with_scores,
                 left_handed=left_handed,
+                hold_state=tracking_state.feature_hold_state,
             )
         elif pose_crop_box is not None and not is_valid_torso:
             box_status = "hold_pose_invalid"
@@ -1601,11 +1949,13 @@ def _process_single_frame(
     if box_status in {"pose_reject", "hold_pose_invalid"}:
         counters.pose_rejected_frames += 1
 
+    clip_person_box = pose_crop_box
     detector.update(frame_id=frame_id, feature_vector=feature_vector)
     return FrameStepOutput(
         feature_vector=feature_vector,
         selected_person_box=selected_person_box,
         pose_crop_box=pose_crop_box,
+        clip_person_box=clip_person_box,
         debug_keypoints=debug_keypoints,
         yolo_mode=yolo_mode,
         box_status=box_status,
@@ -1657,6 +2007,10 @@ def _build_final_result(
     counters: DetectionCounters,
     left_handed: bool,
     input_scale: str,
+    crop_person: bool,
+    crop_width: int,
+    crop_height: int,
+    frame_person_boxes: list[CropBox | None],
 ) -> dict[str, Any]:
     result = detector.to_result(
         video_path=paths.video_path,
@@ -1683,17 +2037,36 @@ def _build_final_result(
         serve_events=detector.serve_events,
         frame_count=counters.frame_count,
         serve_clips_dir=paths.serve_clips_dir,
+        crop_person=crop_person,
+        crop_width=crop_width,
+        crop_height=crop_height,
+        frame_person_boxes=frame_person_boxes,
     )
     return result
 
 
 def run_detection(args: argparse.Namespace) -> dict[str, Any]:
+    logger.info(
+        "Serve detection start: "
+        "video=%s yolo=%s movenet=%s rnn=%s crop_person=%s crop_width=%s crop_height=%s",
+        args.video,
+        args.yolo,
+        args.movenet,
+        args.rnn,
+        bool(getattr(args, "crop_person", False)),
+        int(getattr(args, "crop_width", SERVE_CLIP_CROP_DEFAULT_WIDTH)),
+        int(getattr(args, "crop_height", SERVE_CLIP_CROP_DEFAULT_HEIGHT)),
+    )
     _require_runtime_dependencies()
     paths = _resolve_paths_and_outputs(args)
     _validate_required_files(paths)
     runtime = _init_runtime_components(paths=paths, args=args)
     counters = DetectionCounters()
     tracking_state = TrackingState()
+    frame_person_boxes: list[CropBox | None] = []
+    crop_person = bool(getattr(args, "crop_person", False))
+    crop_width = int(getattr(args, "crop_width", SERVE_CLIP_CROP_DEFAULT_WIDTH))
+    crop_height = int(getattr(args, "crop_height", SERVE_CLIP_CROP_DEFAULT_HEIGHT))
 
     try:
         while runtime.cap.isOpened():
@@ -1713,6 +2086,7 @@ def run_detection(args: argparse.Namespace) -> dict[str, Any]:
                 input_scale=args.input_scale,
                 left_handed=args.left_handed,
             )
+            frame_person_boxes.append(frame_output.clip_person_box)
             _write_debug_outputs(
                 frame,
                 frame_id=counters.frame_count,
@@ -1734,60 +2108,71 @@ def run_detection(args: argparse.Namespace) -> dict[str, Any]:
         counters=counters,
         left_handed=args.left_handed,
         input_scale=args.input_scale,
+        crop_person=crop_person,
+        crop_width=crop_width,
+        crop_height=crop_height,
+        frame_person_boxes=frame_person_boxes,
     )
     paths.json_out.parent.mkdir(parents=True, exist_ok=True)
     paths.json_out.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+    logger.info(
+        "Serve detection completed: "
+        "video_path=%s frame_count=%s valid_frame_count=%s serve_count=%s "
+        "serve_detected=%s json_out=%s",
+        paths.video_path,
+        result.get("frame_count", 0),
+        result.get("valid_frame_count", 0),
+        result.get("serve_count", 0),
+        result.get("serve_detected", False),
+        paths.json_out,
+    )
 
     return result
 
 
 def _print_summary(result: dict[str, Any], json_out: Path) -> None:
-    print(f"serve_detected={result['serve_detected']}")
-    print(
-        "serve_count={serve_count}, max_serve_probability={max_prob:.6f}".format(
-            serve_count=result["serve_count"],
-            max_prob=result["max_serve_probability"],
-        )
+    logger.info("serve_detected=%s", result["serve_detected"])
+    logger.info(
+        "serve_count=%s, max_serve_probability=%.6f",
+        result["serve_count"],
+        result["max_serve_probability"],
     )
-    print(
+    logger.info(
         (
-            "frame_count={frame_count}, valid_frame_count={valid_frame_count}, "
-            "window_count={window_count}"
-        ).format(
-            frame_count=result["frame_count"],
-            valid_frame_count=result["valid_frame_count"],
-            window_count=result["window_count"],
-        )
+            "frame_count=%s, valid_frame_count=%s, "
+            "window_count=%s"
+        ),
+        result["frame_count"],
+        result["valid_frame_count"],
+        result["window_count"],
     )
-    print(
-        ("yolo_detected_frames={detected}, yolo_missed_frames={missed}").format(
-            detected=result.get("yolo_detected_frames", 0),
-            missed=result.get("yolo_missed_frames", 0),
-        )
+    logger.info(
+        "yolo_detected_frames=%s, yolo_missed_frames=%s",
+        result.get("yolo_detected_frames", 0),
+        result.get("yolo_missed_frames", 0),
     )
-    print(
-        (
-            "bbox_rejected_frames={bbox_rejected}, hold_used_frames={hold_used}, "
-            "pose_rejected_frames={pose_rejected}"
-        ).format(
-            bbox_rejected=result.get("bbox_rejected_frames", 0),
-            hold_used=result.get("hold_used_frames", 0),
-            pose_rejected=result.get("pose_rejected_frames", 0),
-        )
+    logger.info(
+        "bbox_rejected_frames=%s, hold_used_frames=%s, pose_rejected_frames=%s",
+        result.get("bbox_rejected_frames", 0),
+        result.get("hold_used_frames", 0),
+        result.get("pose_rejected_frames", 0),
     )
     if result["insufficient_data"]:
-        print(f"insufficient_reason={result['insufficient_reason']}")
-    print(f"json_out={json_out}")
+        logger.info("insufficient_reason=%s", result["insufficient_reason"])
+    logger.info("json_out=%s", json_out)
 
 
 def main() -> int:
+    if not logging.getLogger().handlers:
+        logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
+
     args = parse_args()
     json_out = Path(args.json_out).resolve()
 
     try:
         result = run_detection(args)
-    except Exception as exc:
-        print(f"ERROR: {exc}")
+    except Exception:
+        logger.exception("Serve detection failed")
         return 1
 
     _print_summary(result, json_out)

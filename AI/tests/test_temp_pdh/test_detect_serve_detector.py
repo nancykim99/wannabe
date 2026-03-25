@@ -73,6 +73,123 @@ def test_build_feature_vector_returns_none_when_valid_keypoints_are_short() -> N
     assert feature is None
 
 
+def test_build_feature_vector_wrist_confidence_cases() -> None:
+    for wrist_index in (9, 10):
+        for confidence, expect_none in ((0.0, True), (0.01, False), (0.05, False)):
+            keypoints = _make_movenet_keypoints()
+            keypoints[0, 0, wrist_index, 2] = confidence
+
+            feature = detect_serve.build_feature_vector(keypoints, left_handed=False)
+
+            if expect_none:
+                assert feature is None
+            else:
+                assert feature is not None
+                assert feature.shape == (26,)
+
+
+def test_build_feature_vector_uses_fixed_keypoint_indices() -> None:
+    baseline_keypoints = _make_movenet_keypoints()
+    baseline = detect_serve.build_feature_vector(baseline_keypoints, left_handed=False)
+
+    keypoints = _make_movenet_keypoints()
+    keypoints[0, 0, 1, 2] = 0.01
+    keypoints[0, 0, 1, 0] = 0.99
+    keypoints[0, 0, 1, 1] = 0.01
+
+    feature = detect_serve.build_feature_vector(keypoints, left_handed=False)
+
+    assert baseline is not None
+    assert feature is not None
+    np.testing.assert_allclose(feature, baseline)
+
+
+def test_build_feature_vector_hold_recovers_wrist_missing() -> None:
+    hold_state = detect_serve.FeatureHoldState()
+    initial_keypoints = _make_movenet_keypoints()
+    initial_feature = detect_serve.build_feature_vector(
+        initial_keypoints,
+        left_handed=False,
+        hold_state=hold_state,
+    )
+
+    next_keypoints = _make_movenet_keypoints()
+    next_keypoints[0, 0, 9, 2] = 0.0
+    recovered_feature = detect_serve.build_feature_vector(
+        next_keypoints,
+        left_handed=False,
+        hold_state=hold_state,
+    )
+
+    assert initial_feature is not None
+    assert recovered_feature is not None
+    np.testing.assert_allclose(recovered_feature[10:12], initial_feature[10:12])
+
+
+def test_build_feature_vector_hold_returns_none_without_history() -> None:
+    hold_state = detect_serve.FeatureHoldState()
+    keypoints = _make_movenet_keypoints()
+    keypoints[0, 0, 9, 2] = 0.0
+
+    feature = detect_serve.build_feature_vector(
+        keypoints,
+        left_handed=False,
+        hold_state=hold_state,
+    )
+
+    assert feature is None
+
+
+def test_build_feature_vector_hold_expires_after_max_frames() -> None:
+    hold_state = detect_serve.FeatureHoldState()
+    warmup_keypoints = _make_movenet_keypoints()
+    warmup_feature = detect_serve.build_feature_vector(
+        warmup_keypoints,
+        left_handed=False,
+        hold_state=hold_state,
+    )
+    assert warmup_feature is not None
+
+    missing_wrist = _make_movenet_keypoints()
+    missing_wrist[0, 0, 9, 2] = 0.0
+    for _ in range(detect_serve.FEATURE_HOLD_MAX_FRAMES):
+        feature = detect_serve.build_feature_vector(
+            missing_wrist,
+            left_handed=False,
+            hold_state=hold_state,
+        )
+        assert feature is not None
+
+    expired_feature = detect_serve.build_feature_vector(
+        missing_wrist,
+        left_handed=False,
+        hold_state=hold_state,
+    )
+    assert expired_feature is None
+
+
+def test_build_feature_vector_left_handed_hold_keeps_flipped_x() -> None:
+    hold_state = detect_serve.FeatureHoldState()
+    initial_keypoints = _make_movenet_keypoints()
+    initial_feature = detect_serve.build_feature_vector(
+        initial_keypoints,
+        left_handed=True,
+        hold_state=hold_state,
+    )
+    assert initial_feature is not None
+
+    missing_wrist = _make_movenet_keypoints()
+    missing_wrist[0, 0, 10, 2] = 0.0
+    held_feature = detect_serve.build_feature_vector(
+        missing_wrist,
+        left_handed=True,
+        hold_state=hold_state,
+    )
+
+    assert held_feature is not None
+    np.testing.assert_allclose(held_feature, initial_feature)
+
+
 def test_short_video_result_sets_insufficient_data_true() -> None:
     predictor = PredictorStub([np.array([0.0, 0.0, 0.0, 0.99], dtype=np.float32)])
     detector = detect_serve.ServeDetector(
@@ -191,9 +308,17 @@ def test_collect_serve_clips_creates_two_records_for_two_events() -> None:
         video_path: Path,
         serve_clips_dir: Path,
         clip_records: list[detect_serve.ServeClipRecord],
+        crop_person: bool = False,
+        crop_width: int = 360,
+        crop_height: int = 800,
+        frame_person_boxes: list[tuple[int, int, int, int] | None] | None = None,
     ) -> list[detect_serve.ServeClipRecord]:
         assert video_path == Path("dummy.mp4")
         assert serve_clips_dir == Path("clips")
+        assert crop_person is False
+        assert crop_width == 360
+        assert crop_height == 800
+        assert frame_person_boxes is None
         for index, record in enumerate(clip_records, start=1):
             record.clip_path = str(
                 serve_clips_dir
@@ -350,8 +475,10 @@ def test_process_single_frame_pose_reject_not_counted_when_hold_recovers() -> No
 
     detect_serve._is_candidate_bbox_valid = fake_is_candidate_bbox_valid
     detect_serve._is_torso_pose_valid = lambda _keypoints: torso_states.pop(0)
-    detect_serve.build_feature_vector = lambda keypoints_with_scores, left_handed=False: np.ones(
-        26, dtype=np.float32
+    detect_serve.build_feature_vector = (
+        lambda keypoints_with_scores, left_handed=False, hold_state=None: np.ones(
+            26, dtype=np.float32
+        )
     )
 
     counters = detect_serve.DetectionCounters()
@@ -433,8 +560,10 @@ def test_process_single_frame_pose_reject_counted_when_hold_fails() -> None:
 
     detect_serve._is_candidate_bbox_valid = fake_is_candidate_bbox_valid
     detect_serve._is_torso_pose_valid = lambda _keypoints: torso_states.pop(0)
-    detect_serve.build_feature_vector = lambda keypoints_with_scores, left_handed=False: np.ones(
-        26, dtype=np.float32
+    detect_serve.build_feature_vector = (
+        lambda keypoints_with_scores, left_handed=False, hold_state=None: np.ones(
+            26, dtype=np.float32
+        )
     )
 
     counters = detect_serve.DetectionCounters()
@@ -501,8 +630,10 @@ def test_process_single_frame_hold_only_failure_counts_pose_reject() -> None:
         "miss",
     )
     detect_serve._is_torso_pose_valid = lambda _keypoints: False
-    detect_serve.build_feature_vector = lambda keypoints_with_scores, left_handed=False: np.ones(
-        26, dtype=np.float32
+    detect_serve.build_feature_vector = (
+        lambda keypoints_with_scores, left_handed=False, hold_state=None: np.ones(
+            26, dtype=np.float32
+        )
     )
 
     counters = detect_serve.DetectionCounters()
@@ -543,6 +674,154 @@ def test_process_single_frame_hold_only_failure_counts_pose_reject() -> None:
     assert counters.pose_rejected_frames == 1
 
 
+def test_process_single_frame_valid_bbox_is_reflected_in_outputs() -> None:
+    original_select = detect_serve._select_person_box_with_fallback
+    original_bbox_valid = detect_serve._is_candidate_bbox_valid
+    original_torso_valid = detect_serve._is_torso_pose_valid
+    original_build_feature = detect_serve.build_feature_vector
+    original_extractor_cls = detect_serve.MoveNetPoseExtractor
+
+    selected_box = (10, 10, 80, 180)
+
+    class FakeExtractor:
+        def __init__(self, model_path: Path, input_scale: str = "auto") -> None:
+            self.input_width = 192
+            self.input_height = 192
+            self.keypoints_with_scores = np.zeros((1, 1, 17, 3), dtype=np.float32)
+            self.keypoints_pixels_frame = np.zeros((17, 3), dtype=np.float32)
+
+        def extract(self, frame: np.ndarray, *, crop_box: tuple[int, int, int, int]) -> None:
+            del frame
+            del crop_box
+            return None
+
+        def discard(self, keypoints: tuple[str, ...]) -> None:
+            del keypoints
+            return None
+
+    detect_serve.MoveNetPoseExtractor = FakeExtractor
+    detect_serve._select_person_box_with_fallback = lambda frame, detect_person, last_person_box: (
+        selected_box,
+        "tracked",
+    )
+    detect_serve._is_candidate_bbox_valid = lambda *args, **kwargs: (True, "ok")
+    detect_serve._is_torso_pose_valid = lambda _keypoints: True
+    detect_serve.build_feature_vector = (
+        lambda keypoints_with_scores, left_handed=False, hold_state=None: np.ones(
+            26, dtype=np.float32
+        )
+    )
+
+    counters = detect_serve.DetectionCounters()
+    tracking_state = detect_serve.TrackingState(
+        last_person_box=None,
+        last_good_yolo_box=None,
+        hold_remaining=0,
+        extractor=None,
+    )
+    detector = detect_serve.ServeDetector(
+        PredictorStub([np.array([0.0, 0.0, 0.0, 0.0], dtype=np.float32)]),
+        window_size=30,
+        threshold=0.98,
+        cooldown_frames=60,
+    )
+    fake_yolo_detector = type("FakeYoloDetector", (), {"detect": lambda self, image: []})()
+
+    try:
+        output = detect_serve._process_single_frame(
+            np.zeros((240, 320, 3), dtype=np.uint8),
+            frame_id=1,
+            yolo_detector=fake_yolo_detector,  # type: ignore[arg-type]
+            detector=detector,
+            tracking_state=tracking_state,
+            counters=counters,
+            movenet_path=Path("dummy.tflite"),
+            input_scale="auto",
+            left_handed=False,
+        )
+    finally:
+        detect_serve._select_person_box_with_fallback = original_select
+        detect_serve._is_candidate_bbox_valid = original_bbox_valid
+        detect_serve._is_torso_pose_valid = original_torso_valid
+        detect_serve.build_feature_vector = original_build_feature
+        detect_serve.MoveNetPoseExtractor = original_extractor_cls
+
+    assert output.pose_crop_box == selected_box
+    assert output.clip_person_box == selected_box
+    assert output.box_status == "candidate"
+    assert output.feature_vector is not None
+    assert counters.bbox_rejected_frames == 0
+
+
+def test_process_single_frame_rejected_bbox_is_not_included_in_clip_person_box() -> None:
+    original_select = detect_serve._select_person_box_with_fallback
+    original_bbox_valid = detect_serve._is_candidate_bbox_valid
+    original_extractor_cls = detect_serve.MoveNetPoseExtractor
+
+    rejected_box = (30, 20, 120, 180)
+
+    class FakeExtractor:
+        def __init__(self, model_path: Path, input_scale: str = "auto") -> None:
+            self.input_width = 192
+            self.input_height = 192
+            self.keypoints_with_scores = np.zeros((1, 1, 17, 3), dtype=np.float32)
+            self.keypoints_pixels_frame = np.zeros((17, 3), dtype=np.float32)
+
+        def extract(self, frame: np.ndarray, *, crop_box: tuple[int, int, int, int]) -> None:
+            del frame
+            del crop_box
+            return None
+
+        def discard(self, keypoints: tuple[str, ...]) -> None:
+            del keypoints
+            return None
+
+    detect_serve.MoveNetPoseExtractor = FakeExtractor
+    detect_serve._select_person_box_with_fallback = lambda frame, detect_person, last_person_box: (
+        rejected_box,
+        "tracked",
+    )
+    detect_serve._is_candidate_bbox_valid = lambda *args, **kwargs: (False, "center_jump")
+
+    counters = detect_serve.DetectionCounters()
+    tracking_state = detect_serve.TrackingState(
+        last_person_box=None,
+        last_good_yolo_box=None,
+        hold_remaining=0,
+        extractor=None,
+    )
+    detector = detect_serve.ServeDetector(
+        PredictorStub([np.array([0.0, 0.0, 0.0, 0.0], dtype=np.float32)]),
+        window_size=30,
+        threshold=0.98,
+        cooldown_frames=60,
+    )
+    fake_yolo_detector = type("FakeYoloDetector", (), {"detect": lambda self, image: []})()
+
+    try:
+        output = detect_serve._process_single_frame(
+            np.zeros((240, 320, 3), dtype=np.uint8),
+            frame_id=1,
+            yolo_detector=fake_yolo_detector,  # type: ignore[arg-type]
+            detector=detector,
+            tracking_state=tracking_state,
+            counters=counters,
+            movenet_path=Path("dummy.tflite"),
+            input_scale="auto",
+            left_handed=False,
+        )
+    finally:
+        detect_serve._select_person_box_with_fallback = original_select
+        detect_serve._is_candidate_bbox_valid = original_bbox_valid
+        detect_serve.MoveNetPoseExtractor = original_extractor_cls
+
+    assert output.pose_crop_box is None
+    assert output.clip_person_box is None
+    assert output.box_status == "rejected:center_jump"
+    assert output.feature_vector is None
+    assert counters.bbox_rejected_frames == 1
+
+
 def test_mark_all_clips_skipped_preserves_existing_reason() -> None:
     records = [
         detect_serve.ServeClipRecord(event_frame_id=1, clip_start_frame=1, clip_end_frame=10),
@@ -558,6 +837,154 @@ def test_mark_all_clips_skipped_preserves_existing_reason() -> None:
 
     assert records[0].skipped_reason == "common_reason"
     assert records[1].skipped_reason == "existing_reason"
+
+
+def test_seek_to_frame_with_discard_discards_when_seek_is_behind_target() -> None:
+    original_cv2 = detect_serve.cv2
+
+    class FakeCv2:
+        CAP_PROP_POS_FRAMES = 1
+
+    class FakeCapture:
+        def __init__(self) -> None:
+            self.position = 0
+            self.read_calls = 0
+
+        def set(self, prop: int, value: float) -> bool:
+            del prop
+            self.position = int(value) - 2
+            return True
+
+        def get(self, prop: int) -> float:
+            del prop
+            return float(self.position)
+
+        def read(self) -> tuple[bool, np.ndarray | None]:
+            self.read_calls += 1
+            self.position += 1
+            return True, np.zeros((2, 2, 3), dtype=np.uint8)
+
+    capture = FakeCapture()
+    detect_serve.cv2 = FakeCv2()
+    try:
+        error = detect_serve._seek_to_frame_with_discard(cap=capture, start_frame=10)
+    finally:
+        detect_serve.cv2 = original_cv2
+
+    assert error is None
+    assert capture.read_calls == 2
+
+
+def test_seek_to_frame_with_discard_returns_error_when_set_fails() -> None:
+    original_cv2 = detect_serve.cv2
+
+    class FakeCv2:
+        CAP_PROP_POS_FRAMES = 1
+
+    class FakeCapture:
+        def set(self, prop: int, value: float) -> bool:
+            del prop
+            del value
+            return False
+
+    detect_serve.cv2 = FakeCv2()
+    try:
+        error = detect_serve._seek_to_frame_with_discard(cap=FakeCapture(), start_frame=15)
+    finally:
+        detect_serve.cv2 = original_cv2
+
+    assert error == "set_failed(target_index=14)"
+
+
+def test_seek_to_frame_with_discard_returns_error_when_discard_fails() -> None:
+    original_cv2 = detect_serve.cv2
+
+    class FakeCv2:
+        CAP_PROP_POS_FRAMES = 1
+
+    class FakeCapture:
+        def __init__(self) -> None:
+            self.position = 0
+            self.read_calls = 0
+
+        def set(self, prop: int, value: float) -> bool:
+            del prop
+            self.position = int(value) - 3
+            return True
+
+        def get(self, prop: int) -> float:
+            del prop
+            return float(self.position)
+
+        def read(self) -> tuple[bool, np.ndarray | None]:
+            self.read_calls += 1
+            if self.read_calls >= 2:
+                return False, None
+            self.position += 1
+            return True, np.zeros((2, 2, 3), dtype=np.uint8)
+
+    detect_serve.cv2 = FakeCv2()
+    try:
+        error = detect_serve._seek_to_frame_with_discard(cap=FakeCapture(), start_frame=10)
+    finally:
+        detect_serve.cv2 = original_cv2
+
+    assert error == "discard_failed(discarded=2, required=3, target_index=9)"
+
+
+def test_seek_to_frame_with_discard_allows_capture_without_get() -> None:
+    original_cv2 = detect_serve.cv2
+
+    class FakeCv2:
+        CAP_PROP_POS_FRAMES = 1
+
+    class FakeCapture:
+        def set(self, prop: int, value: float) -> bool:
+            del prop
+            del value
+            return True
+
+    detect_serve.cv2 = FakeCv2()
+    try:
+        error = detect_serve._seek_to_frame_with_discard(cap=FakeCapture(), start_frame=22)
+    finally:
+        detect_serve.cv2 = original_cv2
+
+    assert error is None
+
+
+def test_write_single_serve_clip_marks_skip_when_seek_fails() -> None:
+    original_cv2 = detect_serve.cv2
+
+    class FakeCv2:
+        CAP_PROP_POS_FRAMES = 1
+
+    class FakeCapture:
+        def set(self, prop: int, value: float) -> bool:
+            del prop
+            del value
+            return False
+
+        def read(self) -> tuple[bool, np.ndarray | None]:
+            return False, None
+
+    detect_serve.cv2 = FakeCv2()
+    record = detect_serve.ServeClipRecord(event_frame_id=9, clip_start_frame=3, clip_end_frame=4)
+    try:
+        detect_serve._write_single_serve_clip(
+            cap=FakeCapture(),
+            serve_clips_dir=Path("clips"),
+            index=1,
+            record=record,
+            width=100,
+            height=100,
+            fps=30.0,
+        )
+    finally:
+        detect_serve.cv2 = original_cv2
+
+    assert record.clip_path == ""
+    assert "failed_to_seek_start_frame(" in record.skipped_reason
 
 
 def test_write_single_serve_clip_propagates_writer_open_failure() -> None:
@@ -789,6 +1216,37 @@ def test_sanitize_crop_box_keeps_in_bounds_person_box_unchanged() -> None:
     assert crop == person_box
 
 
+def test_extract_crop_pads_when_target_area_is_out_of_bounds() -> None:
+    frame = np.full((4, 4, 3), 255, dtype=np.uint8)
+    crop = detect_serve._extract_crop(frame, x=-2, y=-1, cw=4, ch=4)
+
+    assert crop.shape == (4, 4, 3)
+    np.testing.assert_array_equal(crop[0], np.zeros((4, 3), dtype=np.uint8))
+    np.testing.assert_array_equal(crop[:, 0:2], np.zeros((4, 2, 3), dtype=np.uint8))
+    np.testing.assert_array_equal(crop[1:4, 2:4], frame[0:3, 0:2])
+
+
+def test_calculate_person_crop_box_applies_left_biased_rule() -> None:
+    person_box = (100, 200, 200, 500)
+    crop_x, crop_y, crop_w, crop_h = detect_serve._calculate_person_crop_box(
+        person_box,
+        frame_width=1280,
+        frame_height=720,
+    )
+
+    person_w = person_box[2] - person_box[0]
+    person_h = person_box[3] - person_box[1]
+    expected_left_margin = person_w // 4
+    expected_h = max(person_h * 2, int(np.ceil(person_w * 20 / 9)))
+    expected_w = int(round(expected_h * 9 / 20))
+
+    assert crop_x == person_box[0] - expected_left_margin
+    assert crop_y == person_box[1] - (person_h // 2)
+    assert crop_w == expected_w
+    assert crop_h == expected_h
+    assert abs((crop_w / crop_h) - (9.0 / 20.0)) < 0.01
+
+
 def test_resized_width_after_height_resize_matches_aspect_ratio() -> None:
     resized_width = detect_serve._resized_width_after_height_resize(
         source_width=50,
@@ -919,3 +1377,353 @@ def test_render_pose_crop_debug_frame_returns_same_shape_for_yolo_miss() -> None
 
     assert output.shape == frame.shape
     assert output.dtype == frame.dtype
+
+
+def test_write_single_serve_clip_crop_mode_reuses_last_valid_box() -> None:
+    original_cv2 = detect_serve.cv2
+    original_calculate_box = detect_serve._calculate_person_crop_box
+    original_extract_crop = detect_serve._extract_crop
+
+    class FakeWriter:
+        def __init__(self) -> None:
+            self.frames: list[np.ndarray] = []
+
+        def isOpened(self) -> bool:  # noqa: N802
+            return True
+
+        def write(self, frame: np.ndarray) -> None:
+            self.frames.append(frame)
+
+        def release(self) -> None:
+            return None
+
+    writer = FakeWriter()
+
+    class FakeCv2:
+        CAP_PROP_POS_FRAMES = 1
+        INTER_LINEAR = 1
+
+        @staticmethod
+        def VideoWriter(*args: object, **kwargs: object) -> FakeWriter:  # noqa: N802
+            return writer
+
+        @staticmethod
+        def VideoWriter_fourcc(*args: object) -> int:  # noqa: N802
+            return 0
+
+        @staticmethod
+        def resize(
+            image: np.ndarray,
+            size: tuple[int, int],
+            interpolation: int = 1,
+        ) -> np.ndarray:
+            del interpolation
+            width, height = size
+            channels = image.shape[2] if image.ndim == 3 else 1
+            return np.zeros((height, width, channels), dtype=image.dtype)
+
+    class FakeCapture:
+        def __init__(self, frames: list[np.ndarray]) -> None:
+            self.frames = frames
+            self.index = 0
+
+        def set(self, prop: int, value: float) -> bool:
+            del prop
+            del value
+            return True
+
+        def read(self) -> tuple[bool, np.ndarray | None]:
+            if self.index >= len(self.frames):
+                return False, None
+            frame = self.frames[self.index]
+            self.index += 1
+            return True, frame
+
+    extract_calls: list[tuple[int, int, int, int]] = []
+
+    def fake_calculate(
+        person_box: tuple[int, int, int, int],
+        frame_width: int,
+        frame_height: int,
+    ) -> tuple[int, int, int, int]:
+        del person_box
+        del frame_width
+        del frame_height
+        return (3, 2, 5, 8)
+
+    def fake_extract(
+        frame: np.ndarray,
+        x: int,
+        y: int,
+        cw: int,
+        ch: int,
+    ) -> np.ndarray:
+        del frame
+        extract_calls.append((x, y, cw, ch))
+        return np.zeros((ch, cw, 3), dtype=np.uint8)
+
+    detect_serve.cv2 = FakeCv2()
+    detect_serve._calculate_person_crop_box = fake_calculate
+    detect_serve._extract_crop = fake_extract
+    record = detect_serve.ServeClipRecord(event_frame_id=10, clip_start_frame=1, clip_end_frame=2)
+    frames = [np.zeros((10, 20, 3), dtype=np.uint8), np.zeros((10, 20, 3), dtype=np.uint8)]
+    try:
+        detect_serve._write_single_serve_clip(
+            cap=FakeCapture(frames),
+            serve_clips_dir=Path("clips"),
+            index=1,
+            record=record,
+            width=20,
+            height=10,
+            fps=30.0,
+            crop_person=True,
+            crop_width=4,
+            crop_height=8,
+            frame_person_boxes=[(1, 1, 5, 9), None],
+        )
+    finally:
+        detect_serve.cv2 = original_cv2
+        detect_serve._calculate_person_crop_box = original_calculate_box
+        detect_serve._extract_crop = original_extract_crop
+
+    assert record.skipped_reason == ""
+    assert len(writer.frames) == 2
+    assert writer.frames[0].shape == (8, 4, 3)
+    assert writer.frames[1].shape == (8, 4, 3)
+    assert extract_calls == [(3, 2, 5, 8), (3, 2, 5, 8)]
+
+
+def test_write_single_serve_clip_crop_mode_applies_ema_smoothing() -> None:
+    original_cv2 = detect_serve.cv2
+    original_calculate_box = detect_serve._calculate_person_crop_box
+    original_extract_crop = detect_serve._extract_crop
+
+    class FakeWriter:
+        def __init__(self) -> None:
+            self.frames: list[np.ndarray] = []
+
+        def isOpened(self) -> bool:  # noqa: N802
+            return True
+
+        def write(self, frame: np.ndarray) -> None:
+            self.frames.append(frame)
+
+        def release(self) -> None:
+            return None
+
+    writer = FakeWriter()
+
+    class FakeCv2:
+        CAP_PROP_POS_FRAMES = 1
+        INTER_LINEAR = 1
+
+        @staticmethod
+        def VideoWriter(*args: object, **kwargs: object) -> FakeWriter:  # noqa: N802
+            return writer
+
+        @staticmethod
+        def VideoWriter_fourcc(*args: object) -> int:  # noqa: N802
+            return 0
+
+        @staticmethod
+        def resize(
+            image: np.ndarray,
+            size: tuple[int, int],
+            interpolation: int = 1,
+        ) -> np.ndarray:
+            del interpolation
+            width, height = size
+            channels = image.shape[2] if image.ndim == 3 else 1
+            return np.zeros((height, width, channels), dtype=image.dtype)
+
+    class FakeCapture:
+        def __init__(self, frames: list[np.ndarray]) -> None:
+            self.frames = frames
+            self.index = 0
+
+        def set(self, prop: int, value: float) -> bool:
+            del prop
+            del value
+            return True
+
+        def read(self) -> tuple[bool, np.ndarray | None]:
+            if self.index >= len(self.frames):
+                return False, None
+            frame = self.frames[self.index]
+            self.index += 1
+            return True, frame
+
+    raw_boxes = [(10, 20, 40, 80), (110, 220, 140, 180)]
+    calculate_calls = {"index": 0}
+    extract_calls: list[tuple[int, int, int, int]] = []
+
+    def fake_calculate(
+        person_box: tuple[int, int, int, int],
+        frame_width: int,
+        frame_height: int,
+    ) -> tuple[int, int, int, int]:
+        del person_box
+        del frame_width
+        del frame_height
+        box = raw_boxes[calculate_calls["index"]]
+        calculate_calls["index"] += 1
+        return box
+
+    def fake_extract(
+        frame: np.ndarray,
+        x: int,
+        y: int,
+        cw: int,
+        ch: int,
+    ) -> np.ndarray:
+        del frame
+        extract_calls.append((x, y, cw, ch))
+        return np.zeros((ch, cw, 3), dtype=np.uint8)
+
+    detect_serve.cv2 = FakeCv2()
+    detect_serve._calculate_person_crop_box = fake_calculate
+    detect_serve._extract_crop = fake_extract
+    record = detect_serve.ServeClipRecord(event_frame_id=10, clip_start_frame=1, clip_end_frame=2)
+    frames = [np.zeros((10, 20, 3), dtype=np.uint8), np.zeros((10, 20, 3), dtype=np.uint8)]
+    try:
+        detect_serve._write_single_serve_clip(
+            cap=FakeCapture(frames),
+            serve_clips_dir=Path("clips"),
+            index=1,
+            record=record,
+            width=20,
+            height=10,
+            fps=30.0,
+            crop_person=True,
+            crop_width=4,
+            crop_height=8,
+            frame_person_boxes=[(1, 1, 5, 9), (2, 2, 6, 10)],
+        )
+    finally:
+        detect_serve.cv2 = original_cv2
+        detect_serve._calculate_person_crop_box = original_calculate_box
+        detect_serve._extract_crop = original_extract_crop
+
+    alpha = detect_serve.SERVE_CLIP_CROP_EMA_ALPHA
+    raw_first = raw_boxes[0]
+    raw_second = raw_boxes[1]
+    expected_second = (
+        int(round((alpha * raw_second[0]) + ((1 - alpha) * raw_first[0]))),
+        int(round((alpha * raw_second[1]) + ((1 - alpha) * raw_first[1]))),
+        max(1, int(round((alpha * raw_second[2]) + ((1 - alpha) * raw_first[2])))),
+        max(1, int(round((alpha * raw_second[3]) + ((1 - alpha) * raw_first[3])))),
+    )
+
+    assert record.skipped_reason == ""
+    assert len(writer.frames) == 2
+    assert extract_calls[0] == raw_first
+    assert extract_calls[1] == expected_second
+    assert abs(extract_calls[1][0] - extract_calls[0][0]) < abs(raw_second[0] - raw_first[0])
+
+
+def test_write_single_serve_clip_crop_mode_uses_center_fallback_when_box_missing() -> None:
+    original_cv2 = detect_serve.cv2
+    original_extract_crop = detect_serve._extract_crop
+    original_calculate_box = detect_serve._calculate_person_crop_box
+
+    class FakeWriter:
+        def __init__(self) -> None:
+            self.frames: list[np.ndarray] = []
+
+        def isOpened(self) -> bool:  # noqa: N802
+            return True
+
+        def write(self, frame: np.ndarray) -> None:
+            self.frames.append(frame)
+
+        def release(self) -> None:
+            return None
+
+    writer = FakeWriter()
+
+    class FakeCv2:
+        CAP_PROP_POS_FRAMES = 1
+        INTER_LINEAR = 1
+
+        @staticmethod
+        def VideoWriter(*args: object, **kwargs: object) -> FakeWriter:  # noqa: N802
+            return writer
+
+        @staticmethod
+        def VideoWriter_fourcc(*args: object) -> int:  # noqa: N802
+            return 0
+
+        @staticmethod
+        def resize(
+            image: np.ndarray,
+            size: tuple[int, int],
+            interpolation: int = 1,
+        ) -> np.ndarray:
+            del interpolation
+            width, height = size
+            channels = image.shape[2] if image.ndim == 3 else 1
+            return np.zeros((height, width, channels), dtype=image.dtype)
+
+    class FakeCapture:
+        def __init__(self, frames: list[np.ndarray]) -> None:
+            self.frames = frames
+            self.index = 0
+
+        def set(self, prop: int, value: float) -> bool:
+            del prop
+            del value
+            return True
+
+        def read(self) -> tuple[bool, np.ndarray | None]:
+            if self.index >= len(self.frames):
+                return False, None
+            frame = self.frames[self.index]
+            self.index += 1
+            return True, frame
+
+    extract_calls: list[tuple[int, int, int, int]] = []
+
+    def fail_if_calculate_called(*args: object, **kwargs: object) -> tuple[int, int, int, int]:
+        del args
+        del kwargs
+        raise AssertionError("person crop calculation must not run when person box is None")
+
+    def fake_extract(
+        frame: np.ndarray,
+        x: int,
+        y: int,
+        cw: int,
+        ch: int,
+    ) -> np.ndarray:
+        del frame
+        extract_calls.append((x, y, cw, ch))
+        return np.zeros((ch, cw, 3), dtype=np.uint8)
+
+    detect_serve.cv2 = FakeCv2()
+    detect_serve._calculate_person_crop_box = fail_if_calculate_called
+    detect_serve._extract_crop = fake_extract
+    record = detect_serve.ServeClipRecord(event_frame_id=3, clip_start_frame=1, clip_end_frame=1)
+    frames = [np.zeros((10, 20, 3), dtype=np.uint8)]
+    try:
+        detect_serve._write_single_serve_clip(
+            cap=FakeCapture(frames),
+            serve_clips_dir=Path("clips"),
+            index=1,
+            record=record,
+            width=20,
+            height=10,
+            fps=30.0,
+            crop_person=True,
+            crop_width=4,
+            crop_height=8,
+            frame_person_boxes=[None],
+        )
+    finally:
+        detect_serve.cv2 = original_cv2
+        detect_serve._extract_crop = original_extract_crop
+        detect_serve._calculate_person_crop_box = original_calculate_box
+
+    assert record.skipped_reason == ""
+    assert len(writer.frames) == 1
+    assert writer.frames[0].shape == (8, 4, 3)
+    assert extract_calls == [(8, 0, 4, 10)]
