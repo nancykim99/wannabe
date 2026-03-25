@@ -45,6 +45,11 @@ BBOX_MAX_TOP_DROP_RATIO = 0.35
 TORSO_CONFIDENCE_THRESHOLD = 0.20
 SERVE_CLIP_START_OFFSET_FRAMES = 70
 SERVE_CLIP_END_OFFSET_FRAMES = 20
+SERVE_CLIP_CROP_DEFAULT_WIDTH = 360
+SERVE_CLIP_CROP_DEFAULT_HEIGHT = 800
+SERVE_CLIP_ASPECT_WIDTH = 9
+SERVE_CLIP_ASPECT_HEIGHT = 20
+SERVE_CLIP_CROP_EMA_ALPHA = 0.35
 CropBox = tuple[int, int, int, int]
 
 
@@ -125,6 +130,7 @@ class FrameStepOutput:
     feature_vector: np.ndarray | None
     selected_person_box: CropBox | None
     pose_crop_box: CropBox | None
+    clip_person_box: CropBox | None
     debug_keypoints: np.ndarray | None
     yolo_mode: str
     box_status: str
@@ -168,6 +174,58 @@ def _sanitize_crop_box(
     right = max(left + 1, min(int(right), frame_width))
     bottom = max(top + 1, min(int(bottom), frame_height))
     return (left, top, right, bottom)
+
+
+def _extract_crop(frame: np.ndarray, x: int, y: int, cw: int, ch: int) -> np.ndarray:
+    if cw <= 0 or ch <= 0:
+        raise ValueError(f"crop width/height must be positive: cw={cw}, ch={ch}")
+
+    frame_height, frame_width = frame.shape[:2]
+    if frame.ndim == 2:
+        canvas = np.zeros((ch, cw), dtype=frame.dtype)
+    else:
+        canvas = np.zeros((ch, cw, frame.shape[2]), dtype=frame.dtype)
+
+    src_x1 = max(0, x)
+    src_y1 = max(0, y)
+    src_x2 = min(frame_width, x + cw)
+    src_y2 = min(frame_height, y + ch)
+    if src_x1 >= src_x2 or src_y1 >= src_y2:
+        return canvas
+
+    dst_x1 = src_x1 - x
+    dst_y1 = src_y1 - y
+    dst_x2 = dst_x1 + (src_x2 - src_x1)
+    dst_y2 = dst_y1 + (src_y2 - src_y1)
+    canvas[dst_y1:dst_y2, dst_x1:dst_x2] = frame[src_y1:src_y2, src_x1:src_x2]
+    return canvas
+
+
+def _calculate_person_crop_box(
+    person_box: CropBox,
+    frame_width: int,
+    frame_height: int,
+) -> tuple[int, int, int, int]:
+    person_left, person_top, person_right, person_bottom = _sanitize_crop_box(
+        person_box,
+        frame_width=frame_width,
+        frame_height=frame_height,
+    )
+    person_width = max(person_right - person_left, 1)
+    person_height = max(person_bottom - person_top, 1)
+    left_margin = person_width // 4
+    crop_height = max(
+        person_height * 2,
+        int(np.ceil(person_width * SERVE_CLIP_ASPECT_HEIGHT / SERVE_CLIP_ASPECT_WIDTH)),
+        1,
+    )
+    crop_width = max(
+        1,
+        int(round(crop_height * SERVE_CLIP_ASPECT_WIDTH / SERVE_CLIP_ASPECT_HEIGHT)),
+    )
+    crop_x = person_left - left_margin
+    crop_y = person_top - (person_height // 2)
+    return crop_x, crop_y, crop_width, crop_height
 
 
 def _resized_width_after_height_resize(
@@ -976,6 +1034,10 @@ def _write_single_serve_clip(
     width: int,
     height: int,
     fps: float,
+    crop_person: bool = False,
+    crop_width: int = SERVE_CLIP_CROP_DEFAULT_WIDTH,
+    crop_height: int = SERVE_CLIP_CROP_DEFAULT_HEIGHT,
+    frame_person_boxes: list[CropBox | None] | None = None,
 ) -> None:
     if cv2 is None:  # pragma: no cover - exercised only at runtime.
         raise RuntimeError("OpenCV is not available.")
@@ -992,12 +1054,22 @@ def _write_single_serve_clip(
     expected_frames = max(end - start + 1, 0)
     output_path = serve_clips_dir / f"serve_{index}_{start}_{end}.mp4"
     cap.set(cv2.CAP_PROP_POS_FRAMES, float(max(start - 1, 0)))
+    if crop_person and (crop_width <= 0 or crop_height <= 0):
+        _mark_clip_skipped(
+            record,
+            index=index,
+            reason=f"invalid_crop_size(crop_width={crop_width}, crop_height={crop_height})",
+        )
+        return
+
+    output_width = crop_width if crop_person else width
+    output_height = crop_height if crop_person else height
 
     writer = cv2.VideoWriter(
         str(output_path),
         cv2.VideoWriter_fourcc(*"mp4v"),
         fps,
-        (width, height),
+        (output_width, output_height),
     )
     if not writer.isOpened():
         writer.release()
@@ -1005,12 +1077,85 @@ def _write_single_serve_clip(
         return
 
     written_frames = 0
+    last_smoothed_crop_box: tuple[float, float, float, float] | None = None
     try:
-        for _ in range(expected_frames):
+        for frame_offset in range(expected_frames):
             ret, frame = cap.read()
             if not ret or frame is None:
                 break
-            writer.write(frame)
+
+            if crop_person:
+                frame_height, frame_width = frame.shape[:2]
+                frame_index = start - 1 + frame_offset
+                person_box: CropBox | None = None
+                if frame_person_boxes is not None and 0 <= frame_index < len(frame_person_boxes):
+                    person_box = frame_person_boxes[frame_index]
+
+                raw_crop_box: tuple[float, float, float, float]
+                if person_box is not None:
+                    raw_x, raw_y, raw_w, raw_h = _calculate_person_crop_box(
+                        person_box,
+                        frame_width=frame_width,
+                        frame_height=frame_height,
+                    )
+                    raw_crop_box = (
+                        float(raw_x),
+                        float(raw_y),
+                        float(raw_w),
+                        float(raw_h),
+                    )
+                elif last_smoothed_crop_box is not None:
+                    raw_crop_box = last_smoothed_crop_box
+                else:
+                    fallback_height = max(frame_height, 1)
+                    fallback_width = max(
+                        1,
+                        int(
+                            round(
+                                fallback_height
+                                * SERVE_CLIP_ASPECT_WIDTH
+                                / SERVE_CLIP_ASPECT_HEIGHT
+                            )
+                        ),
+                    )
+                    fallback_x = (frame_width - fallback_width) // 2
+                    fallback_y = (frame_height - fallback_height) // 2
+                    raw_crop_box = (
+                        float(fallback_x),
+                        float(fallback_y),
+                        float(fallback_width),
+                        float(fallback_height),
+                    )
+
+                if last_smoothed_crop_box is None:
+                    smoothed_crop_box = raw_crop_box
+                else:
+                    alpha = SERVE_CLIP_CROP_EMA_ALPHA
+                    prev_x, prev_y, prev_w, prev_h = last_smoothed_crop_box
+                    raw_x, raw_y, raw_w, raw_h = raw_crop_box
+                    smoothed_crop_box = (
+                        (alpha * raw_x) + ((1.0 - alpha) * prev_x),
+                        (alpha * raw_y) + ((1.0 - alpha) * prev_y),
+                        max(1.0, (alpha * raw_w) + ((1.0 - alpha) * prev_w)),
+                        max(1.0, (alpha * raw_h) + ((1.0 - alpha) * prev_h)),
+                    )
+                last_smoothed_crop_box = smoothed_crop_box
+
+                smooth_x, smooth_y, smooth_w, smooth_h = smoothed_crop_box
+                crop_x = int(round(smooth_x))
+                crop_y = int(round(smooth_y))
+                crop_w = max(1, int(round(smooth_w)))
+                crop_h = max(1, int(round(smooth_h)))
+                cropped = _extract_crop(frame, crop_x, crop_y, crop_w, crop_h)
+                frame_to_write = cv2.resize(
+                    cropped,
+                    (crop_width, crop_height),
+                    interpolation=cv2.INTER_LINEAR,
+                )
+            else:
+                frame_to_write = frame
+
+            writer.write(frame_to_write)
             written_frames += 1
     finally:
         writer.release()
@@ -1035,6 +1180,10 @@ def _export_serve_clips(
     video_path: Path,
     serve_clips_dir: Path,
     clip_records: list[ServeClipRecord],
+    crop_person: bool = False,
+    crop_width: int = SERVE_CLIP_CROP_DEFAULT_WIDTH,
+    crop_height: int = SERVE_CLIP_CROP_DEFAULT_HEIGHT,
+    frame_person_boxes: list[CropBox | None] | None = None,
 ) -> list[ServeClipRecord]:
     if cv2 is None:  # pragma: no cover - exercised only at runtime.
         raise RuntimeError("OpenCV is not available.")
@@ -1075,6 +1224,10 @@ def _export_serve_clips(
                 width=width,
                 height=height,
                 fps=fps,
+                crop_person=crop_person,
+                crop_width=crop_width,
+                crop_height=crop_height,
+                frame_person_boxes=frame_person_boxes,
             )
     finally:
         cap.release()
@@ -1088,6 +1241,10 @@ def _collect_serve_clips(
     serve_events: list[ServeEvent],
     frame_count: int,
     serve_clips_dir: Path | None,
+    crop_person: bool = False,
+    crop_width: int = SERVE_CLIP_CROP_DEFAULT_WIDTH,
+    crop_height: int = SERVE_CLIP_CROP_DEFAULT_HEIGHT,
+    frame_person_boxes: list[CropBox | None] | None = None,
 ) -> list[dict[str, Any]]:
     if serve_clips_dir is None:
         return []
@@ -1096,6 +1253,10 @@ def _collect_serve_clips(
         video_path=video_path,
         serve_clips_dir=serve_clips_dir,
         clip_records=clip_records,
+        crop_person=crop_person,
+        crop_width=crop_width,
+        crop_height=crop_height,
+        frame_person_boxes=frame_person_boxes,
     )
     return [record.to_result_dict() for record in exported_records]
 
@@ -1428,6 +1589,23 @@ def parse_args() -> argparse.Namespace:
         default="",
         help="Optional output directory for per-serve clips.",
     )
+    parser.add_argument(
+        "--crop-person",
+        action="store_true",
+        help="Enable person-centered 9:20 crop when exporting serve clips.",
+    )
+    parser.add_argument(
+        "--crop-width",
+        type=int,
+        default=SERVE_CLIP_CROP_DEFAULT_WIDTH,
+        help="Output width for cropped serve clips.",
+    )
+    parser.add_argument(
+        "--crop-height",
+        type=int,
+        default=SERVE_CLIP_CROP_DEFAULT_HEIGHT,
+        help="Output height for cropped serve clips.",
+    )
     return parser.parse_args()
 
 
@@ -1601,11 +1779,13 @@ def _process_single_frame(
     if box_status in {"pose_reject", "hold_pose_invalid"}:
         counters.pose_rejected_frames += 1
 
+    clip_person_box = selected_person_box if selected_person_box is not None else pose_crop_box
     detector.update(frame_id=frame_id, feature_vector=feature_vector)
     return FrameStepOutput(
         feature_vector=feature_vector,
         selected_person_box=selected_person_box,
         pose_crop_box=pose_crop_box,
+        clip_person_box=clip_person_box,
         debug_keypoints=debug_keypoints,
         yolo_mode=yolo_mode,
         box_status=box_status,
@@ -1657,6 +1837,10 @@ def _build_final_result(
     counters: DetectionCounters,
     left_handed: bool,
     input_scale: str,
+    crop_person: bool,
+    crop_width: int,
+    crop_height: int,
+    frame_person_boxes: list[CropBox | None],
 ) -> dict[str, Any]:
     result = detector.to_result(
         video_path=paths.video_path,
@@ -1683,6 +1867,10 @@ def _build_final_result(
         serve_events=detector.serve_events,
         frame_count=counters.frame_count,
         serve_clips_dir=paths.serve_clips_dir,
+        crop_person=crop_person,
+        crop_width=crop_width,
+        crop_height=crop_height,
+        frame_person_boxes=frame_person_boxes,
     )
     return result
 
@@ -1694,6 +1882,10 @@ def run_detection(args: argparse.Namespace) -> dict[str, Any]:
     runtime = _init_runtime_components(paths=paths, args=args)
     counters = DetectionCounters()
     tracking_state = TrackingState()
+    frame_person_boxes: list[CropBox | None] = []
+    crop_person = bool(getattr(args, "crop_person", False))
+    crop_width = int(getattr(args, "crop_width", SERVE_CLIP_CROP_DEFAULT_WIDTH))
+    crop_height = int(getattr(args, "crop_height", SERVE_CLIP_CROP_DEFAULT_HEIGHT))
 
     try:
         while runtime.cap.isOpened():
@@ -1713,6 +1905,7 @@ def run_detection(args: argparse.Namespace) -> dict[str, Any]:
                 input_scale=args.input_scale,
                 left_handed=args.left_handed,
             )
+            frame_person_boxes.append(frame_output.clip_person_box)
             _write_debug_outputs(
                 frame,
                 frame_id=counters.frame_count,
@@ -1734,6 +1927,10 @@ def run_detection(args: argparse.Namespace) -> dict[str, Any]:
         counters=counters,
         left_handed=args.left_handed,
         input_scale=args.input_scale,
+        crop_person=crop_person,
+        crop_width=crop_width,
+        crop_height=crop_height,
+        frame_person_boxes=frame_person_boxes,
     )
     paths.json_out.parent.mkdir(parents=True, exist_ok=True)
     paths.json_out.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
