@@ -1887,7 +1887,7 @@ def _process_single_frame(
     if box_status in {"pose_reject", "hold_pose_invalid"}:
         counters.pose_rejected_frames += 1
 
-    clip_person_box = selected_person_box if selected_person_box is not None else pose_crop_box
+    clip_person_box = pose_crop_box
     detector.update(frame_id=frame_id, feature_vector=feature_vector)
     return FrameStepOutput(
         feature_vector=feature_vector,
