@@ -9,6 +9,8 @@ const NUM_BOXES = 8400;
 const PERSON_ROW = 4;
 /** 프레임 스코어 산정에 사용할 최소 bbox 면적 (normalized) */
 const MIN_PERSON_AREA = 0.01;
+/** 사람 bbox의 최대 가로세로 비율 (width/height). 사람은 세로가 더 길어야 한다 */
+const MAX_PERSON_ASPECT_RATIO = 1.0;
 
 export type RawDetection = {
   x1: number; // normalized [0, 1]
@@ -93,6 +95,9 @@ export function parsePersonDetections(output: Float32Array, confThreshold = 0.25
     const cy = output[1 * NUM_BOXES + j];
     const w = output[2 * NUM_BOXES + j];
     const h = output[3 * NUM_BOXES + j];
+
+    // 사람 bbox는 세로가 가로보다 길어야 함 (텐트·간판 등 오탐 제거)
+    if (h <= 0 || w / h > MAX_PERSON_ASPECT_RATIO) continue;
 
     detections.push({
       x1: Math.max(0, cx - w / 2),
@@ -181,17 +186,27 @@ export function scoreFrame(detections: RawDetection[]): number {
 
 // ─── 크롭 ─────────────────────────────────────────────────────────────────────
 
-/** 원본 프레임에서 감지된 사람 bbox 영역을 크롭하여 로컬 URI를 반환한다 */
+/** 원본 프레임에서 감지된 사람 bbox 영역을 크롭하여 로컬 URI를 반환한다.
+ *  YOLO bbox는 머리를 자주 놓치므로 상단에 추가 패딩을 적용한다. */
 export async function cropPersonImage(
   frameUri: string,
   det: RawDetection,
   frameWidth: number,
   frameHeight: number,
 ): Promise<string> {
-  const originX = Math.round(det.x1 * frameWidth);
-  const originY = Math.round(det.y1 * frameHeight);
-  const width = Math.max(1, Math.round((det.x2 - det.x1) * frameWidth));
-  const height = Math.max(1, Math.round((det.y2 - det.y1) * frameHeight));
+  const bboxW = (det.x2 - det.x1) * frameWidth;
+  const bboxH = (det.y2 - det.y1) * frameHeight;
+
+  const padX = bboxW * 0.5;
+  const padTop = bboxH * 0.8; // 머리 포함을 위해 상단 80%
+  const padBottom = bboxH * 0.5; // 발 포함을 위해 하단 50%
+
+  const originX = Math.max(0, Math.round(det.x1 * frameWidth - padX));
+  const originY = Math.max(0, Math.round(det.y1 * frameHeight - padTop));
+  const x2 = Math.min(frameWidth, Math.round(det.x2 * frameWidth + padX));
+  const y2 = Math.min(frameHeight, Math.round(det.y2 * frameHeight + padBottom));
+  const width = Math.max(1, x2 - originX);
+  const height = Math.max(1, y2 - originY);
 
   const { uri } = await ImageManipulator.manipulateAsync(
     frameUri,

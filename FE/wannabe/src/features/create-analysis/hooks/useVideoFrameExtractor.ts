@@ -5,6 +5,8 @@ import * as VideoThumbnails from 'expo-video-thumbnails';
 export type ExtractedFrame = {
   uri: string;
   timeMs: number;
+  width: number;
+  height: number;
 };
 
 type FrameExtractionState = {
@@ -78,7 +80,14 @@ export function useVideoFrameExtractor(
         );
 
         if (!cancelled) {
-          setFrames(results.map((r, i) => ({ uri: r.uri, timeMs: timestamps[i] })));
+          setFrames(
+            results.map((r, i) => ({
+              uri: r.uri,
+              timeMs: timestamps[i],
+              width: r.width,
+              height: r.height,
+            })),
+          );
         }
       } catch (err) {
         if (!cancelled) {
