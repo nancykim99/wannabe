@@ -184,6 +184,47 @@ def slow_video(
     )
 
 
+def normalize_video_fps(
+    input_path: Path,
+    output_path: Path,
+    *,
+    target_fps: float,
+) -> VideoMetadata:
+    """영상 FPS를 지정한 값으로 정규화한 결과를 반환한다."""
+    if target_fps <= 0:
+        raise RuntimeError(f"Invalid normalize target fps: {target_fps}")
+
+    run_media_command(
+        [
+            "ffmpeg",
+            "-y",
+            "-i",
+            str(input_path),
+            "-vf",
+            f"fps={target_fps:.6f}",
+            "-an",
+            "-c:v",
+            "libx264",
+            "-crf",
+            "18",
+            str(output_path),
+        ],
+        description=f"fps normalize for {input_path.name}",
+    )
+    metadata = read_video_metadata(output_path)
+    output_size_kb = output_path.stat().st_size // 1024 if output_path.exists() else -1
+    logger.info(
+        "FPS normalize completed: input_path=%s output_path=%s "
+        "target_fps=%.3f actual_fps=%.3f size_kb=%d",
+        input_path,
+        output_path,
+        target_fps,
+        metadata.fps,
+        output_size_kb,
+    )
+    return metadata
+
+
 def file_size_kb(path: Path) -> int:
     """logging에 사용할 파일 크기를 KB 단위로 반환한다."""
     return os.path.getsize(path) // 1024
