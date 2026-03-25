@@ -6,7 +6,7 @@ from uuid import UUID
 
 import httpx
 
-from ai.apps.serve_pose.schemas import ClipUploadForm
+from ai.apps.serve_pose.schemas import ClipUploadForm, TotalAnalysisCompletePayload
 from ai.core.config import get_settings
 
 UPLOAD_TYPE_SUB = "SUB"
@@ -397,6 +397,40 @@ class ServePoseUploadClient:
             path="/api/v1/videos/upload-complete",
             headers=self._auth_headers(),
             json_payload=request_payload,
+        )
+        self._assert_envelope_ok(response_payload)
+
+    async def notify_total_analysis_complete(
+        self,
+        *,
+        total_analysis_id: UUID,
+        payload: TotalAnalysisCompletePayload,
+    ) -> None:
+        """total 분석 완료 상태를 BE에 통보한다.
+
+        간단 설명:
+            전체 total 분석의 성공/실패 상태를 BE `complete` API로 전달한다.
+
+        목적:
+            BE가 total_analysis 상태를 최종 확정할 수 있도록 완료 이벤트를 동기화한다.
+
+        Args:
+            total_analysis_id: 완료 통보 대상 total 분석 ID.
+            payload: 완료 상태와 진행률/오류 메시지를 담은 요청 본문 모델.
+
+        Returns:
+            None: 상태 통보 요청만 수행한다.
+
+        Raises:
+            httpx.HTTPStatusError: BE API가 2xx가 아닌 상태 코드를 반환하면 발생한다.
+            ValueError: 응답 JSON 구조가 공통 envelope 형식이 아니면 발생한다.
+            RuntimeError: API 응답 envelope의 `status/code` 검증에 실패하면 발생한다.
+        """
+        response_payload = await self._request_json(
+            method="POST",
+            path=f"/api/v1/analyses/total/{total_analysis_id}/complete",
+            headers=self._auth_headers(),
+            json_payload=payload.model_dump(),
         )
         self._assert_envelope_ok(response_payload)
 

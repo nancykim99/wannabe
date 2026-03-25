@@ -7,10 +7,10 @@ spring:
   # JPA 공통
   jpa:
     open-in-view: false       # 성능 이슈 방지 (OSIV 끄기)
-    show-sql: true
+    show-sql: false
     properties:
       hibernate:
-        format_sql: true
+        format_sql: false
 
   # Jackson 공통 (LocalDateTime 직렬화)
   jackson:

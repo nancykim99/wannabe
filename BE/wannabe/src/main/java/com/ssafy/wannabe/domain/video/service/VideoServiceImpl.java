@@ -103,6 +103,8 @@ public class VideoServiceImpl implements VideoService {
 			.user(user)
 			.wannabe(wannabe)
 			.fileName(request.fileName())
+			.analysisName(request.analysisName())
+			.recordedAt(request.recordedAt())
 			.s3Bucket(totalBucket)
 			.s3Key("pending")
 			.contentType(CONTENT_TYPE)
@@ -150,7 +152,7 @@ public class VideoServiceImpl implements VideoService {
 			.s3Bucket(subBucket)
 			.s3Key("pending")
 			.contentType(CONTENT_TYPE)
-			.bestWorst(request.bestWorst())
+			.bestWorst(BestWorst.NORMAL)
 			.build();
 
 		subAnalysisRepository.save(subAnalyses);
@@ -295,7 +297,7 @@ public class VideoServiceImpl implements VideoService {
 
 	private VideoDownloadResponse generateUserDownloadPresignedUrl(UUID videoId) {
 		SubAnalyses subAnalyses = subAnalysisRepository
-			.findFirstByTotalAnalysisIdAndBestWorst(videoId, BestWorst.BEST1)
+			.findById(videoId)  // videoId = subAnalysisId
 			.orElseThrow(() -> new BusinessException(ErrorCode.SUB_ANALYSIS_NOT_FOUND));
 
 		PresignedGetObjectRequest presigned = generateGetPresignedUrl(subBucket, subAnalyses.getS3Key());

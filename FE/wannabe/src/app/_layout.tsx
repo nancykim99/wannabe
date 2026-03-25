@@ -1,6 +1,8 @@
+import { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Stack } from 'expo-router';
+import { Stack, useRouter, useSegments } from 'expo-router';
 import BottomNavBar from '@/shared/ui/bottom-nav/BottomNavBar';
+import { useAuthStore } from '@/shared/store/authStore';
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#0A0F1E' },
@@ -8,6 +10,28 @@ const styles = StyleSheet.create({
 });
 
 export default function RootLayout() {
+  const { isLoggedIn, isInitialized, initAuth } = useAuthStore();
+  const segments = useSegments();
+  const router = useRouter();
+
+  // 앱 시작 시 AsyncStorage에서 로그인 상태 복원
+
+  useEffect(() => {
+    initAuth();
+  }, []);
+
+  useEffect(() => {
+    if (!isInitialized) return;
+    const onLoginScreen = segments[0] === 'login';
+    if (!isLoggedIn && !onLoginScreen) {
+      router.replace('/login'); // 미로그인 → 로그인 화면으로 강제 이동
+    } else if (isLoggedIn && onLoginScreen) {
+      router.replace('/analyses'); // 이미 로그인 상태 → 분석 목록으로 이동
+    }
+  }, [isLoggedIn, isInitialized]);
+
+  if (!isInitialized) return null;
+
   return (
     // 전체 화면을 세로로 분할: 상단 Stack(화면 영역) + 하단 BottomNavBar(고정)
     <View style={styles.container}>
@@ -16,6 +40,7 @@ export default function RootLayout() {
       <View style={styles.stack}>
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#0A0F1E' } }}>
           <Stack.Screen name="index" />
+          <Stack.Screen name="login/index" />
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="analyses/index" />
           <Stack.Screen name="analyses/[analysisId]/index" />
