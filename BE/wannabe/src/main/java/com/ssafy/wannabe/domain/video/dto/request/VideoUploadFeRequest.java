@@ -1,5 +1,6 @@
 package com.ssafy.wannabe.domain.video.dto.request;
 
+import java.time.LocalDateTime;
 import java.util.UUID;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -17,6 +18,16 @@ public record VideoUploadFeRequest(
 	@JsonProperty("file_name")
 	@Schema(description = "업로드할 파일명 (확장자 포함)", example = "my_swing.mp4")
 	String fileName,
+
+	@NotBlank(message = "analysis_name은 필수입니다")
+	@JsonProperty("analysis_name")
+	@Schema(description = "분석 이름", example = "2026년 3월 연습 서브")
+	String analysisName,
+
+	@NotNull(message = "recorded_at은 필수입니다")
+	@JsonProperty("recorded_at")
+	@Schema(description = "영상 촬영 일시", example = "2026-03-25T14:30:00")
+	LocalDateTime recordedAt,
 
 	@NotNull(message = "wannabe_id는 필수입니다")
 	@JsonProperty("wannabe_id")

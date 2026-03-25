@@ -70,6 +70,9 @@ public class SubAnalyses extends BaseEntity {
 	@Column(nullable = false)
 	private BestWorst bestWorst;
 
+	@Column
+	private Double totalScore;
+
 	@Builder
 	public SubAnalyses(TotalAnalyses totalAnalysis,
 		String fileName, String s3Bucket, String s3Key, String contentType,
@@ -98,6 +101,32 @@ public class SubAnalyses extends BaseEntity {
 	public void succeed(JsonNode resultJson) {
 		this.status = AnalysisStatus.SUCCEEDED;
 		this.resultJson = resultJson;
+		this.totalScore = extractTotalScore(resultJson);
+	}
+
+	/**
+	 * result_json 에서 similarity.total_score 를 추출한다.
+	 * 구조: { "similarity": { "total_score": 27.65 } }
+	 *
+	 * @param resultJson AI 분석 결과 JSON
+	 * @return total_score 값, 없으면 null
+	 */
+	private Double extractTotalScore(JsonNode resultJson) {
+		if (resultJson == null) {
+			return null;
+		}
+
+		JsonNode similarityNode = resultJson.get("similarity");
+		if (similarityNode == null || similarityNode.isNull()) {
+			return null;
+		}
+
+		JsonNode totalScoreNode = similarityNode.get("total_score");
+		if (totalScoreNode == null || totalScoreNode.isNull()) {
+			return null;
+		}
+
+		return totalScoreNode.asDouble();
 	}
 
 	public void fail(String errorMsg) {
@@ -111,5 +140,9 @@ public class SubAnalyses extends BaseEntity {
 
 	public void updateS3Key(String s3Key) {
 		this.s3Key = s3Key;
+	}
+
+	public void updateBestWorst(BestWorst bestWorst) {
+		this.bestWorst = bestWorst;
 	}
 }

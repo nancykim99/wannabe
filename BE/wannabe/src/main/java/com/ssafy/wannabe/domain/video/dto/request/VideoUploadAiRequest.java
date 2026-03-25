@@ -3,7 +3,6 @@ package com.ssafy.wannabe.domain.video.dto.request;
 import java.util.UUID;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.ssafy.wannabe.domain.analysis.entity.enums.BestWorst;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Min;
@@ -22,11 +21,6 @@ public record VideoUploadAiRequest(
 	@JsonProperty("total_analysis_id")
 	@Schema(description = "연결할 TotalAnalyses UUID")
 	UUID totalAnalysisId,
-
-	@NotNull(message = "best_worst는 필수입니다")
-	@JsonProperty("best_worst")
-	@Schema(description = "베스트/워스트 구분", allowableValues = {"BEST1", "BEST2", "BEST3", "WORST1", "WORST2", "WORST3"})
-	BestWorst bestWorst,
 
 	@NotNull(message = "part_count는 필수입니다")
 	@Min(value = 1, message = "part_count는 1 이상이어야 합니다")

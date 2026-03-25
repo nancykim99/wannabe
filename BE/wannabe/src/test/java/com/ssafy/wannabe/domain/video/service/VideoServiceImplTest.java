@@ -7,6 +7,7 @@ import static org.mockito.BDDMockito.*;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.time.LocalDateTime;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -30,8 +31,6 @@ import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisUploadInfo;
 import com.ssafy.wannabe.domain.analysis.dto.response.TotalAnalysisUploadInfo;
 import com.ssafy.wannabe.domain.analysis.entity.SubAnalyses;
 import com.ssafy.wannabe.domain.analysis.entity.TotalAnalyses;
-import com.ssafy.wannabe.domain.analysis.entity.enums.AnalysisStatus;
-import com.ssafy.wannabe.domain.analysis.entity.enums.BestWorst;
 import com.ssafy.wannabe.domain.analysis.repository.SubAnalysisRepository;
 import com.ssafy.wannabe.domain.analysis.repository.TotalAnalysisRepository;
 import com.ssafy.wannabe.domain.analysis.service.AnalysisService;
@@ -43,7 +42,6 @@ import com.ssafy.wannabe.domain.video.dto.request.VideoUploadCompleteRequest.Upl
 import com.ssafy.wannabe.domain.video.dto.request.VideoUploadFeRequest;
 import com.ssafy.wannabe.domain.video.dto.response.VideoUploadCompleteResponse;
 import com.ssafy.wannabe.domain.video.dto.response.VideoUploadResponse;
-import com.ssafy.wannabe.domain.video.repository.VideoRepository;
 import com.ssafy.wannabe.domain.wannabe.entity.Wannabe;
 import com.ssafy.wannabe.domain.wannabe.repository.WannabeRepository;
 
@@ -65,8 +63,6 @@ public
 @DisplayName("VideoServiceImpl 단위 테스트")
 class VideoServiceImplTest {
 
-	@Mock
-	private VideoRepository videoRepository;
 	@Mock
 	private UserRepository userRepository;
 	@Mock
@@ -102,6 +98,8 @@ class VideoServiceImplTest {
 	private static final String SUB_S3_KEY = SUB_ID + "/clip_best1.mp4";
 	private static final String CALLBACK_URL = "http://be-server:8080";
 	private static final String PRESIGNED_URL = "http://minio/bucket/key?X-Amz-Signature=mock";
+	private static final String ANALYSIS_NAME = "테스트 분석";
+	private static final LocalDateTime RECORDED_AT = LocalDateTime.of(2026, 3, 25, 14, 30, 0);
 
 	private static final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -153,7 +151,7 @@ class VideoServiceImplTest {
 					.willReturn(presignedPart);
 
 				VideoUploadResponse response = videoService.startFeMultipartUpload(
-					USER_ID, new VideoUploadFeRequest(FILE_NAME, WANNABE_ID, 3, null)
+					USER_ID, new VideoUploadFeRequest(FILE_NAME, ANALYSIS_NAME, RECORDED_AT, WANNABE_ID, 3, null)
 				);
 
 				assertThat(response.analysisId()).isEqualTo(TOTAL_ID);
@@ -190,7 +188,7 @@ class VideoServiceImplTest {
 					.willReturn(presignedPart);
 
 				videoService.startFeMultipartUpload(
-					USER_ID, new VideoUploadFeRequest(FILE_NAME, WANNABE_ID, 3, null)
+					USER_ID, new VideoUploadFeRequest(FILE_NAME, ANALYSIS_NAME, RECORDED_AT, WANNABE_ID, 3, null)
 				);
 
 				ArgumentCaptor<CreateMultipartUploadRequest> captor =
@@ -212,7 +210,7 @@ class VideoServiceImplTest {
 				given(userRepository.findById(USER_ID)).willReturn(Optional.empty());
 
 				assertThatThrownBy(() -> videoService.startFeMultipartUpload(
-					USER_ID, new VideoUploadFeRequest(FILE_NAME, WANNABE_ID, 3, null)))
+					USER_ID, new VideoUploadFeRequest(FILE_NAME, ANALYSIS_NAME, RECORDED_AT, WANNABE_ID, 3, null)))
 					.isInstanceOf(BusinessException.class)
 					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.USER_NOT_FOUND));
@@ -227,7 +225,7 @@ class VideoServiceImplTest {
 				given(wannabeRepository.findById(WANNABE_ID)).willReturn(Optional.empty());
 
 				assertThatThrownBy(() -> videoService.startFeMultipartUpload(
-					USER_ID, new VideoUploadFeRequest(FILE_NAME, WANNABE_ID, 3, null)))
+					USER_ID, new VideoUploadFeRequest(FILE_NAME, ANALYSIS_NAME, RECORDED_AT, WANNABE_ID, 3, null)))
 					.isInstanceOf(BusinessException.class)
 					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.WANNABE_NOT_FOUND));
@@ -252,7 +250,7 @@ class VideoServiceImplTest {
 					.willThrow(new RuntimeException("S3 error"));
 
 				assertThatThrownBy(() -> videoService.startFeMultipartUpload(
-					USER_ID, new VideoUploadFeRequest(FILE_NAME, WANNABE_ID, 3, null)))
+					USER_ID, new VideoUploadFeRequest(FILE_NAME, ANALYSIS_NAME, RECORDED_AT, WANNABE_ID, 3, null)))
 					.isInstanceOf(BusinessException.class)
 					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.S3_PRESIGN_FAILED));
@@ -296,7 +294,7 @@ class VideoServiceImplTest {
 					.willReturn(presignedPart);
 
 				VideoUploadResponse response = videoService.startAiMultipartUpload(
-					new VideoUploadAiRequest(FILE_NAME, TOTAL_ID, BestWorst.BEST1, 3)
+					new VideoUploadAiRequest(FILE_NAME, TOTAL_ID, 3)
 				);
 
 				assertThat(response.analysisId()).isEqualTo(SUB_ID);
@@ -304,39 +302,6 @@ class VideoServiceImplTest {
 				assertThat(response.s3Key()).isEqualTo(SUB_ID + "/" + FILE_NAME);
 				assertThat(response.uploadId()).isEqualTo("mock-upload-id");
 				assertThat(response.parts()).hasSize(3);
-			}
-
-			@Test
-			@DisplayName("SubAnalyses 에 bestWorst 값이 올바르게 저장된다")
-			void aiUpload_correctBestWorst() throws Exception {
-				given(totalAnalysisRepository.findById(TOTAL_ID))
-					.willReturn(Optional.of(buildTotalAnalyses()));
-
-				doAnswer(inv -> {
-					SubAnalyses sa = inv.getArgument(0);
-					ReflectionTestUtils.setField(sa, "id", SUB_ID);
-					return sa;
-				}).when(subAnalysisRepository).save(any(SubAnalyses.class));
-
-				CreateMultipartUploadResponse createResponse = CreateMultipartUploadResponse.builder()
-					.uploadId("mock-upload-id")
-					.build();
-				given(s3Client.createMultipartUpload(any(CreateMultipartUploadRequest.class)))
-					.willReturn(createResponse);
-
-				PresignedUploadPartRequest presignedPart = mock(PresignedUploadPartRequest.class);
-				given(presignedPart.url()).willReturn(java.net.URI.create(PRESIGNED_URL).toURL());
-				given(s3Presigner.presignUploadPart(any(UploadPartPresignRequest.class)))
-					.willReturn(presignedPart);
-
-				videoService.startAiMultipartUpload(
-					new VideoUploadAiRequest(FILE_NAME, TOTAL_ID, BestWorst.BEST2, 3)
-				);
-
-				ArgumentCaptor<SubAnalyses> captor = ArgumentCaptor.forClass(SubAnalyses.class);
-				verify(subAnalysisRepository).save(captor.capture());
-				assertThat(captor.getValue().getBestWorst()).isEqualTo(BestWorst.BEST2);
-				assertThat(captor.getValue().getStatus()).isEqualTo(AnalysisStatus.QUEUED);
 			}
 		}
 
@@ -350,7 +315,7 @@ class VideoServiceImplTest {
 				given(totalAnalysisRepository.findById(TOTAL_ID)).willReturn(Optional.empty());
 
 				assertThatThrownBy(() -> videoService.startAiMultipartUpload(
-					new VideoUploadAiRequest(FILE_NAME, TOTAL_ID, BestWorst.BEST1, 3)))
+					new VideoUploadAiRequest(FILE_NAME, TOTAL_ID, 3)))
 					.isInstanceOf(BusinessException.class)
 					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.TOTAL_ANALYSIS_NOT_FOUND));
@@ -374,7 +339,7 @@ class VideoServiceImplTest {
 					.willThrow(new RuntimeException("S3 error"));
 
 				assertThatThrownBy(() -> videoService.startAiMultipartUpload(
-					new VideoUploadAiRequest(FILE_NAME, TOTAL_ID, BestWorst.BEST1, 3)))  // ← 여기서 닫아야 함
+					new VideoUploadAiRequest(FILE_NAME, TOTAL_ID, 3)))  // ← 여기서 닫아야 함
 					.isInstanceOf(BusinessException.class)
 					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.S3_PRESIGN_FAILED));
