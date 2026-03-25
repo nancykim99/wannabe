@@ -297,7 +297,7 @@ public class VideoServiceImpl implements VideoService {
 
 	private VideoDownloadResponse generateUserDownloadPresignedUrl(UUID videoId) {
 		SubAnalyses subAnalyses = subAnalysisRepository
-			.findFirstByTotalAnalysisIdAndBestWorst(videoId, BestWorst.NORMAL)
+			.findById(videoId)  // videoId = subAnalysisId
 			.orElseThrow(() -> new BusinessException(ErrorCode.SUB_ANALYSIS_NOT_FOUND));
 
 		PresignedGetObjectRequest presigned = generateGetPresignedUrl(subBucket, subAnalyses.getS3Key());
