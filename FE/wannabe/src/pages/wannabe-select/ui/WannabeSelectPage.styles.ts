@@ -1,10 +1,11 @@
 import { StyleSheet } from 'react-native';
+import { colors } from '@/shared/constants/colors';
 
 export const styles = StyleSheet.create({
   container: {
     flex: 1,
     position: 'relative',
-    backgroundColor: '#0A0F1E',
+    backgroundColor: colors.background,
   },
   content: {
     position: 'absolute',
@@ -19,7 +20,7 @@ export const styles = StyleSheet.create({
   subtitle: {
     fontSize: 16,
     fontWeight: '500',
-    color: '#FFFFFF',
+    color: colors.white,
     textAlign: 'center',
     marginBottom: 28,
   },
@@ -33,7 +34,7 @@ export const styles = StyleSheet.create({
     zIndex: 2,
   },
   analyzeButton: {
-    backgroundColor: '#E6FF3F',
+    backgroundColor: colors.accent,
     borderRadius: 12,
     paddingVertical: 18,
     alignItems: 'center',
@@ -41,7 +42,7 @@ export const styles = StyleSheet.create({
   analyzeButtonText: {
     fontSize: 18,
     fontWeight: '700',
-    color: '#0A0F1E',
+    color: colors.background,
   },
   loader: {
     flex: 1,

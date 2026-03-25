@@ -19,26 +19,29 @@ type UseWannabeListResult = {
 };
 
 export function useWannabeList(): UseWannabeListResult {
-  const userId = useAuthStore((s) => s.userId);
+  const isLoggedIn = useAuthStore((s) => s.isLoggedIn);
   const [wannabeList, setWannabeList] = useState<WannabeItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
 
   useEffect(() => {
-    if (!userId) return;
+    if (!isLoggedIn) return;
 
     let cancelled = false;
 
     const load = async () => {
-      console.log('[WANNABE] userId:', userId);
+      // TODO: 배포 전 삭제
+      console.log('[WANNABE] 목록 로딩 시작');
       setIsLoading(true);
       try {
-        const data = await fetchWannabeList(userId);
+        const data = await fetchWannabeList();
+        // TODO: 배포 전 삭제
         console.log('[WANNABE] 응답:', JSON.stringify(data, null, 2));
         if (!cancelled) {
           setWannabeList(data.map(toWannabeItem));
         }
       } catch (err) {
+        // TODO: 배포 전 삭제
         console.log('[WANNABE] 에러:', err);
         if (!cancelled) {
           setError(err instanceof Error ? err : new Error('워너비 목록을 불러오지 못했습니다.'));
@@ -54,7 +57,7 @@ export function useWannabeList(): UseWannabeListResult {
     return () => {
       cancelled = true;
     };
-  }, [userId]);
+  }, [isLoggedIn]);
 
   return { wannabeList, isLoading, error };
 }
