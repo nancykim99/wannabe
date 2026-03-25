@@ -103,6 +103,8 @@ public class VideoServiceImpl implements VideoService {
 			.user(user)
 			.wannabe(wannabe)
 			.fileName(request.fileName())
+			.analysisName(request.analysisName())
+			.recordedAt(request.recordedAt())
 			.s3Bucket(totalBucket)
 			.s3Key("pending")
 			.contentType(CONTENT_TYPE)
@@ -150,7 +152,6 @@ public class VideoServiceImpl implements VideoService {
 			.s3Bucket(subBucket)
 			.s3Key("pending")
 			.contentType(CONTENT_TYPE)
-			.bestWorst(request.bestWorst())
 			.build();
 
 		subAnalysisRepository.save(subAnalyses);

@@ -83,10 +83,12 @@ public class VideoController {
 					summary = "X-User-Id 헤더와 함께 사용",
 					value = """
 						{
-						  "file_name": "my_swing.mp4",
-						  "wannabe_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
-						  "part_count": 5,
-						  "player_info": { "serve_start_time": 1.23, "player_index": 0 }
+						"file_name": "my_swing.mp4",
+						 "analysis_name": "2026년 3월 연습 서브",
+						 "recorded_at": "2026-03-25T14:30:00",
+						 "wannabe_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+						 "part_count": 5,
+						 "player_info": { "serve_start_time": 1.23, "player_index": 0 }
 						}"""
 				),
 				@ExampleObject(

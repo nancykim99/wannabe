@@ -87,18 +87,19 @@ public class TotalAnalyses extends BaseEntity {
 
 	@Builder
 	public TotalAnalyses(User user, Wannabe wannabe,
-		String fileName, String s3Bucket, String s3Key, String contentType) {
+		String fileName, String analysisName, LocalDateTime recordedAt,
+		String s3Bucket, String s3Key, String contentType) {
 		this.user = user;
 		this.wannabe = wannabe;
 		this.status = AnalysisStatus.QUEUED;
 		this.progressPct = 0;
 		this.retryCount = 0;
 		this.fileName = fileName;
-		this.analysisName = fileName;
+		this.analysisName = analysisName;
 		this.s3Bucket = s3Bucket;
 		this.s3Key = s3Key;
 		this.contentType = contentType;
-		this.recordedAt = LocalDateTime.now();
+		this.recordedAt = recordedAt;
 	}
 
 	public void startUpload() {
