@@ -2,12 +2,12 @@ import { View, Text, TouchableOpacity, Image } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
+import { useVideoUpload } from '@/features/create-analysis/hooks/useVideoUpload';
 import { ACCENT, styles } from './UploadPage.styles';
 
 export default function UploadPage() {
   const insets = useSafeAreaInsets();
-  // TODO: 갤러리 연동 브랜치에서 구현 예정
-  const pickVideo = () => {};
+  const { pickVideo } = useVideoUpload();
 
   return (
     <View style={styles.container}>
