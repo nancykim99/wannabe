@@ -1,6 +1,7 @@
 import React from 'react';
-import { Dimensions, StyleSheet, Text } from 'react-native';
+import { Dimensions, Text } from 'react-native';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
+import { styles } from './JointHighlightTag.styles';
 
 type Props = {
   jointName: string;
@@ -29,21 +30,3 @@ export default function JointHighlightTag({ jointName }: Props) {
     </Animated.View>
   );
 }
-
-const styles = StyleSheet.create({
-  tag: {
-    position: 'absolute',
-    backgroundColor: 'rgba(239, 68, 68, 0.9)',
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderRadius: 10,
-    zIndex: 50,
-    minWidth: 120,
-    alignItems: 'center',
-  },
-  tagText: {
-    color: '#fff',
-    fontSize: 13,
-    fontWeight: 'bold',
-  },
-});

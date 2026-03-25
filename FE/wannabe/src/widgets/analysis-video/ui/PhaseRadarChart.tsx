@@ -1,4 +1,5 @@
-import { StyleSheet, View, Text } from 'react-native';
+import { View, Text } from 'react-native';
+import { styles } from './PhaseRadarChart.styles';
 import { Canvas, Line, Path, Skia, vec } from '@shopify/react-native-skia';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import type { AnalysisSimilarityDto } from '@/entities/analysis/types/analysis';
@@ -70,27 +71,3 @@ export default function PhaseRadarChart({ similarity, currentPhase }: Props) {
     </Animated.View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    position: 'absolute',
-    bottom: 120, // Above seek bar
-    right: 20,
-    backgroundColor: 'rgba(15, 23, 42, 0.8)',
-    padding: 12,
-    borderRadius: 12,
-    alignItems: 'center',
-    zIndex: 20,
-  },
-  title: {
-    color: '#fff',
-    fontSize: 12,
-    fontWeight: 'bold',
-    marginBottom: 4,
-    textTransform: 'uppercase',
-  },
-  chartBox: {
-    width: CHART_SIZE,
-    height: CHART_SIZE,
-  },
-});

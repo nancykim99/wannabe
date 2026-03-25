@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { StyleSheet, Text } from 'react-native';
+import { Text } from 'react-native';
+import { styles } from './PhaseWarningAlert.styles';
 import Animated, { FadeInRight, FadeOutRight } from 'react-native-reanimated';
 import type { AnalysisSimilarityDto } from '@/entities/analysis/types/analysis';
 
@@ -52,25 +53,3 @@ export default function PhaseWarningAlert({ currentPhase, similarity }: Props) {
     </Animated.View>
   );
 }
-
-const styles = StyleSheet.create({
-  card: {
-    position: 'absolute',
-    top: '40%',
-    right: 20,
-    backgroundColor: 'rgba(239, 68, 68, 0.95)',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderRadius: 8,
-    maxWidth: 220,
-    zIndex: 20,
-    borderWidth: 1,
-    borderColor: '#fca5a5',
-  },
-  text: {
-    color: '#fff',
-    fontWeight: 'bold',
-    fontSize: 14,
-    lineHeight: 22,
-  },
-});

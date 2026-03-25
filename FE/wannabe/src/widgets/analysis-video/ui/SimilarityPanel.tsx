@@ -3,7 +3,8 @@ import type { AnalysisPhaseDto } from '@/entities/analysis/types/analysis';
 import { buildPhaseRanges } from '@/entities/analysis/lib/phaseRanges';
 import { findAngleDiffsAtTime } from '@/features/analysis-detail/hooks/useFrameAngleDiffs';
 import { useMemo } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
+import { styles } from './SimilarityPanel.styles';
 import Animated, { SlideInRight, SlideOutRight } from 'react-native-reanimated';
 
 type Props = {
@@ -120,65 +121,3 @@ export default function SimilarityPanel({
     </Animated.View>
   );
 }
-
-const styles = StyleSheet.create({
-  panel: {
-    position: 'absolute',
-    top: 358,
-    right: 8,
-    width: 180,
-    height: 250,
-    backgroundColor: 'rgba(15, 23, 42, 0.55)',
-    borderRadius: 14,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    zIndex: 20,
-  },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 10,
-  },
-  phaseText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: 'bold',
-  },
-  gradeText: {
-    fontSize: 16,
-    fontWeight: 'bold',
-  },
-  barList: {
-    flex: 1,
-    justifyContent: 'space-evenly',
-  },
-  barRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  barLabel: {
-    color: '#cbd5e1',
-    fontSize: 11,
-    width: 56,
-  },
-  barTrack: {
-    flex: 1,
-    height: 8,
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-    borderRadius: 4,
-    overflow: 'hidden',
-  },
-  barFill: {
-    height: '100%',
-    borderRadius: 4,
-  },
-  barValue: {
-    color: '#fff',
-    fontSize: 11,
-    fontWeight: '600',
-    width: 36,
-    textAlign: 'right',
-  },
-});

@@ -2,8 +2,9 @@ import type { MotionFrame } from '@/entities/analysis/types/analysis';
 import type { FrameAngleDiffs } from '@/entities/analysis/lib/jointAngle';
 import { Canvas, Circle, Line, vec } from '@shopify/react-native-skia';
 import React from 'react';
-import { Dimensions, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Dimensions, ScrollView, Text, View } from 'react-native';
 import Animated, { SlideInLeft, SlideOutLeft } from 'react-native-reanimated';
+import { styles } from './ComparisonPanel.styles';
 
 const BODY_CONNECTIONS = [
   [11, 12],
@@ -222,102 +223,3 @@ export default function ComparisonPanel({
     </Animated.View>
   );
 }
-
-const styles = StyleSheet.create({
-  panel: {
-    position: 'absolute',
-    left: 0,
-    top: 0,
-    backgroundColor: 'rgba(15, 23, 42, 0.88)',
-    borderTopRightRadius: 16,
-    borderBottomRightRadius: 16,
-    padding: 12,
-    zIndex: 30,
-  },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  phaseName: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: 'bold',
-  },
-  alertBadge: {
-    color: '#fbbf24',
-    fontSize: 13,
-    fontWeight: 'bold',
-    backgroundColor: 'rgba(239, 68, 68, 0.3)',
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 6,
-  },
-  canvasBox: {
-    backgroundColor: 'rgba(0, 0, 0, 0.3)',
-    borderRadius: 12,
-    padding: 8,
-    marginBottom: 10,
-    alignItems: 'center',
-  },
-  legendRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 4,
-  },
-  dot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    marginRight: 4,
-  },
-  legendText: {
-    color: 'rgba(255,255,255,0.7)',
-    fontSize: 10,
-  },
-  scoreList: {
-    flex: 1,
-  },
-  scoreRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 4,
-    paddingHorizontal: 4,
-    borderRadius: 6,
-  },
-  scoreRowHighlight: {
-    backgroundColor: 'rgba(239, 68, 68, 0.15)',
-  },
-  scoreName: {
-    color: 'rgba(255,255,255,0.8)',
-    fontSize: 11,
-    width: 65,
-  },
-  scoreNameHighlight: {
-    color: '#fbbf24',
-    fontWeight: 'bold',
-  },
-  barBg: {
-    flex: 1,
-    height: 8,
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    borderRadius: 4,
-    marginHorizontal: 6,
-    overflow: 'hidden',
-  },
-  barFill: {
-    height: '100%',
-    borderRadius: 4,
-  },
-  scoreValue: {
-    color: 'rgba(255,255,255,0.7)',
-    fontSize: 11,
-    width: 38,
-    textAlign: 'right',
-  },
-  scoreValueHighlight: {
-    color: '#fbbf24',
-    fontWeight: 'bold',
-  },
-});

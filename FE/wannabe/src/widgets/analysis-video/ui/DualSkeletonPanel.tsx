@@ -1,7 +1,8 @@
 import type { MotionFrame } from '@/entities/analysis/types/analysis';
 import { Canvas, Circle, Line, vec } from '@shopify/react-native-skia';
 import React, { useMemo } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
+import { styles } from './DualSkeletonPanel.styles';
 
 const BODY_CONNECTIONS = [
   [11, 12],
@@ -124,35 +125,3 @@ export default function DualSkeletonPanel({ userFrames, refFrames, currentTimeSe
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  panel: {
-    position: 'absolute',
-    top: 100,
-    right: 8,
-    width: 180,
-    height: 250,
-    backgroundColor: 'rgba(15, 23, 42, 0.55)',
-    borderRadius: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 6,
-    paddingVertical: 4,
-    zIndex: 20,
-  },
-  halfBox: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  divider: {
-    width: 1,
-    height: '80%',
-    backgroundColor: 'rgba(255, 255, 255, 0.15)',
-  },
-  label: {
-    color: '#fff',
-    fontSize: 9,
-    fontWeight: 'bold',
-    marginBottom: 2,
-  },
-});
