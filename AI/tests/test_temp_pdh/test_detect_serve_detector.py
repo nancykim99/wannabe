@@ -674,6 +674,154 @@ def test_process_single_frame_hold_only_failure_counts_pose_reject() -> None:
     assert counters.pose_rejected_frames == 1
 
 
+def test_process_single_frame_valid_bbox_is_reflected_in_outputs() -> None:
+    original_select = detect_serve._select_person_box_with_fallback
+    original_bbox_valid = detect_serve._is_candidate_bbox_valid
+    original_torso_valid = detect_serve._is_torso_pose_valid
+    original_build_feature = detect_serve.build_feature_vector
+    original_extractor_cls = detect_serve.MoveNetPoseExtractor
+
+    selected_box = (10, 10, 80, 180)
+
+    class FakeExtractor:
+        def __init__(self, model_path: Path, input_scale: str = "auto") -> None:
+            self.input_width = 192
+            self.input_height = 192
+            self.keypoints_with_scores = np.zeros((1, 1, 17, 3), dtype=np.float32)
+            self.keypoints_pixels_frame = np.zeros((17, 3), dtype=np.float32)
+
+        def extract(self, frame: np.ndarray, *, crop_box: tuple[int, int, int, int]) -> None:
+            del frame
+            del crop_box
+            return None
+
+        def discard(self, keypoints: tuple[str, ...]) -> None:
+            del keypoints
+            return None
+
+    detect_serve.MoveNetPoseExtractor = FakeExtractor
+    detect_serve._select_person_box_with_fallback = lambda frame, detect_person, last_person_box: (
+        selected_box,
+        "tracked",
+    )
+    detect_serve._is_candidate_bbox_valid = lambda *args, **kwargs: (True, "ok")
+    detect_serve._is_torso_pose_valid = lambda _keypoints: True
+    detect_serve.build_feature_vector = (
+        lambda keypoints_with_scores, left_handed=False, hold_state=None: np.ones(
+            26, dtype=np.float32
+        )
+    )
+
+    counters = detect_serve.DetectionCounters()
+    tracking_state = detect_serve.TrackingState(
+        last_person_box=None,
+        last_good_yolo_box=None,
+        hold_remaining=0,
+        extractor=None,
+    )
+    detector = detect_serve.ServeDetector(
+        PredictorStub([np.array([0.0, 0.0, 0.0, 0.0], dtype=np.float32)]),
+        window_size=30,
+        threshold=0.98,
+        cooldown_frames=60,
+    )
+    fake_yolo_detector = type("FakeYoloDetector", (), {"detect": lambda self, image: []})()
+
+    try:
+        output = detect_serve._process_single_frame(
+            np.zeros((240, 320, 3), dtype=np.uint8),
+            frame_id=1,
+            yolo_detector=fake_yolo_detector,  # type: ignore[arg-type]
+            detector=detector,
+            tracking_state=tracking_state,
+            counters=counters,
+            movenet_path=Path("dummy.tflite"),
+            input_scale="auto",
+            left_handed=False,
+        )
+    finally:
+        detect_serve._select_person_box_with_fallback = original_select
+        detect_serve._is_candidate_bbox_valid = original_bbox_valid
+        detect_serve._is_torso_pose_valid = original_torso_valid
+        detect_serve.build_feature_vector = original_build_feature
+        detect_serve.MoveNetPoseExtractor = original_extractor_cls
+
+    assert output.pose_crop_box == selected_box
+    assert output.clip_person_box == selected_box
+    assert output.box_status == "candidate"
+    assert output.feature_vector is not None
+    assert counters.bbox_rejected_frames == 0
+
+
+def test_process_single_frame_rejected_bbox_is_not_included_in_clip_person_box() -> None:
+    original_select = detect_serve._select_person_box_with_fallback
+    original_bbox_valid = detect_serve._is_candidate_bbox_valid
+    original_extractor_cls = detect_serve.MoveNetPoseExtractor
+
+    rejected_box = (30, 20, 120, 180)
+
+    class FakeExtractor:
+        def __init__(self, model_path: Path, input_scale: str = "auto") -> None:
+            self.input_width = 192
+            self.input_height = 192
+            self.keypoints_with_scores = np.zeros((1, 1, 17, 3), dtype=np.float32)
+            self.keypoints_pixels_frame = np.zeros((17, 3), dtype=np.float32)
+
+        def extract(self, frame: np.ndarray, *, crop_box: tuple[int, int, int, int]) -> None:
+            del frame
+            del crop_box
+            return None
+
+        def discard(self, keypoints: tuple[str, ...]) -> None:
+            del keypoints
+            return None
+
+    detect_serve.MoveNetPoseExtractor = FakeExtractor
+    detect_serve._select_person_box_with_fallback = lambda frame, detect_person, last_person_box: (
+        rejected_box,
+        "tracked",
+    )
+    detect_serve._is_candidate_bbox_valid = lambda *args, **kwargs: (False, "center_jump")
+
+    counters = detect_serve.DetectionCounters()
+    tracking_state = detect_serve.TrackingState(
+        last_person_box=None,
+        last_good_yolo_box=None,
+        hold_remaining=0,
+        extractor=None,
+    )
+    detector = detect_serve.ServeDetector(
+        PredictorStub([np.array([0.0, 0.0, 0.0, 0.0], dtype=np.float32)]),
+        window_size=30,
+        threshold=0.98,
+        cooldown_frames=60,
+    )
+    fake_yolo_detector = type("FakeYoloDetector", (), {"detect": lambda self, image: []})()
+
+    try:
+        output = detect_serve._process_single_frame(
+            np.zeros((240, 320, 3), dtype=np.uint8),
+            frame_id=1,
+            yolo_detector=fake_yolo_detector,  # type: ignore[arg-type]
+            detector=detector,
+            tracking_state=tracking_state,
+            counters=counters,
+            movenet_path=Path("dummy.tflite"),
+            input_scale="auto",
+            left_handed=False,
+        )
+    finally:
+        detect_serve._select_person_box_with_fallback = original_select
+        detect_serve._is_candidate_bbox_valid = original_bbox_valid
+        detect_serve.MoveNetPoseExtractor = original_extractor_cls
+
+    assert output.pose_crop_box is None
+    assert output.clip_person_box is None
+    assert output.box_status == "rejected:center_jump"
+    assert output.feature_vector is None
+    assert counters.bbox_rejected_frames == 1
+
+
 def test_mark_all_clips_skipped_preserves_existing_reason() -> None:
     records = [
         detect_serve.ServeClipRecord(event_frame_id=1, clip_start_frame=1, clip_end_frame=10),
