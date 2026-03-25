@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -59,6 +60,8 @@ SERVE_CLIP_ASPECT_WIDTH = 9
 SERVE_CLIP_ASPECT_HEIGHT = 20
 SERVE_CLIP_CROP_EMA_ALPHA = 0.35
 CropBox = tuple[int, int, int, int]
+
+logger = logging.getLogger(__name__)
 
 
 def _require_runtime_dependencies() -> None:
@@ -1033,8 +1036,11 @@ def _build_predictor(model: Any) -> Callable[[np.ndarray], np.ndarray]:
 
 
 def _warn_serve_clip_skip(*, index: int, event_frame_id: int, reason: str) -> None:
-    print(
-        f"WARN: skipped serve clip index={index}, event_frame_id={event_frame_id}, reason={reason}"
+    logger.warning(
+        "Skipped serve clip: index=%s event_frame_id=%s reason=%s",
+        index,
+        event_frame_id,
+        reason,
     )
 
 
@@ -1089,6 +1095,12 @@ def _build_serve_clip_records(
                 skipped_reason=skipped_reason,
             )
         )
+    logger.info(
+        "Serve clip records built: serve_event_count=%s clip_record_count=%s frame_count=%s",
+        len(serve_events),
+        len(records),
+        frame_count,
+    )
     return records
 
 
@@ -1103,10 +1115,19 @@ def _seek_to_frame_with_discard(*, cap: Any, start_frame: int) -> str | None:
 
     get_fn = getattr(cap, "get", None)
     if not callable(get_fn):
+        logger.warning(
+            "Seek fallback without position probe: start_frame=%s reason=no_cap_get",
+            start_frame,
+        )
         return None
 
     reported_position = get_fn(cv2.CAP_PROP_POS_FRAMES)
     if not np.isfinite(reported_position):
+        logger.warning(
+            "Seek fallback without finite position: start_frame=%s reported_position=%s",
+            start_frame,
+            reported_position,
+        )
         return None
 
     current_index = max(int(round(float(reported_position))), 0)
@@ -1268,6 +1289,17 @@ def _write_single_serve_clip(
         writer.release()
 
     if written_frames != expected_frames:
+        logger.warning(
+            "Serve clip read range mismatch: "
+            "index=%s event_frame_id=%s start_frame=%s end_frame=%s "
+            "written_frames=%s expected_frames=%s status=FAILED",
+            index,
+            record.event_frame_id,
+            start,
+            end,
+            written_frames,
+            expected_frames,
+        )
         output_path.unlink(missing_ok=True)
         _mark_clip_skipped(
             record,
@@ -1280,6 +1312,17 @@ def _write_single_serve_clip(
 
     record.clip_path = str(output_path.resolve())
     record.skipped_reason = ""
+    logger.info(
+        "Serve clip exported: index=%s event_frame_id=%s start_frame=%s end_frame=%s "
+        "written_frames=%s expected_frames=%s status=SUCCEEDED clip_path=%s",
+        index,
+        record.event_frame_id,
+        start,
+        end,
+        written_frames,
+        expected_frames,
+        record.clip_path,
+    )
 
 
 def _export_serve_clips(
@@ -1297,6 +1340,15 @@ def _export_serve_clips(
     if not clip_records:
         return []
 
+    logger.info(
+        "Serve clip export start: "
+        "video_path=%s clip_count=%s crop_person=%s crop_width=%s crop_height=%s",
+        video_path,
+        len(clip_records),
+        crop_person,
+        crop_width,
+        crop_height,
+    )
     serve_clips_dir.mkdir(parents=True, exist_ok=True)
     cap = cv2.VideoCapture(str(video_path))
     if not cap.isOpened():
@@ -1339,6 +1391,16 @@ def _export_serve_clips(
     finally:
         cap.release()
 
+    exported_count = sum(1 for record in clip_records if record.clip_path)
+    skipped_count = sum(1 for record in clip_records if record.skipped_reason)
+    logger.info(
+        "Serve clip export completed: "
+        "video_path=%s clip_count=%s exported_count=%s skipped_count=%s",
+        video_path,
+        len(clip_records),
+        exported_count,
+        skipped_count,
+    )
     return clip_records
 
 
@@ -1624,8 +1686,8 @@ def _load_rnn_model(rnn_path: Path) -> Any:
                 kwargs.pop("time_major", None)
                 super().__init__(*args, **kwargs)
 
-        print(
-            "INFO: Applying GRU compatibility loader for legacy model config "
+        logger.info(
+            "Applying GRU compatibility loader for legacy model config "
             "(removed `time_major` argument)."
         )
         return tf.keras.models.load_model(
@@ -1984,6 +2046,17 @@ def _build_final_result(
 
 
 def run_detection(args: argparse.Namespace) -> dict[str, Any]:
+    logger.info(
+        "Serve detection start: "
+        "video=%s yolo=%s movenet=%s rnn=%s crop_person=%s crop_width=%s crop_height=%s",
+        args.video,
+        args.yolo,
+        args.movenet,
+        args.rnn,
+        bool(getattr(args, "crop_person", False)),
+        int(getattr(args, "crop_width", SERVE_CLIP_CROP_DEFAULT_WIDTH)),
+        int(getattr(args, "crop_height", SERVE_CLIP_CROP_DEFAULT_HEIGHT)),
+    )
     _require_runtime_dependencies()
     paths = _resolve_paths_and_outputs(args)
     _validate_required_files(paths)
@@ -2042,57 +2115,64 @@ def run_detection(args: argparse.Namespace) -> dict[str, Any]:
     )
     paths.json_out.parent.mkdir(parents=True, exist_ok=True)
     paths.json_out.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+    logger.info(
+        "Serve detection completed: "
+        "video_path=%s frame_count=%s valid_frame_count=%s serve_count=%s "
+        "serve_detected=%s json_out=%s",
+        paths.video_path,
+        result.get("frame_count", 0),
+        result.get("valid_frame_count", 0),
+        result.get("serve_count", 0),
+        result.get("serve_detected", False),
+        paths.json_out,
+    )
 
     return result
 
 
 def _print_summary(result: dict[str, Any], json_out: Path) -> None:
-    print(f"serve_detected={result['serve_detected']}")
-    print(
-        "serve_count={serve_count}, max_serve_probability={max_prob:.6f}".format(
-            serve_count=result["serve_count"],
-            max_prob=result["max_serve_probability"],
-        )
+    logger.info("serve_detected=%s", result["serve_detected"])
+    logger.info(
+        "serve_count=%s, max_serve_probability=%.6f",
+        result["serve_count"],
+        result["max_serve_probability"],
     )
-    print(
+    logger.info(
         (
-            "frame_count={frame_count}, valid_frame_count={valid_frame_count}, "
-            "window_count={window_count}"
-        ).format(
-            frame_count=result["frame_count"],
-            valid_frame_count=result["valid_frame_count"],
-            window_count=result["window_count"],
-        )
+            "frame_count=%s, valid_frame_count=%s, "
+            "window_count=%s"
+        ),
+        result["frame_count"],
+        result["valid_frame_count"],
+        result["window_count"],
     )
-    print(
-        ("yolo_detected_frames={detected}, yolo_missed_frames={missed}").format(
-            detected=result.get("yolo_detected_frames", 0),
-            missed=result.get("yolo_missed_frames", 0),
-        )
+    logger.info(
+        "yolo_detected_frames=%s, yolo_missed_frames=%s",
+        result.get("yolo_detected_frames", 0),
+        result.get("yolo_missed_frames", 0),
     )
-    print(
-        (
-            "bbox_rejected_frames={bbox_rejected}, hold_used_frames={hold_used}, "
-            "pose_rejected_frames={pose_rejected}"
-        ).format(
-            bbox_rejected=result.get("bbox_rejected_frames", 0),
-            hold_used=result.get("hold_used_frames", 0),
-            pose_rejected=result.get("pose_rejected_frames", 0),
-        )
+    logger.info(
+        "bbox_rejected_frames=%s, hold_used_frames=%s, pose_rejected_frames=%s",
+        result.get("bbox_rejected_frames", 0),
+        result.get("hold_used_frames", 0),
+        result.get("pose_rejected_frames", 0),
     )
     if result["insufficient_data"]:
-        print(f"insufficient_reason={result['insufficient_reason']}")
-    print(f"json_out={json_out}")
+        logger.info("insufficient_reason=%s", result["insufficient_reason"])
+    logger.info("json_out=%s", json_out)
 
 
 def main() -> int:
+    if not logging.getLogger().handlers:
+        logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
+
     args = parse_args()
     json_out = Path(args.json_out).resolve()
 
     try:
         result = run_detection(args)
-    except Exception as exc:
-        print(f"ERROR: {exc}")
+    except Exception:
+        logger.exception("Serve detection failed")
         return 1
 
     _print_summary(result, json_out)
