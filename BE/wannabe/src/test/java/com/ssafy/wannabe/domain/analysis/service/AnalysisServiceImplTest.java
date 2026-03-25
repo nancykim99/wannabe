@@ -32,6 +32,7 @@ import com.ssafy.wannabe.common.service.S3PresignService;
 import com.ssafy.wannabe.domain.analysis.dto.request.SubAnalysisCompleteRequest;
 import com.ssafy.wannabe.domain.analysis.dto.request.TotalAnalysisCompleteRequest;
 import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisDetailResponse;
+import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisListResponse;
 import com.ssafy.wannabe.domain.analysis.dto.response.SubAnalysisUploadInfo;
 import com.ssafy.wannabe.domain.analysis.dto.response.TotalAnalysisListResponse;
 import com.ssafy.wannabe.domain.analysis.dto.response.TotalAnalysisUploadInfo;
@@ -116,6 +117,10 @@ class AnalysisServiceImplTest {
 		given(mockSubAnalysis.getErrorMsg()).willReturn(null);
 	}
 
+	// ════════════════════════════════════════════════════════════════════════
+	// 1. 전체 분석 목록 조회 (getTotalAnalyses)
+	// ════════════════════════════════════════════════════════════════════════
+
 	@Nested
 	@DisplayName("전체 분석 목록 조회")
 	class GetTotalAnalyses {
@@ -182,7 +187,110 @@ class AnalysisServiceImplTest {
 	}
 
 	// ════════════════════════════════════════════════════════════════════════
-	// 1. 클립 분석 상세 조회 (getSubAnalysisDetail)
+	// 2. 클립 목록 조회 (getSubAnalysesList)
+	// ════════════════════════════════════════════════════════════════════════
+
+	@Nested
+	@DisplayName("클립 목록 조회 (BEST/WORST)")
+	class GetSubAnalysesList {
+
+		@Nested
+		@DisplayName("정상 케이스")
+		class Success {
+
+			@Test
+			@DisplayName("BEST/WORST 클립이 있으면 목록 반환")
+			void getSubAnalysesList_withClips() {
+				// given
+				SubAnalyses bestClip = mock(SubAnalyses.class);
+				given(bestClip.getId()).willReturn(SUB_ANALYSIS_ID);
+				given(bestClip.getBestWorst()).willReturn(BestWorst.BEST1);
+				given(bestClip.getStatus()).willReturn(AnalysisStatus.SUCCEEDED);
+
+				UUID worstClipId = UUID.fromString("dddddddd-0000-0000-0000-000000000002");
+				SubAnalyses worstClip = mock(SubAnalyses.class);
+				given(worstClip.getId()).willReturn(worstClipId);
+				given(worstClip.getBestWorst()).willReturn(BestWorst.WORST1);
+				given(worstClip.getStatus()).willReturn(AnalysisStatus.SUCCEEDED);
+
+				given(totalAnalysisRepository.findByIdWithUserAndWannabe(TOTAL_ANALYSIS_ID))
+					.willReturn(Optional.of(mockTotalAnalysis));
+				given(mockTotalAnalysis.getStatus()).willReturn(AnalysisStatus.SUCCEEDED);
+				given(subAnalysisRepository.findAllByTotalAnalysisIdAndBestWorstNot(TOTAL_ANALYSIS_ID, BestWorst.NORMAL))
+					.willReturn(List.of(bestClip, worstClip));
+
+				// when
+				SubAnalysisListResponse response = analysisService.getSubAnalysesList(USER_ID, TOTAL_ANALYSIS_ID);
+
+				// then
+				assertThat(response.totalAnalysisId()).isEqualTo(TOTAL_ANALYSIS_ID);
+				assertThat(response.wannabeName()).isEqualTo("Carlos Alcaraz");
+				assertThat(response.subAnalyses()).hasSize(2);
+				assertThat(response.subAnalyses().get(0).subAnalysisId()).isEqualTo(SUB_ANALYSIS_ID);
+				assertThat(response.subAnalyses().get(0).bestWorst()).isEqualTo(BestWorst.BEST1);
+				assertThat(response.subAnalyses().get(1).bestWorst()).isEqualTo(BestWorst.WORST1);
+			}
+
+			@Test
+			@DisplayName("BEST/WORST 클립이 없으면 빈 목록 반환")
+			void getSubAnalysesList_empty() {
+				// given
+				given(totalAnalysisRepository.findByIdWithUserAndWannabe(TOTAL_ANALYSIS_ID))
+					.willReturn(Optional.of(mockTotalAnalysis));
+				given(mockTotalAnalysis.getStatus()).willReturn(AnalysisStatus.PROCESSING);
+				given(subAnalysisRepository.findAllByTotalAnalysisIdAndBestWorstNot(TOTAL_ANALYSIS_ID, BestWorst.NORMAL))
+					.willReturn(List.of());
+
+				// when
+				SubAnalysisListResponse response = analysisService.getSubAnalysesList(USER_ID, TOTAL_ANALYSIS_ID);
+
+				// then
+				assertThat(response.totalAnalysisId()).isEqualTo(TOTAL_ANALYSIS_ID);
+				assertThat(response.subAnalyses()).isEmpty();
+			}
+		}
+
+		@Nested
+		@DisplayName("예외 케이스")
+		class Failure {
+
+			@Test
+			@DisplayName("존재하지 않는 totalAnalysisId → TOTAL_ANALYSIS_NOT_FOUND")
+			void getSubAnalysesList_notFound() {
+				// given
+				given(totalAnalysisRepository.findByIdWithUserAndWannabe(TOTAL_ANALYSIS_ID))
+					.willReturn(Optional.empty());
+
+				// when & then
+				assertThatThrownBy(() -> analysisService.getSubAnalysesList(USER_ID, TOTAL_ANALYSIS_ID))
+					.isInstanceOf(BusinessException.class)
+					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
+						.isEqualTo(ErrorCode.TOTAL_ANALYSIS_NOT_FOUND));
+
+				then(subAnalysisRepository).shouldHaveNoInteractions();
+			}
+
+			@Test
+			@DisplayName("다른 유저의 분석 조회 → TOTAL_ANALYSIS_FORBIDDEN")
+			void getSubAnalysesList_forbidden() {
+				// given
+				UUID otherUserId = UUID.randomUUID();
+				given(totalAnalysisRepository.findByIdWithUserAndWannabe(TOTAL_ANALYSIS_ID))
+					.willReturn(Optional.of(mockTotalAnalysis));
+
+				// when & then
+				assertThatThrownBy(() -> analysisService.getSubAnalysesList(otherUserId, TOTAL_ANALYSIS_ID))
+					.isInstanceOf(BusinessException.class)
+					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
+						.isEqualTo(ErrorCode.TOTAL_ANALYSIS_FORBIDDEN));
+
+				then(subAnalysisRepository).shouldHaveNoInteractions();
+			}
+		}
+	}
+
+	// ════════════════════════════════════════════════════════════════════════
+	// 3. 클립 분석 상세 조회 (getSubAnalysisDetail)
 	// ════════════════════════════════════════════════════════════════════════
 
 	@Nested
@@ -285,7 +393,7 @@ class AnalysisServiceImplTest {
 	}
 
 	// ════════════════════════════════════════════════════════════════════════
-	// 2. 전체 분석 완료 처리 (completeTotalAnalysis)
+	// 4. 전체 분석 완료 처리 (completeTotalAnalysis)
 	// ════════════════════════════════════════════════════════════════════════
 
 	@Nested
@@ -415,7 +523,7 @@ class AnalysisServiceImplTest {
 	}
 
 	// ════════════════════════════════════════════════════════════════════════
-	// 3. 클립 분석 완료 처리 (completeSubAnalysis)
+	// 5. 클립 분석 완료 처리 (completeSubAnalysis)
 	// ════════════════════════════════════════════════════════════════════════
 
 	@Nested
@@ -552,7 +660,7 @@ class AnalysisServiceImplTest {
 	}
 
 	// ════════════════════════════════════════════════════════════════════════
-	// 4. s3Key 기반 전체 분석 조회 (getTotalAnalysisByS3Key)
+	// 6. s3Key 기반 전체 분석 조회 (getTotalAnalysisByS3Key)
 	// ════════════════════════════════════════════════════════════════════════
 
 	@Nested
@@ -664,7 +772,7 @@ class AnalysisServiceImplTest {
 	}
 
 	// ════════════════════════════════════════════════════════════════════════
-	// 5. s3Key 기반 클립 분석 조회 (getSubAnalysisByS3Key)
+	// 7. s3Key 기반 클립 분석 조회 (getSubAnalysisByS3Key)
 	// ════════════════════════════════════════════════════════════════════════
 
 	@Nested
@@ -778,7 +886,7 @@ class AnalysisServiceImplTest {
 	}
 
 	// ════════════════════════════════════════════════════════════════════════
-	// 6. 상태 전이 메서드들 (mark*)
+	// 8. 상태 전이 메서드들 (mark*)
 	// ════════════════════════════════════════════════════════════════════════
 
 	@Nested
@@ -907,6 +1015,77 @@ class AnalysisServiceImplTest {
 						.isEqualTo(ErrorCode.SUB_ANALYSIS_NOT_FOUND));
 
 				verify(mockSubAnalysis, never()).startProcessing();
+			}
+		}
+	}
+
+	// ════════════════════════════════════════════════════════════════════════
+	// 9. s3Key 기반 취소 처리 (cancelByS3Key)
+	// ════════════════════════════════════════════════════════════════════════
+
+	@Nested
+	@DisplayName("s3Key 기반 취소 처리")
+	class CancelByS3Key {
+
+		@Nested
+		@DisplayName("정상 케이스")
+		class Success {
+
+			@Test
+			@DisplayName("TotalAnalyses s3Key로 취소 → cancel() 호출")
+			void cancelByS3Key_totalAnalysis() {
+				// given
+				given(totalAnalysisRepository.findByS3KeyWithWannabe(TOTAL_S3_KEY))
+					.willReturn(Optional.of(mockTotalAnalysis));
+
+				// when
+				analysisService.cancelByS3Key(TOTAL_S3_KEY);
+
+				// then
+				verify(mockTotalAnalysis).cancel();
+				then(subAnalysisRepository).should(never()).findByS3KeyWithTotalAndWannabe(any());
+			}
+
+			@Test
+			@DisplayName("SubAnalyses s3Key로 취소 → cancel() 호출")
+			void cancelByS3Key_subAnalysis() {
+				// given
+				given(totalAnalysisRepository.findByS3KeyWithWannabe(SUB_S3_KEY))
+					.willReturn(Optional.empty());
+				given(subAnalysisRepository.findByS3KeyWithTotalAndWannabe(SUB_S3_KEY))
+					.willReturn(Optional.of(mockSubAnalysis));
+
+				// when
+				analysisService.cancelByS3Key(SUB_S3_KEY);
+
+				// then
+				verify(mockSubAnalysis).cancel();
+				verify(mockTotalAnalysis, never()).cancel();
+			}
+		}
+
+		@Nested
+		@DisplayName("예외 케이스")
+		class Failure {
+
+			@Test
+			@DisplayName("존재하지 않는 s3Key → SUB_ANALYSIS_NOT_FOUND")
+			void cancelByS3Key_notFound() {
+				// given
+				String unknownKey = "unknown/key.mp4";
+				given(totalAnalysisRepository.findByS3KeyWithWannabe(unknownKey))
+					.willReturn(Optional.empty());
+				given(subAnalysisRepository.findByS3KeyWithTotalAndWannabe(unknownKey))
+					.willReturn(Optional.empty());
+
+				// when & then
+				assertThatThrownBy(() -> analysisService.cancelByS3Key(unknownKey))
+					.isInstanceOf(BusinessException.class)
+					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
+						.isEqualTo(ErrorCode.SUB_ANALYSIS_NOT_FOUND));
+
+				verify(mockTotalAnalysis, never()).cancel();
+				verify(mockSubAnalysis, never()).cancel();
 			}
 		}
 	}
