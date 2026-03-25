@@ -67,7 +67,6 @@ export default function AnalysisVideoSection({
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const [isSourceLoaded, setIsSourceLoaded] = useState(false);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const highlightTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   //배속 및 드롭다운 상태
   const [playbackRate, setPlaybackRate] = useState(10);
   const [isRateMenuOpen, setIsRateMenuOpen] = useState(false);
@@ -108,10 +107,6 @@ export default function AnalysisVideoSection({
     return () => {
       if (timeoutRef.current) {
         clearTimeout(timeoutRef.current);
-      }
-      const hRef = highlightTimeoutRef.current;
-      if (hRef) {
-        clearTimeout(hRef);
       }
     };
   }, []);
@@ -178,8 +173,6 @@ export default function AnalysisVideoSection({
     onTimelineTimeUpdate,
   });
 
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const activeHighlightRef = useRef(false);
   const prevTimeRef = useRef(0);
 
   useEventListener(player, 'timeUpdate', ({ currentTime: nextCurrentTime }) => {
