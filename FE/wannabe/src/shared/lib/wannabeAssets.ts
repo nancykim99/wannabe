@@ -1,5 +1,5 @@
 import { ImageSource } from 'expo-image';
-import aaaa0001Mini from '@assets/images/wannabe-images/aaaa-0001/profile_image_mini.png';
+import aaaa0001Mini from '@assets/images/wannabe-images/aaaaaaaa-0000-0000-0000-000000000001/profile_image_mini.png';
 
 export type WannabeAsset = {
   profile_image?: ImageSource | number;
@@ -11,7 +11,7 @@ export type WannabeAsset = {
 // wannabe_id → 로컬 이미지 파일 매핑
 // assets/wannabes/{wannabe_id}/ 아래에 파일을 추가하고 여기에 등록하세요
 const wannabeAssets: Record<string, WannabeAsset> = {
-  'aaaa-0001': {
+  'aaaaaaaa-0000-0000-0000-000000000001': {
     profile_image_mini: aaaa0001Mini,
   },
 };

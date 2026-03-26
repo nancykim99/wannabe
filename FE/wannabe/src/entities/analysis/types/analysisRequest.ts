@@ -7,8 +7,6 @@ export type VideoUploadData = {
   partCount: number;
   fileSize?: number;
   mimeType?: string; // e.g. "video/mp4"
-  /** 영상 촬영/생성 일시 (ms 타임스탬프, expo-file-system FileInfo.modificationTime * 1000) */
-  creationTime?: number;
 };
 
 // ─── 플레이어 선택 페이지에서 채워야 할 데이터 ─────────────────────────────────
@@ -36,6 +34,10 @@ export type WannabeSelectionData = {
 export type AnalysisRequestPayload = {
   /** 업로드할 파일명 (예: serve.mp4) */
   file_name: string;
+  /** 분석 이름 (예: "2026-03-25 분석") */
+  analysis_name: string;
+  /** 영상 촬영/생성 일시 (ISO 8601, 예: "2026-03-25T14:30:00.000Z") */
+  recorded_at: string;
   /** 목표 선수 ID (uuid) */
   wannabe_id: string;
   /** 업로드할 파트 수 (클라이언트가 직접 지정, 최소 1) */

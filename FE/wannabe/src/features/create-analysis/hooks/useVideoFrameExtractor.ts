@@ -24,7 +24,8 @@ async function getVideoDurationMs(videoUri: string): Promise<number> {
   const { sound } = await Audio.Sound.createAsync({ uri: videoUri });
   try {
     const status = await sound.getStatusAsync();
-    if (status.isLoaded && status.durationMillis != null) {
+    if (status.isLoaded && status.durationMillis != null && status.durationMillis > 0) {
+      console.log('[Duration]', status.durationMillis, 'ms');
       return status.durationMillis;
     }
     throw new Error('영상 길이를 가져올 수 없습니다.');
@@ -42,11 +43,12 @@ async function getVideoDurationMs(videoUri: string): Promise<number> {
  * → 영상 앞/뒤 끝단을 피하면서 전체 구간을 고르게 커버한다.
  *
  * @param videoUri   - 로컬 비디오 URI
- * @param frameCount - 추출할 프레임 수 (기본값 10)
+ * @param frameCount - 추출할 프레임 수 (기본값 10 -> 시연할 영상에 최적화 예정)
  */
 export function useVideoFrameExtractor(
   videoUri: string | null | undefined,
-  frameCount: number = 10,
+  // Todo: 시연할 영상에 최적화할 예정
+  frameCount: number = 6,
 ): FrameExtractionState {
   const [frames, setFrames] = useState<ExtractedFrame[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -72,22 +74,24 @@ export function useVideoFrameExtractor(
           Math.round(interval / 2 + i * interval),
         );
 
-        // 3. 각 시점의 프레임을 병렬 추출
-        const results = await Promise.all(
-          timestamps.map((time) =>
-            VideoThumbnails.getThumbnailAsync(videoUri, { time, quality: 0.8 }),
-          ),
-        );
+        // 3. 각 시점의 프레임을 순차 추출 (병렬 시 메모리 스파이크 방지)
+        const extractedFrames: ExtractedFrame[] = [];
+        for (let i = 0; i < timestamps.length; i++) {
+          if (cancelled) return;
+          const r = await VideoThumbnails.getThumbnailAsync(videoUri, {
+            time: timestamps[i],
+            quality: 0.8,
+          });
+          extractedFrames.push({
+            uri: r.uri,
+            timeMs: timestamps[i],
+            width: r.width,
+            height: r.height,
+          });
+        }
 
         if (!cancelled) {
-          setFrames(
-            results.map((r, i) => ({
-              uri: r.uri,
-              timeMs: timestamps[i],
-              width: r.width,
-              height: r.height,
-            })),
-          );
+          setFrames(extractedFrames);
         }
       } catch (err) {
         if (!cancelled) {

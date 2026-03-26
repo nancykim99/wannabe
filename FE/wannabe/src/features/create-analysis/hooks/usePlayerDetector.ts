@@ -40,10 +40,10 @@ export function usePlayerDetector(frames: ExtractedFrame[]): PlayerDetectionStat
       try {
         // 모델 최초 1회 로드
         if (!modelRef.current) {
-          modelRef.current = await loadTensorflowModel(
+          const modelAsset =
             // eslint-disable-next-line @typescript-eslint/no-require-imports
-            require('../../../../assets/models/yolov8n.tflite/yolov8n_float32.tflite'),
-          );
+            require('../../../../assets/models/yolov8n.tflite/yolov8n_float32.tflite') as number;
+          modelRef.current = await loadTensorflowModel(modelAsset);
         }
         const model = modelRef.current;
 
@@ -54,7 +54,7 @@ export function usePlayerDetector(frames: ExtractedFrame[]): PlayerDetectionStat
           if (cancelled) return;
           const tensor = await imageToFloat32Tensor(frame.uri);
           const [outputTensor] = await model.run([tensor]);
-          const detections = parsePersonDetections(outputTensor as Float32Array, 0.35);
+          const detections = parsePersonDetections(outputTensor as Float32Array, 0.25);
           console.log(
             `[YOLO] frame ${frame.timeMs}ms → ${detections.length}개 감지:`,
             detections.map((d) => ({
@@ -67,6 +67,8 @@ export function usePlayerDetector(frames: ExtractedFrame[]): PlayerDetectionStat
             })),
           );
           rawResults.push({ frame, detections });
+          // GC가 이전 프레임의 tensor/픽셀 버퍼를 해제할 수 있도록 이벤트 루프에 양보
+          await new Promise<void>((resolve) => setTimeout(resolve, 50));
         }
 
         if (cancelled) return;
@@ -78,8 +80,8 @@ export function usePlayerDetector(frames: ExtractedFrame[]): PlayerDetectionStat
           detections: filterStaticDetections(
             r.detections,
             allRawDetections.filter((_, idx) => idx !== i),
-            0.4, // stabilityThreshold
-            0.3, // iouThreshold: 프레임 간 bbox가 조금 달라도 같은 객체로 인식
+            0.8, // stabilityThreshold: 80%+ 프레임에서 같은 위치여야 정적 객체로 판단
+            0.5, // iouThreshold: 50% 이상 겹쳐야 같은 위치로 인식
           ),
         }));
 
@@ -89,6 +91,7 @@ export function usePlayerDetector(frames: ExtractedFrame[]): PlayerDetectionStat
             frame: r.frame.timeMs,
             before: rawResults[i].detections.length,
             after: r.detections.length,
+            removed: rawResults[i].detections.length - r.detections.length,
           })),
         );
 
@@ -97,6 +100,14 @@ export function usePlayerDetector(frames: ExtractedFrame[]): PlayerDetectionStat
 
         for (const { frame, detections } of filteredResults) {
           const score = scoreFrame(detections);
+          console.log(
+            `[YOLO] score frame ${frame.timeMs}ms → personCount=${detections.length}, score(area>=0.01)=${score}`,
+            detections.map((d) => ({
+              area: ((d.x2 - d.x1) * (d.y2 - d.y1)).toFixed(4),
+              wh_ratio: ((d.x2 - d.x1) / (d.y2 - d.y1)).toFixed(2),
+              conf: d.confidence.toFixed(3),
+            })),
+          );
           scores.push({
             uri: frame.uri,
             timeMs: frame.timeMs,
@@ -111,11 +122,13 @@ export function usePlayerDetector(frames: ExtractedFrame[]): PlayerDetectionStat
         if (cancelled) return;
 
         // ── 4단계: 복식(4명) / 단식(2명) 기준 최적 프레임 선택 ───────────────
-        // 4명 이상 감지된 프레임이 있으면 복식 → 4명짜리 선택
-        // 없으면 단식 → 2명에 가장 가까운 프레임 선택
-        // score = 면적 필터 통과한 person 수 기준으로 복식/단식 판단
-        const hasDoubles = scores.some((s) => s.score >= 4);
+        // personCount(raw 감지 수) 기준으로 복식/단식 판단 (score는 area 필터로 달라질 수 있음)
+        const hasDoubles = scores.some((s) => s.personCount >= 4);
         const targetCount = hasDoubles ? 4 : 2;
+        console.log(
+          `[YOLO] hasDoubles=${hasDoubles}, targetCount=${targetCount}`,
+          scores.map((s) => ({ t: s.timeMs, personCount: s.personCount, score: s.score })),
+        );
 
         const bestScore = scores.reduce<Omit<FrameScore, 'isBest'> | null>((best, s) => {
           if (!best) return s;
