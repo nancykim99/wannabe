@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
 MODULE_PATH = ROOT_DIR / "temp_pdh" / "tennis-serve-extractor" / "detect_serve.py"
@@ -312,6 +313,7 @@ def test_collect_serve_clips_creates_two_records_for_two_events() -> None:
         crop_width: int = 360,
         crop_height: int = 800,
         frame_person_boxes: list[tuple[int, int, int, int] | None] | None = None,
+        analysis_id: str | None = None,
     ) -> list[detect_serve.ServeClipRecord]:
         assert video_path == Path("dummy.mp4")
         assert serve_clips_dir == Path("clips")
@@ -319,6 +321,7 @@ def test_collect_serve_clips_creates_two_records_for_two_events() -> None:
         assert crop_width == 360
         assert crop_height == 800
         assert frame_person_boxes is None
+        assert analysis_id is None
         for index, record in enumerate(clip_records, start=1):
             record.clip_path = str(
                 serve_clips_dir
@@ -409,6 +412,85 @@ def test_normalize_yolo_rows_handles_shapes_and_transpose() -> None:
     assert normalized_3d.shape == (10, 6)
 
 
+def test_stage_progress_logger_logs_5pct_boundaries_once(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level("INFO", logger=detect_serve.__name__)
+    progress = detect_serve.StageProgressLogger(
+        stage="pass2_process",
+        analysis_id="analysis-1",
+        total=20,
+    )
+
+    progress.start()
+    for processed in range(1, 21):
+        progress.progress(processed)
+    progress.ok(processed=20, detail="done")
+
+    stage_messages = [
+        record.getMessage()
+        for record in caplog.records
+        if "cycle=detect_serve" in record.getMessage()
+        and "stage=pass2_process" in record.getMessage()
+    ]
+    assert stage_messages
+    assert "status=start" in stage_messages[0]
+    assert "status=ok" in stage_messages[-1]
+
+    progress_boundaries = [
+        int(message.split("progress_pct=")[1].split()[0])
+        for message in stage_messages
+        if "status=progress" in message
+    ]
+    expected_boundaries = list(range(5, 101, 5))
+    assert progress_boundaries == expected_boundaries
+    for message in stage_messages:
+        assert "stage=" in message
+        assert "status=" in message
+        assert "progress_pct=" in message
+        assert "processed=" in message
+        assert "total=" in message
+        assert "elapsed_ms=" in message
+
+
+def test_collect_pass1_candidates_emits_progress_by_5pct(caplog: pytest.LogCaptureFixture) -> None:
+    class FakeCap:
+        def __init__(self, frame_count: int) -> None:
+            self._frame_count = frame_count
+            self._index = 0
+
+        def isOpened(self) -> bool:  # noqa: N802
+            return self._index < self._frame_count
+
+        def read(self) -> tuple[bool, np.ndarray | None]:
+            if self._index >= self._frame_count:
+                return False, None
+            self._index += 1
+            return True, np.zeros((10, 10, 3), dtype=np.uint8)
+
+    caplog.set_level("INFO", logger=detect_serve.__name__)
+    progress = detect_serve.StageProgressLogger(
+        stage="pass1_collect",
+        analysis_id="analysis-2",
+        total=20,
+    )
+    progress.start()
+    frame_candidates, frame_count = detect_serve._collect_pass1_candidates(
+        cap=FakeCap(20),
+        detect_person=lambda _frame: [],
+        progress_logger=progress,
+    )
+    progress.ok(processed=frame_count)
+
+    assert frame_count == 20
+    assert len(frame_candidates) == 20
+    boundaries = [
+        int(record.getMessage().split("progress_pct=")[1].split()[0])
+        for record in caplog.records
+        if "stage=pass1_collect" in record.getMessage()
+        and "status=progress" in record.getMessage()
+    ]
+    assert boundaries == list(range(5, 101, 5))
+
+
 def test_parse_yolo_row_supports_three_output_formats() -> None:
     row_6 = np.array([1.0, 2.0, 3.0, 4.0, 0.7, 2.0], dtype=np.float32)
     class_id_6, conf_6, x1_6, y1_6, x2_6, y2_6 = detect_serve._parse_yolo_row(row_6, row_width=6)
@@ -433,6 +515,55 @@ def test_parse_yolo_row_supports_three_output_formats() -> None:
     assert class_id_other == 1
     assert np.isclose(conf_other, 0.6)
     assert (x1_other, y1_other, x2_other, y2_other) == (8.0, 17.0, 12.0, 23.0)
+
+
+def test_decode_yolo_predictions_skips_nms_for_single_candidate() -> None:
+    original_cv2 = detect_serve.cv2
+
+    class FakeDnn:
+        @staticmethod
+        def NMSBoxes(*args: object, **kwargs: object) -> object:  # noqa: N802
+            del args
+            del kwargs
+            raise AssertionError("NMS must not be called for a single candidate.")
+
+    class FakeCv2:
+        dnn = FakeDnn()
+
+    detect_serve.cv2 = FakeCv2()
+    prediction = np.array([[10.0, 20.0, 30.0, 40.0, 0.9, 0.0]], dtype=np.float32)
+    try:
+        detections = detect_serve._decode_yolo_predictions(
+            prediction,
+            scale=1.0,
+            pad_x=0,
+            pad_y=0,
+            image_width=200,
+            image_height=120,
+        )
+    finally:
+        detect_serve.cv2 = original_cv2
+
+    assert len(detections) == 1
+    assert detections[0].box == (10, 20, 30, 40)
+    assert np.isclose(detections[0].confidence, 0.9)
+
+
+def test_detect_person_boxes_in_region_fast_path_for_full_frame() -> None:
+    frame = np.zeros((64, 96, 3), dtype=np.uint8)
+    detections = [detect_serve.PersonDetection(box=(1, 2, 3, 4), confidence=0.5)]
+
+    def fake_detect_person(roi: np.ndarray) -> list[detect_serve.PersonDetection]:
+        assert roi is frame
+        return detections
+
+    mapped = detect_serve._detect_person_boxes_in_region(
+        frame,
+        detect_person=fake_detect_person,
+        region=(0, 0, 96, 64),
+    )
+
+    assert mapped is detections
 
 
 def test_process_single_frame_pose_reject_not_counted_when_hold_recovers() -> None:
@@ -1056,6 +1187,7 @@ def test_run_detection_lightweight_regression_preserves_result_schema() -> None:
         target_seed_bbox_width=None,
         target_seed_bbox_height=None,
         target_seed_player_id="",
+        analysis_id="analysis-test",
     )
 
     original_require = detect_serve._require_runtime_dependencies
