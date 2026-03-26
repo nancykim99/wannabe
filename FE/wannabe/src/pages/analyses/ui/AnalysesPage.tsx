@@ -1,23 +1,24 @@
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Animated,
-  View,
-  Text,
-  FlatList,
   ActivityIndicator,
-  TouchableOpacity,
+  Animated,
+  FlatList,
   RefreshControl,
+  Text,
+  TouchableOpacity,
+  View,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import type { AnalysisListItemDto } from '@/entities/analysis/types/analysisList';
 import { useAnalysesList, PAGE_SIZE } from '@/features/analyses/hooks/useAnalysesList';
 import { useUserMe } from '@/features/user/hooks/useUserMe';
-import { AnalysisItemRow, NoAnalysesView } from '@/widgets/analyses-list';
-import type { AnalysisListItemDto } from '@/entities/analysis/types/analysisList';
+import { AnalysisItemRow } from '@/widgets/analyses-list/AnalysisItemRow';
+import { NoAnalysesView } from './NoAnalysesView';
 import { styles } from './AnalysesPage.styles';
 
-const ITEM_HEIGHT = 68 + 10; // height + marginBottom
-const LIST_MAX_HEIGHT = PAGE_SIZE * ITEM_HEIGHT + 8; // PAGE_SIZE items + paddingTop
+const ITEM_HEIGHT = 68 + 10;
+const LIST_MAX_HEIGHT = PAGE_SIZE * ITEM_HEIGHT + 8;
 
 export function AnalysesPage() {
   const {
@@ -58,10 +59,12 @@ export function AnalysesPage() {
 
   useEffect(() => {
     if (recentlyFailed.length === 0) return;
+
     const message =
       recentlyFailed.length === 1
         ? '분석 처리 중 문제가 발생했습니다.'
         : `${recentlyFailed.length}개의 분석에서 문제가 발생했습니다.`;
+
     showToast(message);
     clearRecentlyFailed();
   }, [recentlyFailed, clearRecentlyFailed, showToast]);
