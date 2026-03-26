@@ -63,6 +63,56 @@ _detect_serve_module: object | None = None
 _detect_serve_module_lock = Lock()
 
 
+def _to_float_or_none(value: object) -> float | None:
+    if isinstance(value, (int, float)):
+        numeric = float(value)
+        if math.isfinite(numeric):
+            return numeric
+    return None
+
+
+def _normalize_player_seed(player_info: dict[str, object]) -> dict[str, object] | None:
+    """신형 player_info(playerId/playerLabel/bbox/frameTimeMs)를 seed payload로 정규화한다.
+
+    bbox.x/y는 원본 프레임 기준 좌상단(left-top) 픽셀 좌표로 해석한다.
+    """
+    bbox_raw = player_info.get("bbox")
+    frame_time_raw = player_info.get("frameTimeMs")
+    if not isinstance(bbox_raw, dict):
+        return None
+
+    frame_time_ms = _to_float_or_none(frame_time_raw)
+    if frame_time_ms is None or frame_time_ms < 0:
+        return None
+
+    bbox_x = _to_float_or_none(bbox_raw.get("x"))
+    bbox_y = _to_float_or_none(bbox_raw.get("y"))
+    bbox_width = _to_float_or_none(bbox_raw.get("width"))
+    bbox_height = _to_float_or_none(bbox_raw.get("height"))
+    if (
+        bbox_x is None
+        or bbox_y is None
+        or bbox_width is None
+        or bbox_height is None
+        or bbox_width <= 0
+        or bbox_height <= 0
+    ):
+        return None
+
+    seed_payload: dict[str, object] = {
+        "target_seed_frame_time_ms": frame_time_ms,
+        "target_seed_bbox_x": bbox_x,
+        "target_seed_bbox_y": bbox_y,
+        "target_seed_bbox_width": bbox_width,
+        "target_seed_bbox_height": bbox_height,
+    }
+
+    player_id = player_info.get("playerId")
+    if isinstance(player_id, str) and player_id.strip():
+        seed_payload["target_seed_player_id"] = player_id.strip()
+    return seed_payload
+
+
 class _UploadClientProtocol(Protocol):
     async def start_multipart(
         self,
@@ -355,6 +405,7 @@ def _build_detect_serve_args(
     input_video_path: Path,
     workspace: Path,
     left_handed: bool,
+    seed_tracking: dict[str, object] | None = None,
 ) -> argparse.Namespace:
     """`detect_serve.run_detection` 인자를 구성한다.
 
@@ -375,6 +426,7 @@ def _build_detect_serve_args(
     Raises:
         없음.
     """
+    seed_tracking = seed_tracking or {}
     return argparse.Namespace(
         video=str(input_video_path),
         yolo=str(_DETECT_SERVE_YOLO_MODEL_PATH),
@@ -392,6 +444,12 @@ def _build_detect_serve_args(
         crop_person=True,
         crop_width=360,
         crop_height=800,
+        target_seed_frame_time_ms=seed_tracking.get("target_seed_frame_time_ms"),
+        target_seed_bbox_x=seed_tracking.get("target_seed_bbox_x"),
+        target_seed_bbox_y=seed_tracking.get("target_seed_bbox_y"),
+        target_seed_bbox_width=seed_tracking.get("target_seed_bbox_width"),
+        target_seed_bbox_height=seed_tracking.get("target_seed_bbox_height"),
+        target_seed_player_id=seed_tracking.get("target_seed_player_id"),
     )
 
 
@@ -977,6 +1035,20 @@ async def run_total_analysis(
     upload_client: _UploadClientProtocol | None = None
 
     try:
+        seed_tracking = _normalize_player_seed(payload.player_info)
+        if seed_tracking is None:
+            logger.info(
+                "Seed tracking disabled; fallback to legacy detect flow: total_analysis_id=%s",
+                payload.total_analysis_id,
+            )
+        else:
+            logger.info(
+                "Seed tracking enabled: total_analysis_id=%s frame_time_ms=%.3f player_id=%s",
+                payload.total_analysis_id,
+                float(seed_tracking["target_seed_frame_time_ms"]),
+                seed_tracking.get("target_seed_player_id", ""),
+            )
+
         await asyncio.to_thread(
             _download_input_video_from_s3,
             payload.s3_bucket,
@@ -993,6 +1065,7 @@ async def run_total_analysis(
             input_video_path=local_total_video_path,
             workspace=workspace,
             left_handed=(payload.wannabe_handedness == WannabeHandedness.LEFT),
+            seed_tracking=seed_tracking,
         )
         logger.info(
             "Starting detect_serve after total-video download: total_analysis_id=%s input_video=%s",
