@@ -3,6 +3,8 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -65,9 +67,142 @@ SEED_LINK_MIN_IOU = 0.15
 SEED_LINK_MIN_SCORE = 0.35
 SEED_LINK_IOU_WEIGHT = 0.7
 SEED_LINK_CONFIDENCE_WEIGHT = 0.3
+PROGRESS_LOG_STEP_PCT = 5
+DEFAULT_CPU_THREADS = 4
 CropBox = tuple[int, int, int, int]
 
 logger = logging.getLogger(__name__)
+
+
+def _resolve_runtime_threads() -> int:
+    raw_value = os.getenv("SERVE_POSE_CPU_THREADS", "").strip()
+    if raw_value:
+        try:
+            parsed = int(raw_value)
+            if parsed > 0:
+                return parsed
+        except ValueError:
+            logger.warning(
+                "Invalid SERVE_POSE_CPU_THREADS value=%s; using auto thread count.",
+                raw_value,
+            )
+
+    cpu_count = os.cpu_count() or 1
+    return max(1, min(DEFAULT_CPU_THREADS, cpu_count))
+
+
+def _coerce_analysis_id(value: object) -> str | None:
+    if isinstance(value, str):
+        normalized = value.strip()
+        if normalized:
+            return normalized
+    return None
+
+
+def _estimate_video_frame_count(cap: Any) -> int:
+    if cv2 is None or not hasattr(cap, "get"):
+        return 0
+
+    try:
+        frame_count = float(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    except Exception:
+        return 0
+
+    if not np.isfinite(frame_count) or frame_count <= 0.0:
+        return 0
+    return max(int(round(frame_count)), 0)
+
+
+def _compute_progress_pct(*, processed: int, total: int) -> int:
+    if total <= 0:
+        return 0
+    bounded = max(0, min(processed, total))
+    return max(0, min(int((bounded * 100) / total), 100))
+
+
+def _log_detect_stage(
+    *,
+    stage: str,
+    status: str,
+    analysis_id: str | None,
+    stage_started_at: float,
+    progress_pct: int | str,
+    processed: int | str,
+    total: int | str,
+    detail: str = "",
+) -> None:
+    elapsed_ms = (time.perf_counter() - stage_started_at) * 1000.0
+    logger.info(
+        "serve-pose perf: cycle=detect_serve analysis_id=%s stage=%s status=%s "
+        "progress_pct=%s processed=%s total=%s elapsed_ms=%.3f detail=%s",
+        analysis_id or "-",
+        stage,
+        status,
+        progress_pct,
+        processed,
+        total,
+        elapsed_ms,
+        detail if detail else "-",
+    )
+
+
+@dataclass
+class StageProgressLogger:
+    stage: str
+    analysis_id: str | None
+    total: int
+    started_at: float = field(default_factory=time.perf_counter)
+    _last_progress_boundary: int = field(default=0, init=False)
+
+    def start(self) -> None:
+        _log_detect_stage(
+            stage=self.stage,
+            status="start",
+            analysis_id=self.analysis_id,
+            stage_started_at=self.started_at,
+            progress_pct=0,
+            processed=0,
+            total=max(self.total, 0),
+        )
+
+    def progress(self, processed: int) -> None:
+        if self.total <= 0:
+            return
+        progress_pct = _compute_progress_pct(processed=processed, total=self.total)
+        boundary = (progress_pct // PROGRESS_LOG_STEP_PCT) * PROGRESS_LOG_STEP_PCT
+        if boundary <= 0 or boundary <= self._last_progress_boundary:
+            return
+        self._last_progress_boundary = boundary
+        _log_detect_stage(
+            stage=self.stage,
+            status="progress",
+            analysis_id=self.analysis_id,
+            stage_started_at=self.started_at,
+            progress_pct=boundary,
+            processed=max(0, min(processed, self.total)),
+            total=self.total,
+        )
+
+    def ok(self, *, processed: int, detail: str = "") -> None:
+        if self.total > 0:
+            progress_pct = _compute_progress_pct(processed=processed, total=self.total)
+            bounded_processed = max(0, min(processed, self.total))
+            total_value: int | str = self.total
+        else:
+            progress_pct = 100 if processed > 0 else 0
+            bounded_processed = max(processed, 0)
+            total_value = "-"
+
+        _log_detect_stage(
+            stage=self.stage,
+            status="ok",
+            analysis_id=self.analysis_id,
+            stage_started_at=self.started_at,
+            progress_pct=progress_pct,
+            processed=bounded_processed,
+            total=total_value,
+            detail=detail,
+        )
 
 
 def _require_runtime_dependencies() -> None:
@@ -590,6 +725,13 @@ def _decode_yolo_predictions(
 
     if not candidate_boxes_xyxy:
         return []
+    if len(candidate_boxes_xyxy) == 1:
+        return [
+            PersonDetection(
+                box=candidate_boxes_xyxy[0],
+                confidence=candidate_confidences[0],
+            )
+        ]
 
     nms_indices = cv2.dnn.NMSBoxes(
         candidate_boxes_xywh,
@@ -617,13 +759,26 @@ class YoloPersonDetector:
         if ort is None:  # pragma: no cover - guarded by dependency check.
             raise RuntimeError("onnxruntime is not available.")
 
+        runtime_threads = _resolve_runtime_threads()
+        session_options = ort.SessionOptions()
+        session_options.intra_op_num_threads = runtime_threads
+        session_options.inter_op_num_threads = 1
+        session_options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
         self.model_path = model_path.resolve()
         self.session = ort.InferenceSession(
-            str(self.model_path), providers=["CPUExecutionProvider"]
+            str(self.model_path),
+            sess_options=session_options,
+            providers=["CPUExecutionProvider"],
         )
         input_meta = self.session.get_inputs()[0]
         self.input_name = str(input_meta.name)
         self.input_size = _resolve_yolo_input_size(list(input_meta.shape))
+        logger.info(
+            "YOLO runtime initialized: model=%s threads=%s input_size=%s",
+            self.model_path,
+            runtime_threads,
+            self.input_size,
+        )
 
     def detect(self, image_bgr: np.ndarray) -> list[PersonDetection]:
         tensor, scale, pad_x, pad_y = _prepare_yolo_input(image_bgr, input_size=self.input_size)
@@ -653,6 +808,8 @@ def _detect_person_boxes_in_region(
     roi = frame[top:bottom, left:right]
     if roi.size == 0:
         return []
+    if left == 0 and top == 0 and right == frame_width and bottom == frame_height:
+        return detect_person(frame)
 
     mapped: list[PersonDetection] = []
     for detection in detect_person(roi):
@@ -791,6 +948,7 @@ def _collect_pass1_candidates(
     *,
     cap: Any,
     detect_person: Callable[[np.ndarray], list[PersonDetection]],
+    progress_logger: StageProgressLogger | None = None,
 ) -> tuple[list[list[PersonDetection]], int]:
     frame_candidates: list[list[PersonDetection]] = []
     frame_count = 0
@@ -806,6 +964,8 @@ def _collect_pass1_candidates(
             region=(0, 0, frame_width, frame_height),
         )
         frame_candidates.append(detections)
+        if progress_logger is not None:
+            progress_logger.progress(frame_count)
     return frame_candidates, frame_count
 
 
@@ -1013,8 +1173,21 @@ class MoveNetPoseExtractor:
         if tf is None:  # pragma: no cover - guarded by _require_runtime_dependencies.
             raise RuntimeError("TensorFlow is not available.")
 
-        self.interpreter = tf.lite.Interpreter(model_path=str(model_path))
+        runtime_threads = _resolve_runtime_threads()
+        try:
+            self.interpreter = tf.lite.Interpreter(
+                model_path=str(model_path),
+                num_threads=runtime_threads,
+            )
+        except TypeError:
+            self.interpreter = tf.lite.Interpreter(model_path=str(model_path))
         self.interpreter.allocate_tensors()
+        logger.info(
+            "MoveNet runtime initialized: model=%s threads=%s input_scale=%s",
+            model_path,
+            runtime_threads,
+            input_scale,
+        )
 
         input_details = self.interpreter.get_input_details()[0]
         output_details = self.interpreter.get_output_details()[0]
@@ -1616,10 +1789,18 @@ def _export_serve_clips(
     crop_width: int = SERVE_CLIP_CROP_DEFAULT_WIDTH,
     crop_height: int = SERVE_CLIP_CROP_DEFAULT_HEIGHT,
     frame_person_boxes: list[CropBox | None] | None = None,
+    analysis_id: str | None = None,
 ) -> list[ServeClipRecord]:
     if cv2 is None:  # pragma: no cover - exercised only at runtime.
         raise RuntimeError("OpenCV is not available.")
+    progress_logger = StageProgressLogger(
+        stage="clip_export",
+        analysis_id=analysis_id,
+        total=len(clip_records),
+    )
+    progress_logger.start()
     if not clip_records:
+        progress_logger.ok(processed=0, detail="clip_count=0")
         return []
 
     logger.info(
@@ -1639,6 +1820,14 @@ def _export_serve_clips(
             clip_records,
             reason=f"failed_to_open_video:{video_path}",
         )
+        progress_logger.ok(
+            processed=len(clip_records),
+            detail=(
+                "exported_count=0 "
+                f"skipped_count={len(clip_records)} "
+                "reason=failed_to_open_video"
+            ),
+        )
         return clip_records
 
     width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
@@ -1652,6 +1841,10 @@ def _export_serve_clips(
         _mark_all_clips_skipped(
             clip_records,
             reason=f"invalid_video_shape(width={width}, height={height})",
+        )
+        progress_logger.ok(
+            processed=len(clip_records),
+            detail=f"exported_count=0 skipped_count={len(clip_records)} reason=invalid_video_shape",
         )
         return clip_records
 
@@ -1670,6 +1863,7 @@ def _export_serve_clips(
                 crop_height=crop_height,
                 frame_person_boxes=frame_person_boxes,
             )
+            progress_logger.progress(index)
     finally:
         cap.release()
 
@@ -1682,6 +1876,10 @@ def _export_serve_clips(
         len(clip_records),
         exported_count,
         skipped_count,
+    )
+    progress_logger.ok(
+        processed=len(clip_records),
+        detail=f"exported_count={exported_count} skipped_count={skipped_count}",
     )
     return clip_records
 
@@ -1696,6 +1894,7 @@ def _collect_serve_clips(
     crop_width: int = SERVE_CLIP_CROP_DEFAULT_WIDTH,
     crop_height: int = SERVE_CLIP_CROP_DEFAULT_HEIGHT,
     frame_person_boxes: list[CropBox | None] | None = None,
+    analysis_id: str | None = None,
 ) -> list[dict[str, Any]]:
     if serve_clips_dir is None:
         return []
@@ -1708,6 +1907,7 @@ def _collect_serve_clips(
         crop_width=crop_width,
         crop_height=crop_height,
         frame_person_boxes=frame_person_boxes,
+        analysis_id=analysis_id,
     )
     return [record.to_result_dict() for record in exported_records]
 
@@ -2092,6 +2292,11 @@ def parse_args() -> argparse.Namespace:
         default="",
         help="Optional selected player identifier for logging/debug.",
     )
+    parser.add_argument(
+        "--analysis-id",
+        default="",
+        help="Optional analysis identifier used for detect_serve progress logs.",
+    )
     return parser.parse_args()
 
 
@@ -2353,6 +2558,7 @@ def _build_final_result(
     tracking_mode: str,
     tracking_seed: dict[str, Any] | None,
     tracked_player_boxes: list[CropBox | None],
+    analysis_id: str | None,
 ) -> dict[str, Any]:
     result = detector.to_result(
         video_path=paths.video_path,
@@ -2383,6 +2589,7 @@ def _build_final_result(
         crop_width=crop_width,
         crop_height=crop_height,
         frame_person_boxes=frame_person_boxes,
+        analysis_id=analysis_id,
     )
     result["tracking_mode"] = tracking_mode
     result["tracking_seed"] = tracking_seed
@@ -2391,9 +2598,18 @@ def _build_final_result(
 
 
 def run_detection(args: argparse.Namespace) -> dict[str, Any]:
+    analysis_id = _coerce_analysis_id(getattr(args, "analysis_id", None))
+    e2e_progress = StageProgressLogger(
+        stage="run_detection_e2e",
+        analysis_id=analysis_id,
+        total=1,
+    )
+    e2e_progress.start()
     logger.info(
         "Serve detection start: "
-        "video=%s yolo=%s movenet=%s rnn=%s crop_person=%s crop_width=%s crop_height=%s",
+        "analysis_id=%s video=%s yolo=%s movenet=%s rnn=%s crop_person=%s "
+        "crop_width=%s crop_height=%s",
+        analysis_id or "-",
         args.video,
         args.yolo,
         args.movenet,
@@ -2402,181 +2618,263 @@ def run_detection(args: argparse.Namespace) -> dict[str, Any]:
         int(getattr(args, "crop_width", SERVE_CLIP_CROP_DEFAULT_WIDTH)),
         int(getattr(args, "crop_height", SERVE_CLIP_CROP_DEFAULT_HEIGHT)),
     )
-    _require_runtime_dependencies()
-    paths = _resolve_paths_and_outputs(args)
-    _validate_required_files(paths)
-    runtime = _init_runtime_components(paths=paths, args=args)
-    counters = DetectionCounters()
-    tracking_state = TrackingState()
-    frame_person_boxes: list[CropBox | None] = []
-    tracked_player_boxes: list[CropBox | None] = []
-    tracking_mode = "legacy_fallback"
-    tracking_seed: dict[str, Any] | None = None
-    crop_person = bool(getattr(args, "crop_person", False))
-    crop_width = int(getattr(args, "crop_width", SERVE_CLIP_CROP_DEFAULT_WIDTH))
-    crop_height = int(getattr(args, "crop_height", SERVE_CLIP_CROP_DEFAULT_HEIGHT))
-    seed_request = _build_seed_tracking_request(args)
-
     try:
-        if seed_request is not None:
-            fps = 0.0
-            if cv2 is not None and hasattr(runtime.cap, "get"):
-                try:
-                    fps = float(runtime.cap.get(cv2.CAP_PROP_FPS))
-                except Exception:
-                    fps = 0.0
+        _require_runtime_dependencies()
+        paths = _resolve_paths_and_outputs(args)
+        _validate_required_files(paths)
+        runtime = _init_runtime_components(paths=paths, args=args)
+        counters = DetectionCounters()
+        tracking_state = TrackingState()
+        frame_person_boxes: list[CropBox | None] = []
+        tracked_player_boxes: list[CropBox | None] = []
+        tracking_mode = "legacy_fallback"
+        tracking_seed: dict[str, Any] | None = None
+        crop_person = bool(getattr(args, "crop_person", False))
+        crop_width = int(getattr(args, "crop_width", SERVE_CLIP_CROP_DEFAULT_WIDTH))
+        crop_height = int(getattr(args, "crop_height", SERVE_CLIP_CROP_DEFAULT_HEIGHT))
+        seed_request = _build_seed_tracking_request(args)
+        debug_enabled = runtime.debug_writer is not None or runtime.debug_crop_writer is not None
 
-            frame_candidates, pass1_frame_count = _collect_pass1_candidates(
-                cap=runtime.cap,
-                detect_person=runtime.yolo_detector.detect,
-            )
-            runtime.cap.release()
-            runtime.cap = cv2.VideoCapture(str(paths.video_path))
-            if not runtime.cap.isOpened():
-                raise RuntimeError(f"Failed to reopen video for pass2: {paths.video_path}")
+        try:
+            if seed_request is not None:
+                fps = 0.0
+                if cv2 is not None and hasattr(runtime.cap, "get"):
+                    try:
+                        fps = float(runtime.cap.get(cv2.CAP_PROP_FPS))
+                    except Exception:
+                        fps = 0.0
 
-            resolved_seed_frame_id = _resolve_seed_frame_id(
-                frame_time_ms=seed_request.frame_time_ms,
-                fps=fps,
-                frame_count=pass1_frame_count,
-            )
-            seed_match = _select_seed_match(
-                frame_candidates=frame_candidates,
-                requested_seed_box=seed_request.bbox,
-                resolved_seed_frame_id=resolved_seed_frame_id,
-            )
-            if seed_match.frame_id is not None and seed_match.box is not None:
-                tracking_mode = "seed_two_pass"
-                tracked_player_boxes = _link_seed_track_boxes(
-                    frame_candidates=frame_candidates,
-                    seed_frame_id=seed_match.frame_id,
-                    seed_box=seed_match.box,
+                pass1_progress = StageProgressLogger(
+                    stage="pass1_collect",
+                    analysis_id=analysis_id,
+                    total=_estimate_video_frame_count(runtime.cap),
                 )
-            else:
-                tracking_mode = "legacy_fallback"
-                tracked_player_boxes = [None] * pass1_frame_count
+                pass1_progress.start()
+                frame_candidates, pass1_frame_count = _collect_pass1_candidates(
+                    cap=runtime.cap,
+                    detect_person=runtime.yolo_detector.detect,
+                    progress_logger=pass1_progress,
+                )
+                pass1_progress.ok(
+                    processed=pass1_frame_count,
+                    detail=f"frame_count={pass1_frame_count}",
+                )
+                runtime.cap.release()
+                runtime.cap = cv2.VideoCapture(str(paths.video_path))
+                if not runtime.cap.isOpened():
+                    raise RuntimeError(f"Failed to reopen video for pass2: {paths.video_path}")
 
-            tracking_seed = {
-                "requested_frame_time_ms": float(seed_request.frame_time_ms),
-                "requested_player_id": seed_request.player_id,
-                "requested_bbox": _box_to_result_dict(seed_request.bbox),
-                "resolved_seed_frame_id": int(resolved_seed_frame_id),
-                "matched_seed_frame_id": seed_match.frame_id,
-                "matched_seed_bbox": _box_to_result_dict(seed_match.box),
-                "matched_iou": float(seed_match.matched_iou),
-                "match_strategy": seed_match.match_strategy,
-            }
-            logger.info(
-                "Seed tracking pass1 completed: mode=%s frame_count=%s resolved_seed_frame=%s "
-                "matched_seed_frame=%s strategy=%s iou=%.4f",
-                tracking_mode,
-                pass1_frame_count,
-                resolved_seed_frame_id,
-                seed_match.frame_id,
-                seed_match.match_strategy,
-                seed_match.matched_iou,
+                seed_link_progress = StageProgressLogger(
+                    stage="seed_match_link",
+                    analysis_id=analysis_id,
+                    total=1,
+                )
+                seed_link_progress.start()
+                resolved_seed_frame_id = _resolve_seed_frame_id(
+                    frame_time_ms=seed_request.frame_time_ms,
+                    fps=fps,
+                    frame_count=pass1_frame_count,
+                )
+                seed_match = _select_seed_match(
+                    frame_candidates=frame_candidates,
+                    requested_seed_box=seed_request.bbox,
+                    resolved_seed_frame_id=resolved_seed_frame_id,
+                )
+                if seed_match.frame_id is not None and seed_match.box is not None:
+                    tracking_mode = "seed_two_pass"
+                    tracked_player_boxes = _link_seed_track_boxes(
+                        frame_candidates=frame_candidates,
+                        seed_frame_id=seed_match.frame_id,
+                        seed_box=seed_match.box,
+                    )
+                else:
+                    tracking_mode = "legacy_fallback"
+                    tracked_player_boxes = [None] * pass1_frame_count
+
+                tracking_seed = {
+                    "requested_frame_time_ms": float(seed_request.frame_time_ms),
+                    "requested_player_id": seed_request.player_id,
+                    "requested_bbox": _box_to_result_dict(seed_request.bbox),
+                    "resolved_seed_frame_id": int(resolved_seed_frame_id),
+                    "matched_seed_frame_id": seed_match.frame_id,
+                    "matched_seed_bbox": _box_to_result_dict(seed_match.box),
+                    "matched_iou": float(seed_match.matched_iou),
+                    "match_strategy": seed_match.match_strategy,
+                }
+                logger.info(
+                    "Seed tracking pass1 completed: mode=%s frame_count=%s resolved_seed_frame=%s "
+                    "matched_seed_frame=%s strategy=%s iou=%.4f",
+                    tracking_mode,
+                    pass1_frame_count,
+                    resolved_seed_frame_id,
+                    seed_match.frame_id,
+                    seed_match.match_strategy,
+                    seed_match.matched_iou,
+                )
+                seed_link_progress.ok(
+                    processed=1,
+                    detail=(
+                        f"tracking_mode={tracking_mode} "
+                        f"resolved_seed_frame_id={resolved_seed_frame_id} "
+                        f"matched_seed_frame_id={seed_match.frame_id} "
+                        f"match_strategy={seed_match.match_strategy} "
+                        f"matched_iou={seed_match.matched_iou:.4f}"
+                    ),
+                )
+                frame_candidates.clear()
+
+            pass2_total_frames = (
+                len(tracked_player_boxes)
+                if tracking_mode == "seed_two_pass"
+                else _estimate_video_frame_count(runtime.cap)
             )
-            # Pass1 candidates are no longer needed once seed linking is done.
-            frame_candidates.clear()
+            pass2_progress = StageProgressLogger(
+                stage="pass2_process",
+                analysis_id=analysis_id,
+                total=pass2_total_frames,
+            )
+            pass2_progress.start()
+            while runtime.cap.isOpened():
+                ret, frame = runtime.cap.read()
+                if not ret:
+                    break
 
-        while runtime.cap.isOpened():
-            ret, frame = runtime.cap.read()
-            if not ret:
-                break
+                counters.frame_count += 1
+                forced_person_box: CropBox | None = None
+                if tracking_mode == "seed_two_pass":
+                    if counters.frame_count <= len(tracked_player_boxes):
+                        forced_person_box = tracked_player_boxes[counters.frame_count - 1]
+                    if forced_person_box is None:
+                        frame_person_boxes.append(None)
+                        runtime.detector.update(frame_id=counters.frame_count, feature_vector=None)
+                        if debug_enabled:
+                            _write_debug_outputs(
+                                frame,
+                                frame_id=counters.frame_count,
+                                detector=runtime.detector,
+                                output=FrameStepOutput(
+                                    feature_vector=None,
+                                    selected_person_box=None,
+                                    pose_crop_box=None,
+                                    clip_person_box=None,
+                                    debug_keypoints=None,
+                                    yolo_mode="seed_null",
+                                    box_status="seed_null",
+                                ),
+                                debug_writer=runtime.debug_writer,
+                                debug_crop_writer=runtime.debug_crop_writer,
+                            )
+                        pass2_progress.progress(counters.frame_count)
+                        continue
 
-            counters.frame_count += 1
-            forced_person_box: CropBox | None = None
-            if tracking_mode == "seed_two_pass":
-                if counters.frame_count <= len(tracked_player_boxes):
-                    forced_person_box = tracked_player_boxes[counters.frame_count - 1]
-                if forced_person_box is None:
-                    frame_person_boxes.append(None)
-                    runtime.detector.update(frame_id=counters.frame_count, feature_vector=None)
+                frame_output = _process_single_frame(
+                    frame,
+                    frame_id=counters.frame_count,
+                    yolo_detector=runtime.yolo_detector,
+                    detector=runtime.detector,
+                    tracking_state=tracking_state,
+                    counters=counters,
+                    movenet_path=paths.movenet_path,
+                    input_scale=args.input_scale,
+                    left_handed=args.left_handed,
+                    forced_person_box=forced_person_box,
+                )
+                frame_person_boxes.append(frame_output.clip_person_box)
+                if debug_enabled:
                     _write_debug_outputs(
                         frame,
                         frame_id=counters.frame_count,
                         detector=runtime.detector,
-                        output=FrameStepOutput(
-                            feature_vector=None,
-                            selected_person_box=None,
-                            pose_crop_box=None,
-                            clip_person_box=None,
-                            debug_keypoints=None,
-                            yolo_mode="seed_null",
-                            box_status="seed_null",
-                        ),
+                        output=frame_output,
                         debug_writer=runtime.debug_writer,
                         debug_crop_writer=runtime.debug_crop_writer,
                     )
-                    continue
+                pass2_progress.progress(counters.frame_count)
+            pass2_progress.ok(processed=counters.frame_count)
+        finally:
+            runtime.cap.release()
+            if runtime.debug_writer is not None:
+                runtime.debug_writer.release()
+            if runtime.debug_crop_writer is not None:
+                runtime.debug_crop_writer.release()
 
-            frame_output = _process_single_frame(
-                frame,
-                frame_id=counters.frame_count,
-                yolo_detector=runtime.yolo_detector,
-                detector=runtime.detector,
-                tracking_state=tracking_state,
-                counters=counters,
-                movenet_path=paths.movenet_path,
-                input_scale=args.input_scale,
-                left_handed=args.left_handed,
-                forced_person_box=forced_person_box,
+        if tracking_mode != "seed_two_pass":
+            tracked_player_boxes = frame_person_boxes
+        else:
+            if len(tracked_player_boxes) < counters.frame_count:
+                tracked_player_boxes.extend(
+                    [None] * (counters.frame_count - len(tracked_player_boxes))
+                )
+            elif len(tracked_player_boxes) > counters.frame_count:
+                tracked_player_boxes = tracked_player_boxes[: counters.frame_count]
+            counters.yolo_detected_frames = sum(
+                1 for box in tracked_player_boxes if box is not None
             )
-            frame_person_boxes.append(frame_output.clip_person_box)
-            _write_debug_outputs(
-                frame,
-                frame_id=counters.frame_count,
-                detector=runtime.detector,
-                output=frame_output,
-                debug_writer=runtime.debug_writer,
-                debug_crop_writer=runtime.debug_crop_writer,
+            counters.yolo_missed_frames = max(
+                0,
+                counters.frame_count - counters.yolo_detected_frames,
             )
-    finally:
-        runtime.cap.release()
-        if runtime.debug_writer is not None:
-            runtime.debug_writer.release()
-        if runtime.debug_crop_writer is not None:
-            runtime.debug_crop_writer.release()
 
-    if tracking_mode != "seed_two_pass":
-        tracked_player_boxes = frame_person_boxes
-    else:
-        if len(tracked_player_boxes) < counters.frame_count:
-            tracked_player_boxes.extend([None] * (counters.frame_count - len(tracked_player_boxes)))
-        elif len(tracked_player_boxes) > counters.frame_count:
-            tracked_player_boxes = tracked_player_boxes[: counters.frame_count]
-        counters.yolo_detected_frames = sum(1 for box in tracked_player_boxes if box is not None)
-        counters.yolo_missed_frames = max(0, counters.frame_count - counters.yolo_detected_frames)
-
-    result = _build_final_result(
-        detector=runtime.detector,
-        paths=paths,
-        counters=counters,
-        left_handed=args.left_handed,
-        input_scale=args.input_scale,
-        crop_person=crop_person,
-        crop_width=crop_width,
-        crop_height=crop_height,
-        frame_person_boxes=frame_person_boxes,
-        tracking_mode=tracking_mode,
-        tracking_seed=tracking_seed,
-        tracked_player_boxes=tracked_player_boxes,
-    )
-    paths.json_out.parent.mkdir(parents=True, exist_ok=True)
-    paths.json_out.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
-    logger.info(
-        "Serve detection completed: "
-        "video_path=%s frame_count=%s valid_frame_count=%s serve_count=%s "
-        "serve_detected=%s json_out=%s",
-        paths.video_path,
-        result.get("frame_count", 0),
-        result.get("valid_frame_count", 0),
-        result.get("serve_count", 0),
-        result.get("serve_detected", False),
-        paths.json_out,
-    )
-
-    return result
+        result = _build_final_result(
+            detector=runtime.detector,
+            paths=paths,
+            counters=counters,
+            left_handed=args.left_handed,
+            input_scale=args.input_scale,
+            crop_person=crop_person,
+            crop_width=crop_width,
+            crop_height=crop_height,
+            frame_person_boxes=frame_person_boxes,
+            tracking_mode=tracking_mode,
+            tracking_seed=tracking_seed,
+            tracked_player_boxes=tracked_player_boxes,
+            analysis_id=analysis_id,
+        )
+        json_write_progress = StageProgressLogger(
+            stage="json_write",
+            analysis_id=analysis_id,
+            total=1,
+        )
+        json_write_progress.start()
+        paths.json_out.parent.mkdir(parents=True, exist_ok=True)
+        paths.json_out.write_text(
+            json.dumps(result, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        json_write_progress.ok(processed=1, detail=f"json_out={paths.json_out}")
+        logger.info(
+            "Serve detection completed: "
+            "analysis_id=%s video_path=%s frame_count=%s valid_frame_count=%s serve_count=%s "
+            "serve_detected=%s json_out=%s",
+            analysis_id or "-",
+            paths.video_path,
+            result.get("frame_count", 0),
+            result.get("valid_frame_count", 0),
+            result.get("serve_count", 0),
+            result.get("serve_detected", False),
+            paths.json_out,
+        )
+        e2e_progress.ok(
+            processed=1,
+            detail=(
+                f"frame_count={result.get('frame_count', 0)} "
+                f"serve_count={result.get('serve_count', 0)} "
+                f"tracking_mode={tracking_mode}"
+            ),
+        )
+        return result
+    except Exception as exc:
+        _log_detect_stage(
+            stage="run_detection_e2e",
+            status="error",
+            analysis_id=analysis_id,
+            stage_started_at=e2e_progress.started_at,
+            progress_pct="-",
+            processed="-",
+            total="-",
+            detail=f"error_type={type(exc).__name__}",
+        )
+        raise
 
 
 def _print_summary(result: dict[str, Any], json_out: Path) -> None:
