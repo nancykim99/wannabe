@@ -69,6 +69,14 @@ SEED_LINK_IOU_WEIGHT = 0.7
 SEED_LINK_CONFIDENCE_WEIGHT = 0.3
 PROGRESS_LOG_STEP_PCT = 5
 DEFAULT_CPU_THREADS = 4
+RECOVERABLE_POSE_INPUT_ERROR_MESSAGES = frozenset(
+    {
+        "width_overflow_after_height_resize",
+        "subframe must be non-empty",
+        "target shape must be positive",
+        "MoveNet crop is empty after sanitization.",
+    }
+)
 CropBox = tuple[int, int, int, int]
 
 logger = logging.getLogger(__name__)
@@ -490,6 +498,10 @@ def _is_torso_pose_valid(
     hips = int(confidences[11] >= min_confidence) + int(confidences[12] >= min_confidence)
     torso_visible = shoulders + hips
     return shoulders >= 1 and hips >= 1 and torso_visible >= 3
+
+
+def _is_recoverable_pose_input_error(exc: ValueError) -> bool:
+    return str(exc).strip() in RECOVERABLE_POSE_INPUT_ERROR_MESSAGES
 
 
 def _resize_subframe_by_height_with_center_pad(
@@ -2434,8 +2446,20 @@ def _process_single_frame(
     elif selected_person_box is None and forced_person_box is None:
         counters.yolo_missed_frames += 1
     elif selected_person_box is not None and forced_person_box is not None:
-        pose_crop_box = selected_person_box
-        box_status = "seed_forced"
+        is_valid_seed_box, reject_reason = _is_candidate_bbox_valid(
+            selected_person_box,
+            frame_width=frame_width,
+            frame_height=frame_height,
+            last_good_box=None,
+            target_width=extractor.input_width,
+            target_height=extractor.input_height,
+        )
+        if is_valid_seed_box:
+            pose_crop_box = selected_person_box
+            box_status = "seed_forced"
+        else:
+            counters.bbox_rejected_frames += 1
+            box_status = f"seed_rejected:{reject_reason}"
 
     if (
         forced_person_box is None
@@ -2449,12 +2473,34 @@ def _process_single_frame(
         box_status = f"hold:{tracking_state.hold_remaining}"
 
     if pose_crop_box is not None:
-        extractor.extract(frame, crop_box=pose_crop_box)
-        extractor.discard(EXCLUDED_KEYPOINTS)
-        debug_keypoints = extractor.keypoints_pixels_frame
-        is_valid_torso = _is_torso_pose_valid(extractor.keypoints_with_scores)
+        is_valid_torso = False
+        try:
+            extractor.extract(frame, crop_box=pose_crop_box)
+            extractor.discard(EXCLUDED_KEYPOINTS)
+            debug_keypoints = extractor.keypoints_pixels_frame
+            is_valid_torso = _is_torso_pose_valid(extractor.keypoints_with_scores)
+        except ValueError as exc:
+            if not _is_recoverable_pose_input_error(exc):
+                raise
+            reason = str(exc).strip()
+            box_status = (
+                f"seed_extract_skip:{reason}"
+                if forced_person_box is not None
+                else f"extract_skip:{reason}"
+            )
+            pose_crop_box = None
+            debug_keypoints = None
+            counters.pose_rejected_frames += 1
+            logger.warning(
+                "Recoverable pose-extract skip: frame_id=%s forced_seed=%s reason=%s "
+                "box_status=%s",
+                frame_id,
+                forced_person_box is not None,
+                reason,
+                box_status,
+            )
 
-        if (
+        if pose_crop_box is not None and (
             forced_person_box is None
             and box_status == "candidate"
             and not is_valid_torso
@@ -2468,10 +2514,28 @@ def _process_single_frame(
                 tracking_state.hold_remaining -= 1
                 counters.hold_used_frames += 1
                 box_status = f"pose_reject->hold:{tracking_state.hold_remaining}"
-                extractor.extract(frame, crop_box=pose_crop_box)
-                extractor.discard(EXCLUDED_KEYPOINTS)
-                debug_keypoints = extractor.keypoints_pixels_frame
-                is_valid_torso = _is_torso_pose_valid(extractor.keypoints_with_scores)
+                try:
+                    extractor.extract(frame, crop_box=pose_crop_box)
+                    extractor.discard(EXCLUDED_KEYPOINTS)
+                    debug_keypoints = extractor.keypoints_pixels_frame
+                    is_valid_torso = _is_torso_pose_valid(extractor.keypoints_with_scores)
+                except ValueError as exc:
+                    if not _is_recoverable_pose_input_error(exc):
+                        raise
+                    reason = str(exc).strip()
+                    box_status = f"extract_skip:{reason}"
+                    pose_crop_box = None
+                    debug_keypoints = None
+                    is_valid_torso = False
+                    counters.pose_rejected_frames += 1
+                    logger.warning(
+                        "Recoverable pose-extract skip: frame_id=%s forced_seed=%s "
+                        "reason=%s box_status=%s",
+                        frame_id,
+                        False,
+                        reason,
+                        box_status,
+                    )
 
         if pose_crop_box is not None and is_valid_torso:
             if forced_person_box is None and box_status == "candidate":
