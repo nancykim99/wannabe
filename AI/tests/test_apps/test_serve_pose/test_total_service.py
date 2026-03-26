@@ -22,6 +22,7 @@ from ai.apps.serve_pose.total_service import (
     _build_detect_serve_args,
     _calculate_part_count,
     _collect_valid_detected_clips,
+    _normalize_player_seed,
     _upload_single_clip_with_abort,
     run_total_analysis,
 )
@@ -122,6 +123,57 @@ def test_build_detect_serve_args_contains_crop_options() -> None:
     assert args.crop_person is True
     assert args.crop_width == 360
     assert args.crop_height == 800
+
+
+def test_build_detect_serve_args_maps_new_player_seed_fields() -> None:
+    seed_tracking = _normalize_player_seed(
+        {
+            "playerId": "player-1",
+            "playerLabel": "Player 1",
+            "bbox": {
+                "x": 123.4,
+                "y": 56.7,
+                "width": 89.0,
+                "height": 210.5,
+            },
+            "frameTimeMs": 3123.0,
+        }
+    )
+    assert seed_tracking is not None
+
+    args = _build_detect_serve_args(
+        input_video_path=Path("tests/.tmp/input_total.mp4"),
+        workspace=Path("tests/.tmp/workspace"),
+        left_handed=True,
+        seed_tracking=seed_tracking,
+    )
+
+    assert args.target_seed_frame_time_ms == 3123.0
+    assert args.target_seed_bbox_x == 123.4
+    assert args.target_seed_bbox_y == 56.7
+    assert args.target_seed_bbox_width == 89.0
+    assert args.target_seed_bbox_height == 210.5
+    assert args.target_seed_player_id == "player-1"
+
+
+def test_build_detect_serve_args_disables_seed_for_legacy_player_info() -> None:
+    legacy_player_info = {"serve_start_time": 1.23, "player_index": 0, "keypoints": []}
+    seed_tracking = _normalize_player_seed(legacy_player_info)
+    assert seed_tracking is None
+
+    args = _build_detect_serve_args(
+        input_video_path=Path("tests/.tmp/input_total.mp4"),
+        workspace=Path("tests/.tmp/workspace"),
+        left_handed=False,
+        seed_tracking=seed_tracking,
+    )
+
+    assert args.target_seed_frame_time_ms is None
+    assert args.target_seed_bbox_x is None
+    assert args.target_seed_bbox_y is None
+    assert args.target_seed_bbox_width is None
+    assert args.target_seed_bbox_height is None
+    assert args.target_seed_player_id is None
 
 
 def test_run_total_analysis_form_only_skips_download_upload_and_callback(

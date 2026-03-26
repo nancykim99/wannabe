@@ -59,9 +59,15 @@ class TotalAnalysisStartRequest(BaseModel):
                 "s3_bucket": "total",
                 "s3_key": "total/user-1/8f2a1b3c/serve.mp4",
                 "player_info": {
-                    "serve_start_time": 1.23,
-                    "player_index": 0,
-                    "keypoints": [],
+                    "playerId": "1",
+                    "playerLabel": "Player 1",
+                    "bbox": {
+                        "x": 640,
+                        "y": 160,
+                        "width": 280,
+                        "height": 700,
+                    },
+                    "frameTimeMs": 3200,
                 },
                 "wannabe_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
                 "wannabe_name": "Carlos Alcaraz",
@@ -73,6 +79,10 @@ class TotalAnalysisStartRequest(BaseModel):
     total_analysis_id: UUID
     s3_bucket: str
     s3_key: str
+    # 신형(권장): playerId/playerLabel/bbox/frameTimeMs
+    # bbox.x/y: 원본 프레임 기준 좌상단(left-top) 픽셀 좌표
+    # bbox.width/height: 원본 프레임 기준 픽셀 크기
+    # 구형(호환): serve_start_time/player_index/keypoints 등
     player_info: dict[str, Any]
     wannabe_id: UUID
     wannabe_name: str

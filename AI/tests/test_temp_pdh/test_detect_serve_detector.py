@@ -1050,6 +1050,12 @@ def test_run_detection_lightweight_regression_preserves_result_schema() -> None:
         cooldown_frames=60,
         left_handed=False,
         input_scale="auto",
+        target_seed_frame_time_ms=None,
+        target_seed_bbox_x=None,
+        target_seed_bbox_y=None,
+        target_seed_bbox_width=None,
+        target_seed_bbox_height=None,
+        target_seed_player_id="",
     )
 
     original_require = detect_serve._require_runtime_dependencies
@@ -1128,12 +1134,118 @@ def test_run_detection_lightweight_regression_preserves_result_schema() -> None:
         "debug_video_out",
         "debug_crop_video_out",
         "serve_clips",
+        "tracking_mode",
+        "tracking_seed",
+        "tracked_player_boxes",
     }
     assert required_keys.issubset(result.keys())
     assert required_keys.issubset(saved.keys())
     assert isinstance(result["serve_clips"], list)
     assert isinstance(result["serve_count"], int)
     assert isinstance(result["serve_detected"], bool)
+    assert result["tracking_mode"] == "legacy_fallback"
+    assert result["tracking_seed"] is None
+    assert result["tracked_player_boxes"] == []
+
+
+def test_build_seed_tracking_request_parses_valid_payload() -> None:
+    args = argparse.Namespace(
+        target_seed_frame_time_ms=2333.0,
+        target_seed_bbox_x=10.2,
+        target_seed_bbox_y=20.4,
+        target_seed_bbox_width=30.8,
+        target_seed_bbox_height=40.1,
+        target_seed_player_id="player-7",
+    )
+
+    request = detect_serve._build_seed_tracking_request(args)
+
+    assert request is not None
+    assert request.frame_time_ms == 2333.0
+    assert request.bbox == (10, 20, 41, 60)
+    assert request.player_id == "player-7"
+
+
+def test_select_seed_match_uses_plus_minus_two_frame_window() -> None:
+    requested_seed_box = (100, 100, 200, 300)
+    frame_candidates = [
+        [],
+        [],
+        [detect_serve.PersonDetection(box=(10, 10, 30, 30), confidence=0.9)],
+        [],
+        [detect_serve.PersonDetection(box=(100, 100, 200, 300), confidence=0.6)],
+        [],
+    ]
+
+    matched = detect_serve._select_seed_match(
+        frame_candidates=frame_candidates,
+        requested_seed_box=requested_seed_box,
+        resolved_seed_frame_id=3,
+    )
+
+    assert matched.frame_id == 5
+    assert matched.box == (100, 100, 200, 300)
+    assert matched.matched_iou == 1.0
+    assert matched.match_strategy == "iou_match"
+
+
+def test_select_seed_match_falls_back_to_center_distance_when_iou_is_low() -> None:
+    requested_seed_box = (0, 0, 10, 10)
+    frame_candidates = [
+        [detect_serve.PersonDetection(box=(100, 100, 110, 110), confidence=0.7)],
+        [detect_serve.PersonDetection(box=(20, 20, 30, 30), confidence=0.8)],
+        [],
+    ]
+
+    matched = detect_serve._select_seed_match(
+        frame_candidates=frame_candidates,
+        requested_seed_box=requested_seed_box,
+        resolved_seed_frame_id=2,
+    )
+
+    assert matched.frame_id == 2
+    assert matched.box == (20, 20, 30, 30)
+    assert matched.matched_iou == 0.0
+    assert matched.match_strategy == "center_distance_match"
+
+
+def test_link_seed_track_boxes_keeps_null_without_threshold_match() -> None:
+    seed_box = (10, 10, 110, 110)
+    frame_candidates = [
+        [detect_serve.PersonDetection(box=(260, 10, 360, 110), confidence=0.2)],
+        [detect_serve.PersonDetection(box=seed_box, confidence=0.9)],
+        [detect_serve.PersonDetection(box=(150, 10, 250, 110), confidence=0.1)],
+        [detect_serve.PersonDetection(box=(12, 12, 112, 112), confidence=0.3)],
+        [detect_serve.PersonDetection(box=(74, 74, 174, 174), confidence=1.0)],
+    ]
+
+    tracked = detect_serve._link_seed_track_boxes(
+        frame_candidates=frame_candidates,
+        seed_frame_id=2,
+        seed_box=seed_box,
+    )
+
+    assert tracked[0] is None
+    assert tracked[1] == seed_box
+    assert tracked[2] is None
+    assert tracked[3] == (12, 12, 112, 112)
+    assert tracked[4] == (74, 74, 174, 174)
+
+
+def test_serialize_tracked_player_boxes_matches_input_length() -> None:
+    serialized = detect_serve._serialize_tracked_player_boxes(
+        [
+            (1, 2, 3, 4),
+            None,
+            (5, 6, 7, 8),
+        ]
+    )
+
+    assert len(serialized) == 3
+    assert [entry["frame_id"] for entry in serialized] == [1, 2, 3]
+    assert serialized[0]["bbox"] == {"x1": 1, "y1": 2, "x2": 3, "y2": 4}
+    assert serialized[1]["bbox"] is None
+    assert serialized[2]["bbox"] == {"x1": 5, "y1": 6, "x2": 7, "y2": 8}
 
 
 def test_select_lowest_person_box_prefers_bottom_then_confidence() -> None:
