@@ -406,6 +406,7 @@ def _build_detect_serve_args(
     input_video_path: Path,
     workspace: Path,
     left_handed: bool,
+    total_analysis_id: UUID | None = None,
     seed_tracking: dict[str, object] | None = None,
 ) -> argparse.Namespace:
     """`detect_serve.run_detection` 인자를 구성한다.
@@ -451,6 +452,7 @@ def _build_detect_serve_args(
         target_seed_bbox_width=seed_tracking.get("target_seed_bbox_width"),
         target_seed_bbox_height=seed_tracking.get("target_seed_bbox_height"),
         target_seed_player_id=seed_tracking.get("target_seed_player_id"),
+        analysis_id=str(total_analysis_id) if total_analysis_id is not None else "",
     )
 
 
@@ -1100,6 +1102,7 @@ async def run_total_analysis(
             input_video_path=local_total_video_path,
             workspace=workspace,
             left_handed=(payload.wannabe_handedness == WannabeHandedness.LEFT),
+            total_analysis_id=payload.total_analysis_id,
             seed_tracking=seed_tracking,
         )
         logger.info(
