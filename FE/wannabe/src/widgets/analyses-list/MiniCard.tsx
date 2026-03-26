@@ -49,9 +49,6 @@ export function MiniCard({ item, analysisId, onPress }: Props) {
           </Text>
         </View>
       </View>
-
-      {/* TODO: 점수 기반 width로 교체 예정 */}
-      <View style={[styles.progressBar, { backgroundColor: accentColor, opacity: rankOpacity }]} />
     </TouchableOpacity>
   );
 }

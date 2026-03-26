@@ -44,11 +44,4 @@ export const styles = StyleSheet.create({
     fontSize: 11,
     marginTop: 2,
   },
-  progressBar: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    height: 2,
-    width: '80%', // TODO: 점수 기반 width로 교체 예정
-  },
 });
