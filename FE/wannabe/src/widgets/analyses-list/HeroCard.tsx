@@ -18,6 +18,7 @@ export function HeroCard({ item, analysisId }: Props) {
   const accentColor = isBest ? '#DFFF00' : '#FF4B4B';
   const badgeTextColor = isBest ? '#0a1a0a' : '#fff';
   const feedbackFallback = isBest ? '좋은 자세입니다.' : '개선이 필요한 동작입니다.';
+  // const hasVideo = !!item.presignedUrl;
 
   return (
     <TouchableOpacity
@@ -47,12 +48,6 @@ export function HeroCard({ item, analysisId }: Props) {
           {item.type} {item.rank}
         </Text>
       </View>
-
-      {item.presignedUrl && (
-        <View style={styles.playHint}>
-          <Text style={styles.playHintIcon}>PLAY</Text>
-        </View>
-      )}
 
       <View style={styles.bottomContent}>
         <Text style={[styles.rankText, { color: accentColor }]}>#{item.rank}</Text>
