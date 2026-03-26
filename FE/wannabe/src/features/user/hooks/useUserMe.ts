@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { fetchUserMe } from '@/entities/user/api/user';
 import { useAuthStore } from '@/shared/store/authStore';
 
 type UseUserMeResult = {
@@ -10,14 +11,30 @@ export function useUserMe(): UseUserMeResult {
   const [nickname, setNickname] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!userId) return;
+    if (!userId) {
+      setNickname(null);
+      return;
+    }
 
-    // ⚠️ TODO: mock — API 구현 후 아래 주석 해제하고 mock 제거
-    // client
-    //   .get<UserMeDto>('/users/me', { headers: { 'X-User-Id': userId } })
-    //   .then((res) => { setNickname(res.data.nickname); })
-    //   .catch((err) => { console.error('useUserMe fetch failed:', err); });
-    setNickname('테스트유저');
+    let isMounted = true;
+
+    const loadUserMe = async () => {
+      try {
+        const user = await fetchUserMe(userId);
+        if (!isMounted) return;
+        setNickname(user.nickname);
+      } catch (error) {
+        if (!isMounted) return;
+        console.error('useUserMe fetch failed:', error);
+        setNickname(null);
+      }
+    };
+
+    void loadUserMe();
+
+    return () => {
+      isMounted = false;
+    };
   }, [userId]);
 
   return { nickname };

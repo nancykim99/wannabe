@@ -21,7 +21,7 @@ export default function WannabeSelectPage() {
     if (wannabeList.length > 0 && !selectedId) {
       setSelectedId(wannabeList[0].id);
     }
-  }, [wannabeList]);
+  }, [selectedId, wannabeList]);
 
   const onPressAnalyze = () => {
     saveWannabe();
