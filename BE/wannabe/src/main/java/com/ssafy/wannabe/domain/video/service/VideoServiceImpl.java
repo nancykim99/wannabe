@@ -355,7 +355,6 @@ public class VideoServiceImpl implements VideoService {
 	 * ⑥ status → PROCESSING
 	 */
 	@Override
-	@Transactional
 	public VideoUploadCompleteResponse notifyUploadComplete(UUID userId, VideoUploadCompleteRequest request) {
 		if (request.uploadType() == UploadType.TOTAL) {
 			return handleTotalUploadComplete(request.s3Key());
