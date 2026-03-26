@@ -157,7 +157,8 @@ class AnalysisServiceImplTest {
 		@DisplayName("status가 있으면 상태 필터 조회를 수행한다")
 		void getTotalAnalyses_withStatus() {
 			Page<TotalAnalyses> page = new PageImpl<>(List.of(mockTotalAnalysis));
-			given(totalAnalysisRepository.findAllByUserIdAndStatus(eq(USER_ID), eq(AnalysisStatus.PROCESSING), any(Pageable.class)))
+			given(totalAnalysisRepository.findAllByUserIdAndStatus(eq(USER_ID), eq(AnalysisStatus.PROCESSING),
+				any(Pageable.class)))
 				.willReturn(page);
 			willDoNothing().given(userService).validateUserExists(USER_ID);
 
@@ -216,7 +217,8 @@ class AnalysisServiceImplTest {
 				given(totalAnalysisRepository.findByIdWithUserAndWannabe(TOTAL_ANALYSIS_ID))
 					.willReturn(Optional.of(mockTotalAnalysis));
 				given(mockTotalAnalysis.getStatus()).willReturn(AnalysisStatus.SUCCEEDED);
-				given(subAnalysisRepository.findAllByTotalAnalysisIdAndBestWorstNot(TOTAL_ANALYSIS_ID, BestWorst.NORMAL))
+				given(
+					subAnalysisRepository.findAllByTotalAnalysisIdAndBestWorstNot(TOTAL_ANALYSIS_ID, BestWorst.NORMAL))
 					.willReturn(List.of(bestClip, worstClip));
 
 				// when
@@ -238,7 +240,8 @@ class AnalysisServiceImplTest {
 				given(totalAnalysisRepository.findByIdWithUserAndWannabe(TOTAL_ANALYSIS_ID))
 					.willReturn(Optional.of(mockTotalAnalysis));
 				given(mockTotalAnalysis.getStatus()).willReturn(AnalysisStatus.PROCESSING);
-				given(subAnalysisRepository.findAllByTotalAnalysisIdAndBestWorstNot(TOTAL_ANALYSIS_ID, BestWorst.NORMAL))
+				given(
+					subAnalysisRepository.findAllByTotalAnalysisIdAndBestWorstNot(TOTAL_ANALYSIS_ID, BestWorst.NORMAL))
 					.willReturn(List.of());
 
 				// when

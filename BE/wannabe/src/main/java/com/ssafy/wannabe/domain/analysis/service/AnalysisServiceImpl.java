@@ -43,7 +43,7 @@ public class AnalysisServiceImpl implements AnalysisService {
 	// ── 같은 도메인(analysis) 의 Repository 만 직접 주입 ─────────────────────
 	private final SubAnalysisRepository subAnalysisRepository;
 	private final TotalAnalysisRepository totalAnalysisRepository;
-	
+
 	// ── 다른 도메인 데이터가 필요하면 해당 도메인 Service 를 주입 ─────────────
 	// (현재는 S3 공통 유틸만 사용)
 	private final S3PresignService s3PresignService;
@@ -105,7 +105,6 @@ public class AnalysisServiceImpl implements AnalysisService {
 
 		return SubAnalysisListResponse.of(totalAnalysis, items);
 	}
-
 
 	@Override
 	public SubAnalysisDetailResponse getSubAnalysisDetail(UUID requestUserId, UUID subAnalysisId) {
@@ -218,6 +217,7 @@ public class AnalysisServiceImpl implements AnalysisService {
 	// ============================================================
 	// sub_analyses의 best_worst 순위 할당 로직
 	// ============================================================
+
 	/**
 	 * totalAnalysisId에 속한 sub_analyses 중 SUCCEEDED 상태이고 totalScore가 있는 것들을
 	 * 점수 기준으로 정렬하여 상위 3개는 BEST1/2/3, 하위 3개는 WORST1/2/3으로 업데이트한다.
@@ -348,6 +348,12 @@ public class AnalysisServiceImpl implements AnalysisService {
 	public void markTotalAnalysisProcessing(UUID id) {
 		TotalAnalyses totalAnalysis = totalAnalysisRepository.findById(id)
 			.orElseThrow(() -> new BusinessException(ErrorCode.TOTAL_ANALYSIS_NOT_FOUND));
+		if (totalAnalysis.getStatus() == AnalysisStatus.SUCCEEDED
+			|| totalAnalysis.getStatus() == AnalysisStatus.FAILED) {
+			log.warn("[AnalysisService] 전체 분석 이미 완료 상태 → PROCESSING 전이 스킵 id={}, status={}",
+				id, totalAnalysis.getStatus());
+			return;
+		}
 		totalAnalysis.startProcessing();
 		log.info("[AnalysisService] 전체 분석 PROCESSING 전이 id={}", id);
 	}
@@ -357,6 +363,12 @@ public class AnalysisServiceImpl implements AnalysisService {
 	public void markSubAnalysisProcessing(UUID id) {
 		SubAnalyses subAnalysis = subAnalysisRepository.findById(id)
 			.orElseThrow(() -> new BusinessException(ErrorCode.SUB_ANALYSIS_NOT_FOUND));
+		if (subAnalysis.getStatus() == AnalysisStatus.SUCCEEDED
+			|| subAnalysis.getStatus() == AnalysisStatus.FAILED) {
+			log.warn("[AnalysisService] 클립 분석 이미 완료 상태 → PROCESSING 전이 스킵 id={}, status={}",
+				id, subAnalysis.getStatus());
+			return;
+		}
 		subAnalysis.startProcessing();
 		log.info("[AnalysisService] 클립 분석 PROCESSING 전이 id={}", id);
 	}

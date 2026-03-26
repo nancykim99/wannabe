@@ -2,11 +2,11 @@ package com.ssafy.wannabe.domain.auth.dto.response;
 
 public record AccessTokenResponse(
 
-        String accessToken,
+	String accessToken,
 
-        String refreshToken,
+	String refreshToken,
 
-        long expiresIn
+	long expiresIn
 
 ) {
 }

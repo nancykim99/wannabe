@@ -59,7 +59,7 @@ public class User extends BaseEntity implements Persistable<UUID> {
 
 	@Builder
 	public User(UUID id, OAuthProvider provider, String providerId,
-				String email, String nickname) {
+		String email, String nickname) {
 		this.id = id;
 		this.provider = provider;
 		this.providerId = providerId;

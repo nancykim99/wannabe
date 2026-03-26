@@ -4,13 +4,13 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 
 public record GoogleUserInfo(
 
-        @JsonProperty("sub")
-        String providerId,
+	@JsonProperty("sub")
+	String providerId,
 
-        @JsonProperty("email")
-        String email,
+	@JsonProperty("email")
+	String email,
 
-        @JsonProperty("name")
-        String nickname
+	@JsonProperty("name")
+	String nickname
 ) {
 }

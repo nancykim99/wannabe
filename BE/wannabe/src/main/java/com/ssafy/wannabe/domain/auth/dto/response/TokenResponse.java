@@ -4,11 +4,11 @@ import java.util.UUID;
 
 public record TokenResponse(
 
-        UUID userId,
+	UUID userId,
 
-        String accessToken,
+	String accessToken,
 
-        String refreshToken
+	String refreshToken
 
 ) {
 }

@@ -22,23 +22,23 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class AuthController {
 
-    private final AuthService authService;
+	private final AuthService authService;
 
-    @PostMapping("/oauth2/{provider}/callback")
-    public ResponseEntity<TokenResponse> login(
-            @PathVariable String provider,
-            @RequestBody @Valid OAuthLoginRequest request
-    ) {
-        OAuthProvider oAuthProvider = OAuthProvider.from(provider);
-        TokenResponse tokenResponse = authService.login(oAuthProvider, request);
-        return ResponseEntity.ok(tokenResponse);
-    }
+	@PostMapping("/oauth2/{provider}/callback")
+	public ResponseEntity<TokenResponse> login(
+		@PathVariable String provider,
+		@RequestBody @Valid OAuthLoginRequest request
+	) {
+		OAuthProvider oAuthProvider = OAuthProvider.from(provider);
+		TokenResponse tokenResponse = authService.login(oAuthProvider, request);
+		return ResponseEntity.ok(tokenResponse);
+	}
 
-    @PostMapping("/refresh")
-    public ResponseEntity<AccessTokenResponse> refresh(
-            @RequestBody @Valid RefreshRequest request
-    ) {
-        AccessTokenResponse response = authService.refresh(request);
-        return ResponseEntity.ok(response);
-    }
+	@PostMapping("/refresh")
+	public ResponseEntity<AccessTokenResponse> refresh(
+		@RequestBody @Valid RefreshRequest request
+	) {
+		AccessTokenResponse response = authService.refresh(request);
+		return ResponseEntity.ok(response);
+	}
 }

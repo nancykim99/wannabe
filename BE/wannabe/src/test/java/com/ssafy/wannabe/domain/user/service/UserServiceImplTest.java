@@ -79,7 +79,7 @@ class UserServiceImplTest {
 			assertThatThrownBy(() -> userService.getMe(USER_ID))
 				.isInstanceOf(BusinessException.class)
 				.satisfies(e ->
-					assertThat(((BusinessException) e).getErrorCode())
+					assertThat(((BusinessException)e).getErrorCode())
 						.isEqualTo(ErrorCode.USER_NOT_FOUND));
 		}
 	}
