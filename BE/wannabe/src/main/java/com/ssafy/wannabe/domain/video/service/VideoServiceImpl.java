@@ -127,6 +127,9 @@ public class VideoServiceImpl implements VideoService {
 		List<VideoUploadResponse.PartPresignedUrl> parts =
 			generatePartPresignedUrls(totalBucket, s3Key, uploadId, request.partCount());
 
+		// 6. status → UPLOADING
+		totalAnalyses.startUpload();
+
 		return new VideoUploadResponse(
 			totalAnalyses.getId(),
 			totalBucket,
@@ -166,6 +169,9 @@ public class VideoServiceImpl implements VideoService {
 		// 4. Part별 Presigned URL 생성
 		List<VideoUploadResponse.PartPresignedUrl> parts =
 			generatePartPresignedUrls(subBucket, s3Key, uploadId, request.partCount());
+
+		// 5. status → UPLOADING
+		subAnalyses.startUpload();
 
 		return new VideoUploadResponse(
 			subAnalyses.getId(),
@@ -251,6 +257,10 @@ public class VideoServiceImpl implements VideoService {
 			s3Client.completeMultipartUpload(completeRequest);
 			log.info("[VideoService] Multipart 업로드 완료 bucket={}, key={}",
 				request.bucket(), request.objectKey());
+
+			// UPLOADED 전이 추가
+			analysisService.markUploadedByS3Key(request.objectKey());  // ← 추가
+
 			return new VideoMultipartCompleteResponse(request.objectKey(), true);
 		} catch (Exception e) {
 			log.error("[VideoService] Multipart 업로드 완료 실패 bucket={}, key={}",
@@ -260,7 +270,6 @@ public class VideoServiceImpl implements VideoService {
 	}
 
 	// ── Multipart 업로드 중단 ─────────────────────────────────────────
-
 	@Override
 	@Transactional
 	public void abortMultipartUpload(VideoMultipartAbortRequest request) {
@@ -351,8 +360,8 @@ public class VideoServiceImpl implements VideoService {
 	 * ② MinIO headObject 로 파일 실재 확인 → 없으면 404
 	 * ③ status → UPLOADED
 	 * ④ Presigned GET URL 생성 (AI 다운로드용)
-	 * ⑤ AI 서버에 분석 시작 동기 호출 (202 응답 확인)
-	 * ⑥ status → PROCESSING
+	 * ⑤ status → PROCESSING
+	 * ⑥ AI 서버에 분석 시작 동기 호출 (202 응답 확인)
 	 */
 	@Override
 	public VideoUploadCompleteResponse notifyUploadComplete(UUID userId, VideoUploadCompleteRequest request) {
@@ -372,22 +381,23 @@ public class VideoServiceImpl implements VideoService {
 			log.warn("[VideoService] MinIO 파일 미존재 bucket={}, key={}", info.s3Bucket(), info.s3Key());
 			throw new BusinessException(ErrorCode.FILE_NOT_UPLOADED);
 		}
-
-		// ③ status → UPLOADED
-		analysisService.markTotalAnalysisUploaded(info.id());
-
 		// ④ Presigned GET URL 생성
 		String presignedGetUrl = s3PresignService.generateGetPresignedUrl(info.s3Bucket(), info.s3Key());
 
-		// ⑤ AI 서버 동기 호출
-		aiClient.startTotalAnalysis(new AiTotalStartRequest(
-			info.id(), info.s3Bucket(), info.s3Key(), presignedGetUrl,
-			info.playerInfo(), info.wannabeId(), info.wannabeName(),
-			info.wannabeHandedness(), callbackBaseUrl
-		));
-
-		// ⑥ status → PROCESSING
+		// ⑤ status → PROCESSING
 		analysisService.markTotalAnalysisProcessing(info.id());
+
+		// ⑥ AI 서버 동기 호출
+		try {
+			aiClient.startTotalAnalysis(new AiTotalStartRequest(
+				info.id(), info.s3Bucket(), info.s3Key(), presignedGetUrl,
+				info.playerInfo(), info.wannabeId(), info.wannabeName(),
+				info.wannabeHandedness(), callbackBaseUrl
+			));
+		} catch (Exception e) {
+			analysisService.markTotalAnalysisFailed(info.id(), "AI 서버 호출 실패: " + e.getMessage());
+			throw e;
+		}
 
 		log.info("[VideoService] 전체 분석 시작 완료 totalAnalysisId={}", info.id());
 		return VideoUploadCompleteResponse.of(info.id(), UploadType.TOTAL);
@@ -403,21 +413,23 @@ public class VideoServiceImpl implements VideoService {
 			throw new BusinessException(ErrorCode.FILE_NOT_UPLOADED);
 		}
 
-		// ③ status → UPLOADED
-		analysisService.markSubAnalysisUploaded(info.id());
-
 		// ④ Presigned GET URL 생성
 		String presignedGetUrl = s3PresignService.generateGetPresignedUrl(info.s3Bucket(), info.s3Key());
 
-		// ⑤ AI 서버 동기 호출
-		aiClient.startSubAnalysis(info.id(), new AiSubStartRequest(
-			info.id(), info.totalAnalysisId(), info.s3Bucket(), info.s3Key(),
-			presignedGetUrl, info.bestWorst(), info.wannabeId(),
-			info.wannabeName(), info.wannabeHandedness(), callbackBaseUrl
-		));
-
-		// ⑥ status → PROCESSING
+		// ⑤ AI 호출 전에 PROCESSING 커밋
 		analysisService.markSubAnalysisProcessing(info.id());
+
+		// ⑥ AI 서버 동기 호출
+		try {
+			aiClient.startSubAnalysis(info.id(), new AiSubStartRequest(
+				info.id(), info.totalAnalysisId(), info.s3Bucket(), info.s3Key(),
+				presignedGetUrl, info.bestWorst(), info.wannabeId(),
+				info.wannabeName(), info.wannabeHandedness(), callbackBaseUrl
+			));
+		} catch (Exception e) {
+			analysisService.markSubAnalysisFailed(info.id(), "AI 서버 호출 실패: " + e.getMessage());
+			throw e;
+		}
 
 		log.info("[VideoService] 클립 분석 시작 완료 subAnalysisId={}", info.id());
 		return VideoUploadCompleteResponse.of(info.id(), UploadType.SUB);
