@@ -43,10 +43,11 @@ async function getVideoDurationMs(videoUri: string): Promise<number> {
  * → 영상 앞/뒤 끝단을 피하면서 전체 구간을 고르게 커버한다.
  *
  * @param videoUri   - 로컬 비디오 URI
- * @param frameCount - 추출할 프레임 수 (기본값 10)
+ * @param frameCount - 추출할 프레임 수 (기본값 10 -> 시연할 영상에 최적화 예정)
  */
 export function useVideoFrameExtractor(
   videoUri: string | null | undefined,
+  // Todo: 시연할 영상에 최적화할 예정
   frameCount: number = 6,
 ): FrameExtractionState {
   const [frames, setFrames] = useState<ExtractedFrame[]>([]);
