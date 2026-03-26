@@ -49,8 +49,8 @@ export default function RootLayout() {
           <Stack.Screen name="wannabe-select/index" />
         </Stack>
       </View>
-      {/* 루트 레이아웃에 배치해 모든 화면에서 탭바가 항상 표시되도록 함 */}
-      <BottomNavBar />
+      {/* 로그인 화면에서는 탭바 숨김 */}
+      {segments[0] !== 'login' && <BottomNavBar />}
     </View>
   );
 }
