@@ -983,7 +983,9 @@ def test_build_tasks_pose_landmarker_options_requests_multiple_poses() -> None:
     )
 
     assert options.kwargs["num_poses"] == pose_extract.TASKS_NUM_POSES
-    assert options.kwargs["base_options"].model_asset_path == "weights\\pose_landmarker_full.task"
+    assert Path(options.kwargs["base_options"].model_asset_path) == Path(
+        "weights/pose_landmarker_full.task"
+    )
 
 
 def test_build_pose_debug_output_paths_uses_expected_workspace_names() -> None:
