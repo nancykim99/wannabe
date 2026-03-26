@@ -52,7 +52,8 @@ export default function RootLayout() {
           <Stack.Screen name="wannabe-select/index" />
         </Stack>
       </View>
-      {!onLoginScreen && <BottomNavBar />}
+      {/* 로그인 화면에서는 탭바 숨김 */}
+      {segments[0] !== 'login' && <BottomNavBar />}
     </View>
   );
 }

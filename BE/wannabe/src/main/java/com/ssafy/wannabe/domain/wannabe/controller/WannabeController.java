@@ -37,17 +37,17 @@ public class WannabeController {
 		description = "선수 선택 화면에서 사용할 워너비 목록을 조회합니다."
 	)
 	@ApiResponses({
-		@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "워너비 목록 조회 성공"),
+		@io.swagger.v3.oas.annotations.responses.ApiResponse(
+			responseCode = "200",
+			description = "워너비 목록 조회 성공"),
 		@io.swagger.v3.oas.annotations.responses.ApiResponse(
 			responseCode = "400",
 			description = "잘못된 요청 (X-User-Id 누락 또는 형식 오류)",
-			content = @Content(schema = @Schema(hidden = true))
-		),
+			content = @Content(schema = @Schema(hidden = true))),
 		@io.swagger.v3.oas.annotations.responses.ApiResponse(
 			responseCode = "404",
 			description = "요청 유저를 찾을 수 없음",
-			content = @Content(schema = @Schema(hidden = true))
-		)
+			content = @Content(schema = @Schema(hidden = true)))
 	})
 	@GetMapping
 	public ResponseEntity<ApiResponse<List<WannabeListItemResponse>>> getWannabes(

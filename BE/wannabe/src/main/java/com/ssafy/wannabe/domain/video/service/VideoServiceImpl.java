@@ -61,7 +61,6 @@ import software.amazon.awssdk.services.s3.presigner.model.UploadPartPresignReque
 @Slf4j
 @Service
 @RequiredArgsConstructor
-@Transactional(readOnly = true)
 public class VideoServiceImpl implements VideoService {
 
 	private static final String CONTENT_TYPE = "video/mp4";
@@ -288,6 +287,7 @@ public class VideoServiceImpl implements VideoService {
 	// ── 다운로드 Presigned URL ────────────────────────────────────────
 
 	@Override
+	@Transactional(readOnly = true)
 	public VideoDownloadResponse getDownloadPresignedUrl(UUID videoId, UUID userId, String aiKey) {
 		if (userId != null) {
 			return generateUserDownloadPresignedUrl(videoId);
@@ -355,7 +355,6 @@ public class VideoServiceImpl implements VideoService {
 	 * ⑥ status → PROCESSING
 	 */
 	@Override
-	@Transactional
 	public VideoUploadCompleteResponse notifyUploadComplete(UUID userId, VideoUploadCompleteRequest request) {
 		if (request.uploadType() == UploadType.TOTAL) {
 			return handleTotalUploadComplete(request.s3Key());

@@ -4,8 +4,8 @@ import jakarta.validation.constraints.NotBlank;
 
 public record OAuthLoginRequest(
 
-        @NotBlank(message = "ID 토큰은 필수입니다.")
-        String idToken
+	@NotBlank(message = "ID 토큰은 필수입니다.")
+	String idToken
 
 ) {
 }

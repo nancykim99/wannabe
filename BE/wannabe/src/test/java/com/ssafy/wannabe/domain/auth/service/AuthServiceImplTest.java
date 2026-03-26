@@ -131,7 +131,7 @@ class AuthServiceImplTest {
 			assertThatThrownBy(() -> authService.login(OAuthProvider.GOOGLE, request))
 				.isInstanceOf(BusinessException.class)
 				.satisfies(e ->
-					assertThat(((BusinessException) e).getErrorCode())
+					assertThat(((BusinessException)e).getErrorCode())
 						.isEqualTo(ErrorCode.INVALID_OAUTH_CODE));
 		}
 	}
@@ -189,7 +189,7 @@ class AuthServiceImplTest {
 			assertThatThrownBy(() -> authService.refresh(request))
 				.isInstanceOf(BusinessException.class)
 				.satisfies(e ->
-					assertThat(((BusinessException) e).getErrorCode())
+					assertThat(((BusinessException)e).getErrorCode())
 						.isEqualTo(ErrorCode.INVALID_REFRESH_TOKEN));
 		}
 
@@ -206,7 +206,7 @@ class AuthServiceImplTest {
 			assertThatThrownBy(() -> authService.refresh(request))
 				.isInstanceOf(BusinessException.class)
 				.satisfies(e ->
-					assertThat(((BusinessException) e).getErrorCode())
+					assertThat(((BusinessException)e).getErrorCode())
 						.isEqualTo(ErrorCode.INVALID_REFRESH_TOKEN));
 		}
 
@@ -224,7 +224,7 @@ class AuthServiceImplTest {
 			assertThatThrownBy(() -> authService.refresh(request))
 				.isInstanceOf(BusinessException.class)
 				.satisfies(e ->
-					assertThat(((BusinessException) e).getErrorCode())
+					assertThat(((BusinessException)e).getErrorCode())
 						.isEqualTo(ErrorCode.USER_NOT_FOUND));
 		}
 
@@ -239,7 +239,7 @@ class AuthServiceImplTest {
 			assertThatThrownBy(() -> authService.refresh(request))
 				.isInstanceOf(BusinessException.class)
 				.satisfies(e ->
-					assertThat(((BusinessException) e).getErrorCode())
+					assertThat(((BusinessException)e).getErrorCode())
 						.isEqualTo(ErrorCode.EXPIRED_REFRESH_TOKEN));
 		}
 
@@ -254,7 +254,7 @@ class AuthServiceImplTest {
 			assertThatThrownBy(() -> authService.refresh(request))
 				.isInstanceOf(BusinessException.class)
 				.satisfies(e ->
-					assertThat(((BusinessException) e).getErrorCode())
+					assertThat(((BusinessException)e).getErrorCode())
 						.isEqualTo(ErrorCode.INVALID_REFRESH_TOKEN));
 		}
 	}

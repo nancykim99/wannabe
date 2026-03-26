@@ -32,6 +32,7 @@ from ai.apps.serve_pose.upload_client import (
 )
 from ai.core.config import get_settings
 from ai.core.logging import get_logger
+from ai.core.time_utils import elapsed_ms
 
 logger = get_logger(__name__)
 
@@ -61,6 +62,56 @@ _DETECT_SERVE_RNN_MODEL_PATH = (
 
 _detect_serve_module: object | None = None
 _detect_serve_module_lock = Lock()
+
+
+def _to_float_or_none(value: object) -> float | None:
+    if isinstance(value, (int, float)):
+        numeric = float(value)
+        if math.isfinite(numeric):
+            return numeric
+    return None
+
+
+def _normalize_player_seed(player_info: dict[str, object]) -> dict[str, object] | None:
+    """신형 player_info(playerId/playerLabel/bbox/frameTimeMs)를 seed payload로 정규화한다.
+
+    bbox.x/y는 원본 프레임 기준 좌상단(left-top) 픽셀 좌표로 해석한다.
+    """
+    bbox_raw = player_info.get("bbox")
+    frame_time_raw = player_info.get("frameTimeMs")
+    if not isinstance(bbox_raw, dict):
+        return None
+
+    frame_time_ms = _to_float_or_none(frame_time_raw)
+    if frame_time_ms is None or frame_time_ms < 0:
+        return None
+
+    bbox_x = _to_float_or_none(bbox_raw.get("x"))
+    bbox_y = _to_float_or_none(bbox_raw.get("y"))
+    bbox_width = _to_float_or_none(bbox_raw.get("width"))
+    bbox_height = _to_float_or_none(bbox_raw.get("height"))
+    if (
+        bbox_x is None
+        or bbox_y is None
+        or bbox_width is None
+        or bbox_height is None
+        or bbox_width <= 0
+        or bbox_height <= 0
+    ):
+        return None
+
+    seed_payload: dict[str, object] = {
+        "target_seed_frame_time_ms": frame_time_ms,
+        "target_seed_bbox_x": bbox_x,
+        "target_seed_bbox_y": bbox_y,
+        "target_seed_bbox_width": bbox_width,
+        "target_seed_bbox_height": bbox_height,
+    }
+
+    player_id = player_info.get("playerId")
+    if isinstance(player_id, str) and player_id.strip():
+        seed_payload["target_seed_player_id"] = player_id.strip()
+    return seed_payload
 
 
 class _UploadClientProtocol(Protocol):
@@ -355,6 +406,7 @@ def _build_detect_serve_args(
     input_video_path: Path,
     workspace: Path,
     left_handed: bool,
+    seed_tracking: dict[str, object] | None = None,
 ) -> argparse.Namespace:
     """`detect_serve.run_detection` 인자를 구성한다.
 
@@ -375,6 +427,7 @@ def _build_detect_serve_args(
     Raises:
         없음.
     """
+    seed_tracking = seed_tracking or {}
     return argparse.Namespace(
         video=str(input_video_path),
         yolo=str(_DETECT_SERVE_YOLO_MODEL_PATH),
@@ -392,6 +445,12 @@ def _build_detect_serve_args(
         crop_person=True,
         crop_width=360,
         crop_height=800,
+        target_seed_frame_time_ms=seed_tracking.get("target_seed_frame_time_ms"),
+        target_seed_bbox_x=seed_tracking.get("target_seed_bbox_x"),
+        target_seed_bbox_y=seed_tracking.get("target_seed_bbox_y"),
+        target_seed_bbox_width=seed_tracking.get("target_seed_bbox_width"),
+        target_seed_bbox_height=seed_tracking.get("target_seed_bbox_height"),
+        target_seed_player_id=seed_tracking.get("target_seed_player_id"),
     )
 
 
@@ -951,6 +1010,7 @@ async def run_total_analysis(
     wannabe_handedness: WannabeHandedness,
 ) -> None:
     """total-start 요청을 처리하고 클립 업로드 및 완료 통보를 수행한다."""
+    cycle_started = time.perf_counter()
     payload = TotalAnalysisStartRequest(
         total_analysis_id=total_analysis_id,
         s3_bucket=s3_bucket,
@@ -960,12 +1020,20 @@ async def run_total_analysis(
         wannabe_name=wannabe_name,
         wannabe_handedness=wannabe_handedness,
     )
+    cycle_status = "SUCCEEDED"
+    callback_status = "SKIPPED"
 
     if _is_form_only_mode():
         logger.info(
             "Form-only mode enabled; skip total-video download and upload orchestration: "
             "total_analysis_id=%s",
             payload.total_analysis_id,
+        )
+        logger.info(
+            "serve-pose perf: cycle=total stage=run_total_analysis_e2e status=skipped "
+            "total_analysis_id=%s duration_ms=%.3f",
+            payload.total_analysis_id,
+            elapsed_ms(cycle_started),
         )
         return
 
@@ -977,22 +1045,62 @@ async def run_total_analysis(
     upload_client: _UploadClientProtocol | None = None
 
     try:
-        await asyncio.to_thread(
-            _download_input_video_from_s3,
-            payload.s3_bucket,
-            payload.s3_key,
-            local_total_video_path,
+        seed_stage_started = time.perf_counter()
+        seed_tracking = _normalize_player_seed(payload.player_info)
+        if seed_tracking is None:
+            logger.info(
+                "Seed tracking disabled; fallback to legacy detect flow: total_analysis_id=%s",
+                payload.total_analysis_id,
+            )
+        else:
+            logger.info(
+                "Seed tracking enabled: total_analysis_id=%s frame_time_ms=%.3f player_id=%s",
+                payload.total_analysis_id,
+                float(seed_tracking["target_seed_frame_time_ms"]),
+                seed_tracking.get("target_seed_player_id", ""),
+            )
+        logger.info(
+            "serve-pose perf: cycle=total stage=normalize_seed_tracking status=%s "
+            "total_analysis_id=%s duration_ms=%.3f",
+            "ok" if seed_tracking is not None else "fallback",
+            payload.total_analysis_id,
+            elapsed_ms(seed_stage_started),
         )
+
+        download_stage_started = time.perf_counter()
+        try:
+            await asyncio.to_thread(
+                _download_input_video_from_s3,
+                payload.s3_bucket,
+                payload.s3_key,
+                local_total_video_path,
+            )
+        except Exception:
+            logger.info(
+                "serve-pose perf: cycle=total stage=download_input_video status=error "
+                "total_analysis_id=%s duration_ms=%.3f",
+                payload.total_analysis_id,
+                elapsed_ms(download_stage_started),
+            )
+            raise
         logger.info(
             "Downloaded total input video: total_analysis_id=%s path=%s",
             payload.total_analysis_id,
             local_total_video_path,
         )
+        logger.info(
+            "serve-pose perf: cycle=total stage=download_input_video status=ok "
+            "total_analysis_id=%s duration_ms=%.3f",
+            payload.total_analysis_id,
+            elapsed_ms(download_stage_started),
+        )
 
+        detect_stage_started = time.perf_counter()
         detect_args = _build_detect_serve_args(
             input_video_path=local_total_video_path,
             workspace=workspace,
             left_handed=(payload.wannabe_handedness == WannabeHandedness.LEFT),
+            seed_tracking=seed_tracking,
         )
         logger.info(
             "Starting detect_serve after total-video download: total_analysis_id=%s input_video=%s",
@@ -1007,18 +1115,40 @@ async def run_total_analysis(
                 payload.total_analysis_id,
                 local_total_video_path,
             )
+            logger.info(
+                "serve-pose perf: cycle=total stage=detect_serve status=error "
+                "total_analysis_id=%s duration_ms=%.3f",
+                payload.total_analysis_id,
+                elapsed_ms(detect_stage_started),
+            )
             raise RuntimeError(
                 f"detect_serve failed: total_analysis_id={payload.total_analysis_id}"
             ) from exc
-
-        detected_clips, total_detected_count = _collect_valid_detected_clips(detect_result)
-        clip_provider = _build_clip_provider()
-        clip_forms = clip_provider.build_clip_forms(
-            payload,
-            detected_clips=detected_clips,
-            total_video_path=local_total_video_path,
+        logger.info(
+            "serve-pose perf: cycle=total stage=detect_serve status=ok "
+            "total_analysis_id=%s duration_ms=%.3f",
+            payload.total_analysis_id,
+            elapsed_ms(detect_stage_started),
         )
-        clip_forms = await asyncio.to_thread(_apply_part_count_to_clip_forms, clip_forms)
+
+        prepare_clip_stage_started = time.perf_counter()
+        try:
+            detected_clips, total_detected_count = _collect_valid_detected_clips(detect_result)
+            clip_provider = _build_clip_provider()
+            clip_forms = clip_provider.build_clip_forms(
+                payload,
+                detected_clips=detected_clips,
+                total_video_path=local_total_video_path,
+            )
+            clip_forms = await asyncio.to_thread(_apply_part_count_to_clip_forms, clip_forms)
+        except Exception:
+            logger.info(
+                "serve-pose perf: cycle=total stage=prepare_clip_forms status=error "
+                "total_analysis_id=%s duration_ms=%.3f",
+                payload.total_analysis_id,
+                elapsed_ms(prepare_clip_stage_started),
+            )
+            raise
         logger.info(
             "detect_serve completed and clip forms prepared: total_analysis_id=%s "
             "detected_clip_count=%d valid_clip_count=%d clip_form_count=%d",
@@ -1027,23 +1157,47 @@ async def run_total_analysis(
             len(detected_clips),
             len(clip_forms),
         )
+        logger.info(
+            "serve-pose perf: cycle=total stage=prepare_clip_forms status=ok "
+            "total_analysis_id=%s duration_ms=%.3f",
+            payload.total_analysis_id,
+            elapsed_ms(prepare_clip_stage_started),
+        )
 
         if not clip_forms:
             raise RuntimeError(
                 f"No valid serve clips detected: total_analysis_id={payload.total_analysis_id}"
             )
 
+        upload_stage_started = time.perf_counter()
         manifest_entries = _build_manifest_entries(clip_forms)
         upload_client = _build_upload_client()
-        await _orchestrate_clip_uploads(
-            payload,
-            clip_forms,
-            upload_client=upload_client,
-            manifest_entries=manifest_entries,
+        try:
+            await _orchestrate_clip_uploads(
+                payload,
+                clip_forms,
+                upload_client=upload_client,
+                manifest_entries=manifest_entries,
+            )
+        except Exception:
+            logger.info(
+                "serve-pose perf: cycle=total stage=upload_clips status=error "
+                "total_analysis_id=%s duration_ms=%.3f",
+                payload.total_analysis_id,
+                elapsed_ms(upload_stage_started),
+            )
+            raise
+        logger.info(
+            "serve-pose perf: cycle=total stage=upload_clips status=ok "
+            "total_analysis_id=%s duration_ms=%.3f",
+            payload.total_analysis_id,
+            elapsed_ms(upload_stage_started),
         )
     except Exception as processing_exc:
+        cycle_status = "FAILED"
         if upload_client is None:
             upload_client = _build_upload_client()
+        notify_stage_started = time.perf_counter()
         try:
             await _notify_total_analysis_complete(
                 upload_client=upload_client,
@@ -1051,13 +1205,27 @@ async def run_total_analysis(
                 succeeded=False,
                 error_message=str(processing_exc),
             )
+            callback_status = "FAILED_NOTIFIED"
+            logger.info(
+                "serve-pose perf: cycle=total stage=notify_total_analysis_complete status=ok "
+                "total_analysis_id=%s duration_ms=%.3f",
+                payload.total_analysis_id,
+                elapsed_ms(notify_stage_started),
+            )
         except Exception as callback_exc:
+            callback_status = "FAILED_NOTIFY_ERROR"
             logger.exception(
                 "Total-analysis completion callback failed: total_analysis_id=%s status=%s",
                 payload.total_analysis_id,
                 "FAILED",
             )
-            # 정책: 처리 실패 후 FAILED 통보까지 실패하면 콜백 실패 원인을 최종 예외로 전파한다.
+            logger.info(
+                "serve-pose perf: cycle=total stage=notify_total_analysis_complete status=error "
+                "total_analysis_id=%s duration_ms=%.3f",
+                payload.total_analysis_id,
+                elapsed_ms(notify_stage_started),
+            )
+            # 정책: 처리 실패 후 FAILED 통보까지 실패하면 콜백 실패 원인을 최종 예외로 전파한?.
             raise RuntimeError(
                 "Failed to notify total-analysis completion to BE: "
                 f"total_analysis_id={payload.total_analysis_id} status=FAILED "
@@ -1067,6 +1235,7 @@ async def run_total_analysis(
     else:
         if upload_client is None:
             upload_client = _build_upload_client()
+        notify_stage_started = time.perf_counter()
         try:
             await _notify_total_analysis_complete(
                 upload_client=upload_client,
@@ -1074,29 +1243,104 @@ async def run_total_analysis(
                 succeeded=True,
                 error_message=None,
             )
+            callback_status = "SUCCEEDED_NOTIFIED"
+            logger.info(
+                "serve-pose perf: cycle=total stage=notify_total_analysis_complete status=ok "
+                "total_analysis_id=%s duration_ms=%.3f",
+                payload.total_analysis_id,
+                elapsed_ms(notify_stage_started),
+            )
         except Exception as callback_exc:
+            callback_status = "SUCCEEDED_NOTIFY_ERROR"
             logger.exception(
                 "Total-analysis completion callback failed: total_analysis_id=%s status=%s",
                 payload.total_analysis_id,
                 "SUCCEEDED",
+            )
+            logger.info(
+                "serve-pose perf: cycle=total stage=notify_total_analysis_complete status=error "
+                "total_analysis_id=%s duration_ms=%.3f",
+                payload.total_analysis_id,
+                elapsed_ms(notify_stage_started),
             )
             raise RuntimeError(
                 "Failed to notify total-analysis completion to BE: "
                 f"total_analysis_id={payload.total_analysis_id} status=SUCCEEDED"
             ) from callback_exc
     finally:
+        manifest_stage_started = time.perf_counter()
         try:
             await asyncio.to_thread(_save_clip_upload_manifest, manifest_path, manifest_entries)
+            logger.info(
+                "serve-pose perf: cycle=total stage=save_clip_upload_manifest status=ok "
+                "total_analysis_id=%s duration_ms=%.3f",
+                payload.total_analysis_id,
+                elapsed_ms(manifest_stage_started),
+            )
         except Exception:
             logger.exception(
                 "Failed to save clip upload manifest: total_analysis_id=%s path=%s",
                 payload.total_analysis_id,
                 manifest_path,
             )
+            logger.info(
+                "serve-pose perf: cycle=total stage=save_clip_upload_manifest status=error "
+                "total_analysis_id=%s duration_ms=%.3f",
+                payload.total_analysis_id,
+                elapsed_ms(manifest_stage_started),
+            )
 
-        await asyncio.to_thread(
-            _cleanup_total_temp_artifacts,
-            local_total_video_path=local_total_video_path,
-            serve_clips_dir=serve_clips_dir,
+        cleanup_stage_started = time.perf_counter()
+        try:
+            await asyncio.to_thread(
+                _cleanup_total_temp_artifacts,
+                local_total_video_path=local_total_video_path,
+                serve_clips_dir=serve_clips_dir,
+            )
+        except Exception:
+            logger.info(
+                "serve-pose perf: cycle=total stage=cleanup_total_temp_artifacts status=error "
+                "total_analysis_id=%s duration_ms=%.3f",
+                payload.total_analysis_id,
+                elapsed_ms(cleanup_stage_started),
+            )
+            raise
+        logger.info(
+            "serve-pose perf: cycle=total stage=cleanup_total_temp_artifacts status=ok "
+            "total_analysis_id=%s duration_ms=%.3f",
+            payload.total_analysis_id,
+            elapsed_ms(cleanup_stage_started),
         )
-        await _close_upload_client_if_possible(upload_client)
+
+        close_stage_started = time.perf_counter()
+        close_status = "ok"
+        try:
+            await _close_upload_client_if_possible(upload_client)
+        except Exception:
+            close_status = "error"
+            logger.info(
+                "serve-pose perf: cycle=total stage=close_upload_client status=error "
+                "total_analysis_id=%s duration_ms=%.3f",
+                payload.total_analysis_id,
+                elapsed_ms(close_stage_started),
+            )
+            raise
+        else:
+            logger.info(
+                "serve-pose perf: cycle=total stage=close_upload_client status=ok "
+                "total_analysis_id=%s duration_ms=%.3f",
+                payload.total_analysis_id,
+                elapsed_ms(close_stage_started),
+            )
+        finally:
+            final_status = cycle_status
+            if callback_status.endswith("ERROR") or close_status == "error":
+                final_status = "FAILED"
+            logger.info(
+                "serve-pose perf: cycle=total stage=run_total_analysis_e2e status=%s "
+                "total_analysis_id=%s callback_status=%s duration_ms=%.3f",
+                final_status,
+                payload.total_analysis_id,
+                callback_status,
+                elapsed_ms(cycle_started),
+            )
