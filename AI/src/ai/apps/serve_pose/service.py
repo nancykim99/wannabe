@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import time
 from pathlib import Path
 from uuid import UUID
 
@@ -48,6 +49,7 @@ from ai.apps.serve_pose.schemas import SubAnalysisCompletePayload, WannabeHanded
 from ai.core.callback import send_callback_async
 from ai.core.config import get_settings
 from ai.core.logging import get_logger
+from ai.core.time_utils import elapsed_ms
 
 logger = get_logger(__name__)
 
@@ -382,6 +384,7 @@ async def run_analysis(
     wannabe_handedness: WannabeHandedness,
 ) -> None:
     """서브 분석 단위로 serve-pose를 실행하고 callback payload를 전송한다."""
+    cycle_started = time.perf_counter()
     logger.info(
         "serve-pose analysis started: sub_analysis_id=%s total_analysis_id=%s "
         "wannabe_id=%s wannabe_name=%s",
@@ -391,6 +394,7 @@ async def run_analysis(
         wannabe_name,
     )
 
+    prepare_started = time.perf_counter()
     callback_base_url = _get_required_callback_base_url()
     complete_callback_url = _build_complete_callback_url(callback_base_url, sub_analysis_id)
     workspace = ensure_analysis_workspace(sub_analysis_id)
@@ -398,7 +402,16 @@ async def run_analysis(
     normalized_user_video_path = workspace / _NORMALIZED_USER_VIDEO_NAME
     normalized_s3_key = s3_key.lstrip("/")
     source_video_s3_uri = f"s3://{s3_bucket}/{normalized_s3_key}"
+    logger.info(
+        "serve-pose perf: cycle=sub stage=prepare_runtime status=ok "
+        "sub_analysis_id=%s total_analysis_id=%s duration_ms=%.3f",
+        sub_analysis_id,
+        total_analysis_id,
+        elapsed_ms(prepare_started),
+    )
 
+    analysis_status = "SUCCEEDED"
+    execute_started = time.perf_counter()
     try:
         result_json = _execute_sub_analysis(
             sub_analysis_id=sub_analysis_id,
@@ -417,6 +430,7 @@ async def run_analysis(
         )
         payload = SubAnalysisCompletePayload.success(result_json)
     except Exception as exc:
+        analysis_status = "FAILED"
         logger.exception(
             "serve-pose analysis failed: sub_analysis_id=%s workspace=%s",
             sub_analysis_id,
@@ -424,6 +438,16 @@ async def run_analysis(
         )
         payload = SubAnalysisCompletePayload.failure(str(exc))
 
+    logger.info(
+        "serve-pose perf: cycle=sub stage=execute_sub_analysis status=%s "
+        "sub_analysis_id=%s total_analysis_id=%s duration_ms=%.3f",
+        "ok" if analysis_status == "SUCCEEDED" else "error",
+        sub_analysis_id,
+        total_analysis_id,
+        elapsed_ms(execute_started),
+    )
+    callback_status = "SKIPPED"
+    callback_started = time.perf_counter()
     try:
         callback_succeeded = await send_callback_async(
             complete_callback_url,
@@ -438,8 +462,42 @@ async def run_analysis(
                 sub_analysis_id,
                 complete_callback_url,
             )
+        callback_status = "OK" if callback_succeeded else "FAILED"
+    except Exception:
+        callback_status = "ERROR"
+        raise
     finally:
+        logger.info(
+            "serve-pose perf: cycle=sub stage=notify_complete_callback status=%s "
+            "sub_analysis_id=%s total_analysis_id=%s duration_ms=%.3f",
+            callback_status.lower(),
+            sub_analysis_id,
+            total_analysis_id,
+            elapsed_ms(callback_started),
+        )
+        cleanup_started = time.perf_counter()
         _cleanup_input_video_files(
             local_video_path,
             additional_paths=(normalized_user_video_path,),
+        )
+        logger.info(
+            "serve-pose perf: cycle=sub stage=cleanup_temp_artifacts status=ok "
+            "sub_analysis_id=%s total_analysis_id=%s duration_ms=%.3f",
+            sub_analysis_id,
+            total_analysis_id,
+            elapsed_ms(cleanup_started),
+        )
+        cycle_status = (
+            "SUCCEEDED"
+            if analysis_status == "SUCCEEDED" and callback_status == "OK"
+            else "FAILED"
+        )
+        logger.info(
+            "serve-pose perf: cycle=sub stage=run_analysis_e2e status=%s "
+            "sub_analysis_id=%s total_analysis_id=%s callback_status=%s duration_ms=%.3f",
+            cycle_status,
+            sub_analysis_id,
+            total_analysis_id,
+            callback_status,
+            elapsed_ms(cycle_started),
         )
