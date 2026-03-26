@@ -9,28 +9,28 @@ import com.ssafy.wannabe.domain.user.entity.enums.Role;
 
 public record UserMeResponse(
 
-        UUID id,
+	UUID id,
 
-        String email,
+	String email,
 
-        String nickname,
+	String nickname,
 
-        OAuthProvider provider,
+	OAuthProvider provider,
 
-        Role role,
+	Role role,
 
-        LocalDateTime createdAt
+	LocalDateTime createdAt
 
 ) {
 
-    public static UserMeResponse from(User user) {
-        return new UserMeResponse(
-                user.getId(),
-                user.getEmail(),
-                user.getNickname(),
-                user.getProvider(),
-                user.getRole(),
-                user.getCreatedAt()
-        );
-    }
+	public static UserMeResponse from(User user) {
+		return new UserMeResponse(
+			user.getId(),
+			user.getEmail(),
+			user.getNickname(),
+			user.getProvider(),
+			user.getRole(),
+			user.getCreatedAt()
+		);
+	}
 }

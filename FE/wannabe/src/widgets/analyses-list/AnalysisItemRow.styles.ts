@@ -23,6 +23,7 @@ export const styles = StyleSheet.create({
   },
   item: {
     flex: 1,
+    marginHorizontal: 35,
     borderRadius: 10,
     overflow: 'hidden',
   },
@@ -48,6 +49,25 @@ export const styles = StyleSheet.create({
   },
   info: {
     flex: 1,
+  },
+  progressContainer: {
+    minWidth: 72,
+    alignItems: 'flex-end',
+    gap: 6,
+  },
+  progressTrack: {
+    width: 60,
+    height: 8,
+    borderRadius: 999,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: 999,
+  },
+  progressText: {
+    fontSize: 11,
+    fontWeight: '700',
   },
   title: {
     fontSize: 16,

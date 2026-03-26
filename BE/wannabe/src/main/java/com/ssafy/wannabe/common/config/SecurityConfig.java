@@ -28,62 +28,62 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class SecurityConfig {
 
-    private final JwtService jwtService;
-    private final ObjectMapper objectMapper;
+	private final JwtService jwtService;
+	private final ObjectMapper objectMapper;
 
-    @Value("${ai.api-key}")
-    private String aiApiKey;
+	@Value("${ai.api-key}")
+	private String aiApiKey;
 
-    @Bean
-    public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
-        http
-                .csrf(AbstractHttpConfigurer::disable)
-                .sessionManagement(session ->
-                        session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(
-                                "/auth/**",
-                                "/swagger-ui/**",
-                                "/swagger-ui.html",
-                                "/api-docs/**"
-                        ).permitAll()
-                        .anyRequest().authenticated()
-                )
-                .exceptionHandling(ex -> ex
-                        .authenticationEntryPoint(this::handleAuthenticationException)
-                        .accessDeniedHandler(this::handleAccessDeniedException)
-                )
-                .addFilterBefore(new JwtAuthFilter(jwtService, aiApiKey), UsernamePasswordAuthenticationFilter.class);
+	@Bean
+	public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+		http
+			.csrf(AbstractHttpConfigurer::disable)
+			.sessionManagement(session ->
+				session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+			.authorizeHttpRequests(auth -> auth
+				.requestMatchers(
+					"/auth/**",
+					"/swagger-ui/**",
+					"/swagger-ui.html",
+					"/api-docs/**"
+				).permitAll()
+				.anyRequest().authenticated()
+			)
+			.exceptionHandling(ex -> ex
+				.authenticationEntryPoint(this::handleAuthenticationException)
+				.accessDeniedHandler(this::handleAccessDeniedException)
+			)
+			.addFilterBefore(new JwtAuthFilter(jwtService, aiApiKey), UsernamePasswordAuthenticationFilter.class);
 
-        return http.build();
-    }
+		return http.build();
+	}
 
-    private void handleAuthenticationException(
-            HttpServletRequest request,
-            HttpServletResponse response,
-            Exception e
-    ) throws IOException {
-        writeErrorResponse(response, HttpStatus.UNAUTHORIZED, "인증이 필요합니다");
-    }
+	private void handleAuthenticationException(
+		HttpServletRequest request,
+		HttpServletResponse response,
+		Exception ex
+	) throws IOException {
+		writeErrorResponse(response, HttpStatus.UNAUTHORIZED, "인증이 필요합니다");
+	}
 
-    private void handleAccessDeniedException(
-            HttpServletRequest request,
-            HttpServletResponse response,
-            Exception e
-    ) throws IOException {
-        writeErrorResponse(response, HttpStatus.FORBIDDEN, "접근 권한이 없습니다");
-    }
+	private void handleAccessDeniedException(
+		HttpServletRequest request,
+		HttpServletResponse response,
+		Exception ex
+	) throws IOException {
+		writeErrorResponse(response, HttpStatus.FORBIDDEN, "접근 권한이 없습니다");
+	}
 
-    private void writeErrorResponse(
-            HttpServletResponse response,
-            HttpStatus status,
-            String message
-    ) throws IOException {
-        response.setStatus(status.value());
-        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-        response.setCharacterEncoding("UTF-8");
-        response.getWriter().write(
-                objectMapper.writeValueAsString(ApiResponse.of(status, message, null))
-        );
-    }
+	private void writeErrorResponse(
+		HttpServletResponse response,
+		HttpStatus status,
+		String message
+	) throws IOException {
+		response.setStatus(status.value());
+		response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+		response.setCharacterEncoding("UTF-8");
+		response.getWriter().write(
+			objectMapper.writeValueAsString(ApiResponse.of(status, message, null))
+		);
+	}
 }

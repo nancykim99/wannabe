@@ -4,10 +4,10 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.BDDMockito.*;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import java.time.LocalDateTime;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -36,10 +36,12 @@ import com.ssafy.wannabe.domain.analysis.repository.TotalAnalysisRepository;
 import com.ssafy.wannabe.domain.analysis.service.AnalysisService;
 import com.ssafy.wannabe.domain.user.entity.User;
 import com.ssafy.wannabe.domain.user.repository.UserRepository;
+import com.ssafy.wannabe.domain.video.dto.request.VideoMultipartCompleteRequest;
 import com.ssafy.wannabe.domain.video.dto.request.VideoUploadAiRequest;
 import com.ssafy.wannabe.domain.video.dto.request.VideoUploadCompleteRequest;
 import com.ssafy.wannabe.domain.video.dto.request.VideoUploadCompleteRequest.UploadType;
 import com.ssafy.wannabe.domain.video.dto.request.VideoUploadFeRequest;
+import com.ssafy.wannabe.domain.video.dto.response.VideoMultipartCompleteResponse;
 import com.ssafy.wannabe.domain.video.dto.response.VideoUploadCompleteResponse;
 import com.ssafy.wannabe.domain.video.dto.response.VideoUploadResponse;
 import com.ssafy.wannabe.domain.wannabe.entity.Wannabe;
@@ -53,9 +55,6 @@ import software.amazon.awssdk.services.s3.model.CreateMultipartUploadResponse;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.presigner.model.PresignedUploadPartRequest;
 import software.amazon.awssdk.services.s3.presigner.model.UploadPartPresignRequest;
-
-import com.ssafy.wannabe.domain.video.dto.request.VideoMultipartCompleteRequest;
-import com.ssafy.wannabe.domain.video.dto.response.VideoMultipartCompleteResponse;
 
 public
 @ExtendWith(MockitoExtension.class)

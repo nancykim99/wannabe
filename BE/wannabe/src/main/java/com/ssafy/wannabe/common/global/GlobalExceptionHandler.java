@@ -21,8 +21,8 @@ public class GlobalExceptionHandler {
 
 	// 우리가 직접 던진 비즈니스 예외
 	@ExceptionHandler(BusinessException.class)
-	public ResponseEntity<ApiResponse<Object>> handleBusinessException(BusinessException e) {
-		ErrorCode errorCode = e.getErrorCode();
+	public ResponseEntity<ApiResponse<Object>> handleBusinessException(BusinessException ex) {
+		ErrorCode errorCode = ex.getErrorCode();
 		log.warn("[BusinessException] {} - {}", errorCode.getCode(), errorCode.getMessage());
 
 		return ResponseEntity
@@ -32,8 +32,8 @@ public class GlobalExceptionHandler {
 
 	// @Valid 유효성 검사 실패
 	@ExceptionHandler(MethodArgumentNotValidException.class)
-	public ResponseEntity<ApiResponse<Object>> handleValidationException(MethodArgumentNotValidException e) {
-		String message = e.getBindingResult().getFieldErrors().stream()
+	public ResponseEntity<ApiResponse<Object>> handleValidationException(MethodArgumentNotValidException ex) {
+		String message = ex.getBindingResult().getFieldErrors().stream()
 			.map(FieldError::getDefaultMessage)
 			.findFirst()
 			.orElse("입력값이 올바르지 않습니다");
@@ -46,8 +46,8 @@ public class GlobalExceptionHandler {
 
 	// 필수 헤더 누락
 	@ExceptionHandler(MissingRequestHeaderException.class)
-	public ResponseEntity<ApiResponse<Object>> handleMissingRequestHeader(MissingRequestHeaderException e) {
-		String message = "필수 헤더가 누락되었습니다: " + e.getHeaderName();
+	public ResponseEntity<ApiResponse<Object>> handleMissingRequestHeader(MissingRequestHeaderException ex) {
+		String message = "필수 헤더가 누락되었습니다: " + ex.getHeaderName();
 		log.warn("[MissingRequestHeaderException] {}", message);
 
 		return ResponseEntity
@@ -57,8 +57,8 @@ public class GlobalExceptionHandler {
 
 	// JSON 역직렬화 실패 (잘못된 enum 값 등)
 	@ExceptionHandler(HttpMessageNotReadableException.class)
-	public ResponseEntity<ApiResponse<Object>> handleHttpMessageNotReadable(HttpMessageNotReadableException e) {
-		log.warn("[HttpMessageNotReadableException] {}", e.getMessage());
+	public ResponseEntity<ApiResponse<Object>> handleHttpMessageNotReadable(HttpMessageNotReadableException ex) {
+		log.warn("[HttpMessageNotReadableException] {}", ex.getMessage());
 
 		return ResponseEntity
 			.badRequest()
@@ -67,8 +67,8 @@ public class GlobalExceptionHandler {
 
 	// 예상 못한 서버 에러
 	@ExceptionHandler(Exception.class)
-	public ResponseEntity<ApiResponse<Object>> handleException(Exception e) {
-		log.error("[UnhandledException] {}", e.getMessage(), e);
+	public ResponseEntity<ApiResponse<Object>> handleException(Exception ex) {
+		log.error("[UnhandledException] {}", ex.getMessage(), ex);
 
 		return ResponseEntity
 			.internalServerError()

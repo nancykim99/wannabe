@@ -9,10 +9,10 @@ import com.ssafy.wannabe.domain.user.entity.enums.OAuthProvider;
 
 public interface UserService {
 
-    User findOrCreateUser(OAuthProvider provider, GoogleUserInfo userInfo);
+	User findOrCreateUser(OAuthProvider provider, GoogleUserInfo userInfo);
 
-    void validateUserExists(UUID userId);
+	void validateUserExists(UUID userId);
 
-    UserMeResponse getMe(UUID userId);
+	UserMeResponse getMe(UUID userId);
 
 }
