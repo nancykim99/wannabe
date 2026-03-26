@@ -531,7 +531,13 @@ def test_decode_yolo_predictions_skips_nms_for_single_candidate() -> None:
         dnn = FakeDnn()
 
     detect_serve.cv2 = FakeCv2()
-    prediction = np.array([[10.0, 20.0, 30.0, 40.0, 0.9, 0.0]], dtype=np.float32)
+    prediction = np.array(
+        [
+            [10.0, 20.0, 30.0, 40.0, 0.9, 0.0],  # valid person candidate
+            [15.0, 25.0, 35.0, 45.0, 0.9, 1.0],  # non-person candidate (filtered out)
+        ],
+        dtype=np.float32,
+    )
     try:
         detections = detect_serve._decode_yolo_predictions(
             prediction,
