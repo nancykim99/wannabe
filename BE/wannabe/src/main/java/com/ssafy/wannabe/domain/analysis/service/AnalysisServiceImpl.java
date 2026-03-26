@@ -348,12 +348,7 @@ public class AnalysisServiceImpl implements AnalysisService {
 	public void markTotalAnalysisProcessing(UUID id) {
 		TotalAnalyses totalAnalysis = totalAnalysisRepository.findById(id)
 			.orElseThrow(() -> new BusinessException(ErrorCode.TOTAL_ANALYSIS_NOT_FOUND));
-		if (totalAnalysis.getStatus() == AnalysisStatus.SUCCEEDED
-			|| totalAnalysis.getStatus() == AnalysisStatus.FAILED) {
-			log.warn("[AnalysisService] 전체 분석 이미 완료 상태 → PROCESSING 전이 스킵 id={}, status={}",
-				id, totalAnalysis.getStatus());
-			return;
-		}
+
 		totalAnalysis.startProcessing();
 		log.info("[AnalysisService] 전체 분석 PROCESSING 전이 id={}", id);
 	}
@@ -363,13 +358,24 @@ public class AnalysisServiceImpl implements AnalysisService {
 	public void markSubAnalysisProcessing(UUID id) {
 		SubAnalyses subAnalysis = subAnalysisRepository.findById(id)
 			.orElseThrow(() -> new BusinessException(ErrorCode.SUB_ANALYSIS_NOT_FOUND));
-		if (subAnalysis.getStatus() == AnalysisStatus.SUCCEEDED
-			|| subAnalysis.getStatus() == AnalysisStatus.FAILED) {
-			log.warn("[AnalysisService] 클립 분석 이미 완료 상태 → PROCESSING 전이 스킵 id={}, status={}",
-				id, subAnalysis.getStatus());
-			return;
-		}
 		subAnalysis.startProcessing();
 		log.info("[AnalysisService] 클립 분석 PROCESSING 전이 id={}", id);
 	}
+
+	@Override
+	@Transactional
+	public void markUploadedByS3Key(String s3Key) {
+		// total 먼저 시도
+		totalAnalysisRepository.findByS3KeyWithWannabe(s3Key).ifPresentOrElse(
+			total -> {
+				total.completeUpload();
+				log.info("[AnalysisService] 전체 분석 UPLOADED 전이 s3Key={}", s3Key);
+			},
+			() -> subAnalysisRepository.findByS3KeyWithTotalAndWannabe(s3Key).ifPresent(sub -> {
+				sub.completeUpload();
+				log.info("[AnalysisService] 클립 분석 UPLOADED 전이 s3Key={}", s3Key);
+			})
+		);
+	}
+
 }
