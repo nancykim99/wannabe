@@ -62,6 +62,19 @@ export function BestWorstPage() {
   const miniBest = bestItems.slice(1);
   const miniWorst = worstItems.slice(1);
   const headerWannabeName = matchedWannabeName || resolvedWannabeName || '워너비';
+  const isEmpty = bestItems.length === 0 && worstItems.length === 0;
+
+  if (isEmpty) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <View style={styles.centered}>
+          <Text style={styles.errorText}>
+            정확한 분석이 어렵습니다. 다른 영상으로 업로드해주세요.
+          </Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.container}>
