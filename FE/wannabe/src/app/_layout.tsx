@@ -21,20 +21,27 @@ export default function RootLayout() {
 
   useEffect(() => {
     if (!isInitialized) return;
-
+    if (isLoggedIn && onLoginScreen) {
+      router.replace('/analyses');
+      return;
+    }
     if (!isLoggedIn && !onLoginScreen) {
       router.replace('/login');
-    } else if (isLoggedIn && onLoginScreen) {
-      router.replace('/analyses');
     }
   }, [isInitialized, isLoggedIn, onLoginScreen, router]);
 
-  if (!isInitialized) return null;
+  if (!isInitialized || (isLoggedIn && onLoginScreen)) return null;
 
   return (
     <View style={styles.container}>
       <View style={styles.stack}>
-        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#0A0F1E' } }}>
+        <Stack
+          screenOptions={{
+            headerShown: false,
+            contentStyle: { backgroundColor: '#0A0F1E' },
+            animation: 'none',
+          }}
+        >
           <Stack.Screen name="index" />
           <Stack.Screen name="login/index" />
           <Stack.Screen name="(tabs)" />

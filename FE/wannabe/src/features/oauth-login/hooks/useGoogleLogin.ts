@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 import { loginWithGoogle } from '@/entities/auth/api/auth';
 import { useAuthStore } from '@/shared/store/authStore';
 
-export function useGoogleLogin(onSuccess: () => void) {
+export function useGoogleLogin(onSuccess?: () => void) {
   const setAuth = useAuthStore((state) => state.setAuth);
 
   useEffect(() => {
@@ -36,7 +36,7 @@ export function useGoogleLogin(onSuccess: () => void) {
       ]);
 
       setAuth({ userId, accessToken });
-      onSuccess();
+      onSuccess?.();
     } catch (error: unknown) {
       const err = error as {
         code?: string;
