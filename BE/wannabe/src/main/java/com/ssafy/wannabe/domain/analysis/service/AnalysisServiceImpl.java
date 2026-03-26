@@ -378,4 +378,21 @@ public class AnalysisServiceImpl implements AnalysisService {
 		);
 	}
 
+	@Override
+	@Transactional
+	public void markSubAnalysisFailed(UUID id, String errorMsg) {
+		SubAnalyses subAnalysis = subAnalysisRepository.findById(id)
+			.orElseThrow(() -> new BusinessException(ErrorCode.SUB_ANALYSIS_NOT_FOUND));
+		subAnalysis.fail(errorMsg);
+		log.info("[AnalysisService] 클립 분석 FAILED 전이 id={}, errorMsg={}", id, errorMsg);
+	}
+
+	@Override
+	@Transactional
+	public void markTotalAnalysisFailed(UUID id, String errorMsg) {
+		TotalAnalyses totalAnalysis = totalAnalysisRepository.findById(id)
+			.orElseThrow(() -> new BusinessException(ErrorCode.TOTAL_ANALYSIS_NOT_FOUND));
+		totalAnalysis.fail(errorMsg);
+		log.info("[AnalysisService] 전체 분석 FAILED 전이 id={}, errorMsg={}", id, errorMsg);
+	}
 }

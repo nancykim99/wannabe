@@ -388,11 +388,16 @@ public class VideoServiceImpl implements VideoService {
 		analysisService.markTotalAnalysisProcessing(info.id());
 
 		// ⑥ AI 서버 동기 호출
-		aiClient.startTotalAnalysis(new AiTotalStartRequest(
-			info.id(), info.s3Bucket(), info.s3Key(), presignedGetUrl,
-			info.playerInfo(), info.wannabeId(), info.wannabeName(),
-			info.wannabeHandedness(), callbackBaseUrl
-		));
+		try {
+			aiClient.startTotalAnalysis(new AiTotalStartRequest(
+				info.id(), info.s3Bucket(), info.s3Key(), presignedGetUrl,
+				info.playerInfo(), info.wannabeId(), info.wannabeName(),
+				info.wannabeHandedness(), callbackBaseUrl
+			));
+		} catch (Exception e) {
+			analysisService.markTotalAnalysisFailed(info.id(), "AI 서버 호출 실패: " + e.getMessage());
+			throw e;
+		}
 
 		log.info("[VideoService] 전체 분석 시작 완료 totalAnalysisId={}", info.id());
 		return VideoUploadCompleteResponse.of(info.id(), UploadType.TOTAL);
@@ -407,7 +412,7 @@ public class VideoServiceImpl implements VideoService {
 			log.warn("[VideoService] MinIO 파일 미존재 bucket={}, key={}", info.s3Bucket(), info.s3Key());
 			throw new BusinessException(ErrorCode.FILE_NOT_UPLOADED);
 		}
-		
+
 		// ④ Presigned GET URL 생성
 		String presignedGetUrl = s3PresignService.generateGetPresignedUrl(info.s3Bucket(), info.s3Key());
 
@@ -415,11 +420,16 @@ public class VideoServiceImpl implements VideoService {
 		analysisService.markSubAnalysisProcessing(info.id());
 
 		// ⑥ AI 서버 동기 호출
-		aiClient.startSubAnalysis(info.id(), new AiSubStartRequest(
-			info.id(), info.totalAnalysisId(), info.s3Bucket(), info.s3Key(),
-			presignedGetUrl, info.bestWorst(), info.wannabeId(),
-			info.wannabeName(), info.wannabeHandedness(), callbackBaseUrl
-		));
+		try {
+			aiClient.startSubAnalysis(info.id(), new AiSubStartRequest(
+				info.id(), info.totalAnalysisId(), info.s3Bucket(), info.s3Key(),
+				presignedGetUrl, info.bestWorst(), info.wannabeId(),
+				info.wannabeName(), info.wannabeHandedness(), callbackBaseUrl
+			));
+		} catch (Exception e) {
+			analysisService.markSubAnalysisFailed(info.id(), "AI 서버 호출 실패: " + e.getMessage());
+			throw e;
+		}
 
 		log.info("[VideoService] 클립 분석 시작 완료 subAnalysisId={}", info.id());
 		return VideoUploadCompleteResponse.of(info.id(), UploadType.SUB);

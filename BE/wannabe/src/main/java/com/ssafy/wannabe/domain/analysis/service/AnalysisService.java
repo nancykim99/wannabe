@@ -100,6 +100,10 @@ public interface AnalysisService {
 	void cancelByS3Key(String s3Key);
 
 	void markUploadedByS3Key(String s3Key);
+
+	void markSubAnalysisFailed(UUID id, String errorMsg);
+
+	void markTotalAnalysisFailed(UUID id, String errorMsg);
 }
 
 
