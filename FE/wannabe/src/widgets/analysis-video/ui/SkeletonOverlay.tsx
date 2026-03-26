@@ -1,7 +1,6 @@
 import type { MotionFrame } from '@/entities/analysis/types/analysis';
-import { JOINT_ANGLE_DEFS, calcAngleDeg } from '@/entities/analysis/lib/jointAngle';
-import { Canvas, Circle, Line, Path, Skia, Text as SkText, vec } from '@shopify/react-native-skia';
-import React, { useCallback, useMemo, useState } from 'react';
+import { Canvas, Circle, Line, vec } from '@shopify/react-native-skia';
+import { useCallback, useMemo, useState } from 'react';
 import { LayoutChangeEvent, StyleSheet, View } from 'react-native';
 
 // MediaPipe 33 Landmark Connections (Simplified for main body)
@@ -37,9 +36,6 @@ const POSE_CONNECTIONS = [
 // [Phase 1-3] 재생 중 렌더링할 핵심 관절만 필터 (어깨, 팔꿈치, 손목, 엉덩이, 무릎, 발목)
 const ESSENTIAL_JOINTS = new Set([11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]);
 
-// 교정 화살표 표시 임계값 (°) — 일시정지 시에만 사용
-const ARROW_THRESHOLD = 5;
-
 type Props = {
   frames?: MotionFrame[];
   currentTimeSec: number;
@@ -55,15 +51,6 @@ export default function SkeletonOverlay({
   isPlaying = false,
 }: Props) {
   const [layout, setLayout] = useState({ width: 0, height: 0 });
-  // [Phase 2-1] 폰트는 일시정지(교정 화살표 표시) 시에만 필요하므로 조건부 생성
-  const font = useMemo(() => {
-    if (isPlaying) return null;
-    try {
-      return Skia.Font(undefined, 11);
-    } catch {
-      return null;
-    }
-  }, [isPlaying]);
 
   const currentFrame = useMemo(() => {
     if (!frames || frames.length === 0) return null;
@@ -148,57 +135,6 @@ export default function SkeletonOverlay({
     [zoomY, refTransform],
   );
 
-  // [Phase 2-1] 교정 화살표 데이터 계산 — 일시정지 시에만 실행
-  const corrections = useMemo(() => {
-    // [Phase 1-1 + 2-1] 재생 중에는 교정 화살표 계산을 완전히 스킵하여 연산 부하 제거
-    if (isPlaying) return [];
-    if (!refFrame || !currentFrame) return [];
-    const results: {
-      name: string;
-      bx: number;
-      by: number;
-      diff: number;
-      arrowEndX: number;
-      arrowEndY: number;
-      color: string;
-    }[] = [];
-
-    for (const [name, aIdx, bIdx, cIdx] of JOINT_ANGLE_DEFS) {
-      const uA = currentFrame.landmarks[aIdx];
-      const uB = currentFrame.landmarks[bIdx];
-      const uC = currentFrame.landmarks[cIdx];
-      const rA = refFrame.landmarks[aIdx];
-      const rB = refFrame.landmarks[bIdx];
-      const rC = refFrame.landmarks[cIdx];
-      if (!uA || !uB || !uC || !rA || !rB || !rC) continue;
-
-      const userAng = calcAngleDeg(uA, uB, uC);
-      const refAng = calcAngleDeg(rA, rB, rC);
-      const diff = Math.abs(userAng - refAng);
-      if (diff < ARROW_THRESHOLD) continue;
-
-      const bx = zoomX(uB.x),
-        by = zoomY(uB.y);
-      const cx = zoomX(uC.x),
-        cy = zoomY(uC.y);
-
-      const userAngleBC = Math.atan2(cy - by, cx - bx);
-      const refAngleBC = Math.atan2(rC.y - rB.y, rC.x - rB.x);
-      const userAngleBCRaw = Math.atan2(uC.y - uB.y, uC.x - uB.x);
-      const deltaAngle = refAngleBC - userAngleBCRaw;
-
-      const arrowLen = 25;
-      const arrowAngle = userAngleBC + deltaAngle * 0.5;
-      const arrowEndX = cx + Math.cos(arrowAngle) * arrowLen;
-      const arrowEndY = cy + Math.sin(arrowAngle) * arrowLen;
-
-      const color = diff > 15 ? 'rgba(239, 68, 68, 0.9)' : 'rgba(250, 204, 21, 0.9)';
-
-      results.push({ name, bx, by, diff, arrowEndX, arrowEndY, color });
-    }
-    return results;
-  }, [currentFrame, refFrame, zoomX, zoomY, isPlaying]);
-
   if (!width || !height || !currentFrame) {
     return (
       <View style={StyleSheet.absoluteFillObject} onLayout={handleLayout} pointerEvents="none" />
@@ -274,38 +210,6 @@ export default function SkeletonOverlay({
               />
             );
           })}
-
-        {/* [Phase 2-1] 교정 화살표 + 각도 텍스트 — 일시정지 시에만 렌더링 (재생 중 corrections는 빈 배열) */}
-        {corrections.map((c) => {
-          const path = Skia.Path.Make();
-          path.moveTo(c.bx, c.by);
-          path.lineTo(c.arrowEndX, c.arrowEndY);
-
-          const angle = Math.atan2(c.arrowEndY - c.by, c.arrowEndX - c.bx);
-          const headLen = 8;
-          const h1x = c.arrowEndX - headLen * Math.cos(angle - 0.4);
-          const h1y = c.arrowEndY - headLen * Math.sin(angle - 0.4);
-          const h2x = c.arrowEndX - headLen * Math.cos(angle + 0.4);
-          const h2y = c.arrowEndY - headLen * Math.sin(angle + 0.4);
-          const headPath = Skia.Path.Make();
-          headPath.moveTo(c.arrowEndX, c.arrowEndY);
-          headPath.lineTo(h1x, h1y);
-          headPath.lineTo(h2x, h2y);
-          headPath.close();
-
-          const diffText = `${Math.round(c.diff)}°`;
-
-          return (
-            <React.Fragment key={`arrow-${c.name}`}>
-              <Circle cx={c.bx} cy={c.by} r={8} color={c.color.replace('0.9', '0.25')} />
-              <Path path={path} color={c.color} style="stroke" strokeWidth={2.5} />
-              <Path path={headPath} color={c.color} style="fill" />
-              {font && (
-                <SkText x={c.bx + 10} y={c.by - 10} text={diffText} font={font} color={c.color} />
-              )}
-            </React.Fragment>
-          );
-        })}
       </Canvas>
     </View>
   );
