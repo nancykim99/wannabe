@@ -185,9 +185,33 @@ export default function AnalysisVideoSection({
     }
     prevTimeRef.current = nextCurrentTime;
 
-    // Auto-pause highlight — 비활성화
-    // const highlights = phaseHighlightsRef.current;
-    // ...
+    // ── 오차 최대 프레임 자동 일시정지 ──
+    const highlights = phaseHighlightsRef.current;
+    if (isPlaying) {
+      for (const h of highlights) {
+        if (pausedPhasesRef.current.has(h.phase)) continue;
+
+        // syncedTimelineTime 대신 nextCurrentTime을 기반으로 계산된 time 활용
+        const videoDurSec = typeof player?.duration === 'number' && Number.isFinite(player.duration) ? player.duration : null;
+        
+        // 현재 video 시간(nextCurrentTime)이 타임라인 상 몇 초인지 즉석 계산해야 더 정확함
+        // 하지만 syncedTimelineTime은 컴포넌트 렌더링마다 갱신되므로 0.2초 딜레이가 있음.
+        // nextCurrentTime 기반 계산 로직 (간소화)
+        let currentTimelineSec = syncedTimelineTime;
+        if (videoDurSec && timelineDurationMsRef.current && timelineStartMsRef.current !== undefined) {
+           const prog = nextCurrentTime / videoDurSec;
+           currentTimelineSec = (timelineStartMsRef.current + timelineDurationMsRef.current * prog) / 1000;
+        }
+
+        // 현재 시간이 피크 시간 ±0.15초 범위 내이면 정지
+        if (Math.abs(currentTimelineSec - h.peakTimeSec) < 0.15) {
+          pausedPhasesRef.current.add(h.phase);
+          player.pause();
+          onTogglePlay(); // 부모 컴포넌트 재생 상태 동기화 (오버레이 표시 트리거)
+          break;
+        }
+      }
+    }
   });
 
   useEventListener(player, 'sourceLoad', () => {

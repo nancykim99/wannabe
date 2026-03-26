@@ -526,6 +526,18 @@ export default function SkeletonOverlay({
         })}
       </Canvas>
 
+      {/* ── 범례 (Legend) — 화면 상단 중앙 ── */}
+      <View style={overlayStyles.legendBox}>
+        <View style={overlayStyles.legendItem}>
+          <View style={[overlayStyles.legendDot, { backgroundColor: 'rgba(0, 255, 200, 1)' }]} />
+          <Text style={overlayStyles.legendText}>유저</Text>
+        </View>
+        <View style={overlayStyles.legendItem}>
+          <View style={[overlayStyles.legendDot, { backgroundColor: 'rgba(255, 80, 80, 0.9)' }]} />
+          <Text style={overlayStyles.legendText}>선수</Text>
+        </View>
+      </View>
+
       {/* ── 오버레이 피드백 패널 — 드래그 가능 ── */}
       {!isPlaying && overlayInfo && (
         <View style={overlayStyles.card}>
@@ -615,5 +627,31 @@ const overlayStyles = StyleSheet.create({
     color: 'rgba(255,255,255,0.7)',
     fontSize: 18,
     fontWeight: '400',
+  },
+  legendBox: {
+    position: 'absolute',
+    top: 60, // 상태바/안전영역 고려, 필요에 따라 조정
+    alignSelf: 'center',
+    flexDirection: 'row',
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    gap: 16,
+  },
+  legendItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  legendDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+  },
+  legendText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '600',
   },
 });
