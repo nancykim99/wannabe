@@ -4,8 +4,13 @@ WORKDIR /app
 
 # ── System dependencies ─────────────────────────────────────────────────────
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends ffmpeg libgl1 libglib2.0-0 && \
-    rm -rf /var/lib/apt/lists/*
+    apt-get install -y --no-install-recommends \
+        ffmpeg \
+        libgl1 \
+        libglib2.0-0 \
+        libgles2 \
+        libegl1 \
+    && rm -rf /var/lib/apt/lists/*
 
 # ── Python dependencies ─────────────────────────────────────────────────────
 COPY requirements-common.txt requirements-serve-pose.txt requirements-score.txt ./
