@@ -4,8 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import Animated, { SlideInUp, SlideOutUp } from 'react-native-reanimated';
 import SkeletonOverlay from './SkeletonOverlay';
-import SimilarityPanel from './SimilarityPanel';
-import DualSkeletonPanel from './DualSkeletonPanel';
+// SimilarityPanel import 제거 — JSX에서 주석 처리되어 미사용 상태이므로 ESLint no-unused-vars 에러 방지
 
 import { usePhaseHighlights } from '@/features/analysis-detail/hooks/usePhaseHighlights';
 
@@ -68,7 +67,7 @@ export default function AnalysisVideoSection({
   const [isSourceLoaded, setIsSourceLoaded] = useState(false);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   //배속 및 드롭다운 상태
-  const [playbackRate, setPlaybackRate] = useState(10);
+  const [playbackRate, setPlaybackRate] = useState(0.6);
   const [isRateMenuOpen, setIsRateMenuOpen] = useState(false);
 
   const pausedPhasesRef = useRef<Set<string>>(new Set());
@@ -81,7 +80,8 @@ export default function AnalysisVideoSection({
       : null,
     (videoPlayer) => {
       videoPlayer.loop = true;
-      videoPlayer.timeUpdateEventInterval = 0.1;
+      // [Phase 1-2] 0.1 → 0.2로 변경하여 리렌더 횟수를 초당 10회 → 5회로 감소
+      videoPlayer.timeUpdateEventInterval = 0.2;
     },
   );
 
@@ -266,10 +266,12 @@ export default function AnalysisVideoSection({
           surfaceType="textureView"
         />
 
-        {!isPlaying && motionFrames && motionFrames.length > 0 && (
+        {motionFrames && motionFrames.length > 0 && (
           <SkeletonOverlay
             frames={motionFrames}
             currentTimeSec={syncedTimelineTime || currentTime}
+            // [Phase 2-1] 재생 상태를 전달하여 재생 중에는 경량 렌더링 모드 사용
+            isPlaying={isPlaying}
             refFrame={
               referenceFrames && referenceFrames.length > 0
                 ? referenceFrames.reduce((best, f) =>
@@ -283,18 +285,13 @@ export default function AnalysisVideoSection({
           />
         )}
 
-        <SimilarityPanel
+        {/* [비활성화] SimilarityPanel - 매 프레임마다 angleDiffCache를 순회하여 재생 중 끊김(jank) 유발 */}
+        {/* <SimilarityPanel
           currentPhase={currentPhase}
           currentTimeSec={syncedTimelineTime || currentTime}
           angleDiffCache={angleDiffCache}
           phases={phases}
-        />
-
-        <DualSkeletonPanel
-          userFrames={motionFrames}
-          refFrames={referenceFrames}
-          currentTimeSec={syncedTimelineTime || currentTime}
-        />
+        /> */}
 
         <Pressable style={styles.overlay} onPress={handlePress}>
           {showIndicator && (
@@ -310,9 +307,13 @@ export default function AnalysisVideoSection({
             onPress={() => setIsRateMenuOpen(!isRateMenuOpen)}
           >
             <Text style={styles.rateDropdownText}>
-              {playbackRate < 10
-                ? `x1/${Math.round(10 / playbackRate)}`
-                : `x${Math.round(playbackRate / 10)}`}
+              {[
+                { label: 'X2', rate: 1.2 },
+                { label: 'X1.5', rate: 0.9 },
+                { label: 'X1', rate: 0.6 },
+                { label: 'X0.5', rate: 0.3 },
+                { label: 'X0.25', rate: 0.15 },
+              ].find((o) => o.rate === playbackRate)?.label || 'X1'}
             </Text>
           </Pressable>
 
@@ -322,25 +323,31 @@ export default function AnalysisVideoSection({
               exiting={SlideOutUp.duration(500)}
               style={styles.rateMenuList}
             >
-              {[1, 5, 10, 20, 30].map((r) => {
-                const label = r < 10 ? `x1/${Math.round(10 / r)}` : `x${Math.round(r / 10)}`;
-                return (
-                  <Pressable
-                    key={r}
-                    style={styles.rateMenuItem}
-                    onPress={() => {
-                      handleRateChange(r);
-                      setIsRateMenuOpen(false);
-                    }}
+              {[
+                { label: 'X2', rate: 1.2 },
+                { label: 'X1.5', rate: 0.9 },
+                { label: 'X1', rate: 0.6 },
+                { label: 'X0.5', rate: 0.3 },
+                { label: 'X0.25', rate: 0.15 },
+              ].map((option) => (
+                <Pressable
+                  key={option.label}
+                  style={styles.rateMenuItem}
+                  onPress={() => {
+                    handleRateChange(option.rate);
+                    setIsRateMenuOpen(false);
+                  }}
+                >
+                  <Text
+                    style={[
+                      styles.rateMenuText,
+                      playbackRate === option.rate && styles.rateMenuTextActive,
+                    ]}
                   >
-                    <Text
-                      style={[styles.rateMenuText, playbackRate === r && styles.rateMenuTextActive]}
-                    >
-                      {label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
+                    {option.label}
+                  </Text>
+                </Pressable>
+              ))}
             </Animated.View>
           )}
         </View>

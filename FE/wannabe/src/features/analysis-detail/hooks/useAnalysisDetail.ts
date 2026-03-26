@@ -1,4 +1,5 @@
 import { fetchSubAnalysisDetail } from '@/entities/analysis/api/analysis';
+import { useAuthStore } from '@/shared/store/authStore';
 
 import type {
   AnalysisPhaseDto,
@@ -14,6 +15,7 @@ type Params = {
 };
 
 export function useAnalysisDetailPage({ totalAnalysisId, subAnalysisId }: Params) {
+  const userId = useAuthStore((s) => s.userId);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [timeline, setTimeline] = useState<AnalysisTimelineDto | null>(null);
   const [phases, setPhases] = useState<AnalysisPhaseDto[]>([]);
@@ -46,7 +48,9 @@ export function useAnalysisDetailPage({ totalAnalysisId, subAnalysisId }: Params
         setIsLoading(true);
         setErrorMessage(null);
 
-        const subAnalysisResult = await fetchSubAnalysisDetail(totalAnalysisId, subAnalysisId);
+        const subAnalysisResult = await fetchSubAnalysisDetail(totalAnalysisId, subAnalysisId, {
+          userId: userId || undefined,
+        });
 
         console.log('[useAnalysisDetail] fetchSubAnalysisDetail Result:', subAnalysisResult);
 
@@ -82,7 +86,7 @@ export function useAnalysisDetailPage({ totalAnalysisId, subAnalysisId }: Params
     return () => {
       isMounted = false;
     };
-  }, [totalAnalysisId, subAnalysisId]);
+  }, [totalAnalysisId, subAnalysisId, userId]);
 
   return {
     videoUrl,

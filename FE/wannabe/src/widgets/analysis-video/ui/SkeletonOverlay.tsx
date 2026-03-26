@@ -34,30 +34,36 @@ const POSE_CONNECTIONS = [
   [29, 31],
 ];
 
-// ─── 스켈레톤 위치·크기 조절 상수 ───
-const ZOOM_X = 6;
-const ZOOM_Y = 2;
-const OFFSET_X = -40;
-const OFFSET_Y = -150;
+// [Phase 1-3] 재생 중 렌더링할 핵심 관절만 필터 (어깨, 팔꿈치, 손목, 엉덩이, 무릎, 발목)
+const ESSENTIAL_JOINTS = new Set([11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]);
 
-// 교정 화살표 표시 임계값 (°)
+// 교정 화살표 표시 임계값 (°) — 일시정지 시에만 사용
 const ARROW_THRESHOLD = 5;
 
 type Props = {
   frames?: MotionFrame[];
   currentTimeSec: number;
   refFrame?: MotionFrame | null;
+  // [Phase 2-1] 재생 상태에 따라 렌더링 모드를 분리하기 위한 prop
+  isPlaying?: boolean;
 };
 
-export default function SkeletonOverlay({ frames, currentTimeSec, refFrame }: Props) {
+export default function SkeletonOverlay({
+  frames,
+  currentTimeSec,
+  refFrame,
+  isPlaying = false,
+}: Props) {
   const [layout, setLayout] = useState({ width: 0, height: 0 });
+  // [Phase 2-1] 폰트는 일시정지(교정 화살표 표시) 시에만 필요하므로 조건부 생성
   const font = useMemo(() => {
+    if (isPlaying) return null;
     try {
       return Skia.Font(undefined, 11);
     } catch {
       return null;
     }
-  }, []);
+  }, [isPlaying]);
 
   const currentFrame = useMemo(() => {
     if (!frames || frames.length === 0) return null;
@@ -79,22 +85,73 @@ export default function SkeletonOverlay({ frames, currentTimeSec, refFrame }: Pr
 
   const { width, height } = layout;
 
-  const hipL = currentFrame?.landmarks[23];
-  const hipR = currentFrame?.landmarks[24];
-  const centerX = hipL && hipR ? (hipL.x + hipR.x) / 2 : 0.5;
-  const centerY = hipL && hipR ? (hipL.y + hipR.y) / 2 : 0.5;
+  const zoomX = useCallback((x: number) => x * width, [width]);
+  const zoomY = useCallback((y: number) => y * height, [height]);
 
-  const zoomX = useCallback(
-    (x: number) => (centerX + (x - centerX) * ZOOM_X) * width + OFFSET_X,
-    [centerX, width],
+  // ── 레퍼런스 스켈레톤 오프셋 + X/Y 분리 스케일 계산 ──
+  const refTransform = useMemo(() => {
+    if (!currentFrame || !refFrame) return null;
+    const userHipL = currentFrame.landmarks[23];
+    const userHipR = currentFrame.landmarks[24];
+    const userShoulderL = currentFrame.landmarks[11];
+    const userShoulderR = currentFrame.landmarks[12];
+    const refHipL = refFrame.landmarks[23];
+    const refHipR = refFrame.landmarks[24];
+    const refShoulderL = refFrame.landmarks[11];
+    const refShoulderR = refFrame.landmarks[12];
+    if (!userHipL || !userHipR || !userShoulderL || !userShoulderR) return null;
+    if (!refHipL || !refHipR || !refShoulderL || !refShoulderR) return null;
+
+    // 골반 중심 계산
+    const userHipCenterX = (userHipL.x + userHipR.x) / 2;
+    const userHipCenterY = (userHipL.y + userHipR.y) / 2;
+    const refHipCenterX = (refHipL.x + refHipR.x) / 2;
+    const refHipCenterY = (refHipL.y + refHipR.y) / 2;
+
+    // scaleX: 어깨 너비(좌우 폭) 기준 — 가로 비율 보정
+    const userShoulderWidth = Math.abs(userShoulderR.x - userShoulderL.x);
+    const refShoulderWidth = Math.abs(refShoulderR.x - refShoulderL.x);
+    const scaleX = refShoulderWidth > 0.001 ? userShoulderWidth / refShoulderWidth : 1;
+
+    // scaleY: 몸통 높이(골반~어깨 수직 거리) 기준 — 세로 비율 보정
+    const userShoulderCenterY = (userShoulderL.y + userShoulderR.y) / 2;
+    const refShoulderCenterY = (refShoulderL.y + refShoulderR.y) / 2;
+    const userTorsoHeight = Math.abs(userShoulderCenterY - userHipCenterY);
+    const refTorsoHeight = Math.abs(refShoulderCenterY - refHipCenterY);
+    const scaleY = refTorsoHeight > 0.001 ? userTorsoHeight / refTorsoHeight : 1;
+
+    return {
+      refHipCenterX,
+      refHipCenterY,
+      userHipCenterX,
+      userHipCenterY,
+      scaleX,
+      scaleY,
+    };
+  }, [currentFrame, refFrame]);
+
+  // 레퍼런스 좌표를 유저 골반 위치로 이동 + X/Y 개별 스케일 보정하여 화면 좌표로 변환
+  const refX = useCallback(
+    (x: number) => {
+      if (!refTransform) return zoomX(x);
+      const { refHipCenterX, userHipCenterX, scaleX } = refTransform;
+      return zoomX(userHipCenterX + (x - refHipCenterX) * scaleX);
+    },
+    [zoomX, refTransform],
   );
-  const zoomY = useCallback(
-    (y: number) => (centerY + (y - centerY) * ZOOM_Y) * height + OFFSET_Y,
-    [centerY, height],
+  const refY = useCallback(
+    (y: number) => {
+      if (!refTransform) return zoomY(y);
+      const { refHipCenterY, userHipCenterY, scaleY } = refTransform;
+      return zoomY(userHipCenterY + (y - refHipCenterY) * scaleY);
+    },
+    [zoomY, refTransform],
   );
 
-  // 교정 화살표 데이터 계산
+  // [Phase 2-1] 교정 화살표 데이터 계산 — 일시정지 시에만 실행
   const corrections = useMemo(() => {
+    // [Phase 1-1 + 2-1] 재생 중에는 교정 화살표 계산을 완전히 스킵하여 연산 부하 제거
+    if (isPlaying) return [];
     if (!refFrame || !currentFrame) return [];
     const results: {
       name: string;
@@ -140,7 +197,7 @@ export default function SkeletonOverlay({ frames, currentTimeSec, refFrame }: Pr
       results.push({ name, bx, by, diff, arrowEndX, arrowEndY, color });
     }
     return results;
-  }, [currentFrame, refFrame, zoomX, zoomY]);
+  }, [currentFrame, refFrame, zoomX, zoomY, isPlaying]);
 
   if (!width || !height || !currentFrame) {
     return (
@@ -151,7 +208,7 @@ export default function SkeletonOverlay({ frames, currentTimeSec, refFrame }: Pr
   return (
     <View style={StyleSheet.absoluteFillObject} onLayout={handleLayout} pointerEvents="none">
       <Canvas style={StyleSheet.absoluteFillObject}>
-        {/* 유저 뼈대 */}
+        {/* 유저 뼈대 — 재생/일시정지 모두 항상 렌더링 */}
         {POSE_CONNECTIONS.map(([startIdx, endIdx], idx) => {
           const start = currentFrame.landmarks[startIdx];
           const end = currentFrame.landmarks[endIdx];
@@ -167,9 +224,11 @@ export default function SkeletonOverlay({ frames, currentTimeSec, refFrame }: Pr
           );
         })}
 
-        {/* 유저 관절 */}
+        {/* [Phase 2-1] 유저 관절 — 일시정지 시에만 전체 렌더, 재생 중에는 핵심 관절만 */}
         {currentFrame.landmarks.map((landmark, idx) => {
           if (!landmark || idx <= 10) return null;
+          // [Phase 1-3] 재생 중에는 핵심 관절(어깨, 팔꿈치, 손목, 엉덩이, 무릎, 발목)만 렌더링
+          if (isPlaying && !ESSENTIAL_JOINTS.has(idx)) return null;
           return (
             <Circle
               key={`joint-${idx}`}
@@ -181,7 +240,42 @@ export default function SkeletonOverlay({ frames, currentTimeSec, refFrame }: Pr
           );
         })}
 
-        {/* 교정 화살표 + 각도 텍스트 */}
+        {/* ── 레퍼런스 뼈대 (빨간색) — 유저 골반 위치에 정렬하여 렌더링 ── */}
+        {refFrame &&
+          refTransform &&
+          POSE_CONNECTIONS.map(([startIdx, endIdx], idx) => {
+            const start = refFrame.landmarks[startIdx];
+            const end = refFrame.landmarks[endIdx];
+            if (!start || !end) return null;
+            return (
+              <Line
+                key={`ref-bone-${idx}`}
+                p1={vec(refX(start.x), refY(start.y))}
+                p2={vec(refX(end.x), refY(end.y))}
+                color="rgba(255, 80, 80, 0.7)"
+                strokeWidth={2}
+              />
+            );
+          })}
+
+        {/* 레퍼런스 관절 — 일시정지 시에만 렌더링 */}
+        {!isPlaying &&
+          refFrame &&
+          refTransform &&
+          refFrame.landmarks.map((landmark, idx) => {
+            if (!landmark || idx <= 10) return null;
+            return (
+              <Circle
+                key={`ref-joint-${idx}`}
+                cx={refX(landmark.x)}
+                cy={refY(landmark.y)}
+                r={3}
+                color="rgba(255, 80, 80, 0.9)"
+              />
+            );
+          })}
+
+        {/* [Phase 2-1] 교정 화살표 + 각도 텍스트 — 일시정지 시에만 렌더링 (재생 중 corrections는 빈 배열) */}
         {corrections.map((c) => {
           const path = Skia.Path.Make();
           path.moveTo(c.bx, c.by);
