@@ -1186,7 +1186,7 @@ def test_select_seed_match_uses_plus_minus_two_frame_window() -> None:
     assert matched.frame_id == 5
     assert matched.box == (100, 100, 200, 300)
     assert matched.matched_iou == 1.0
-    assert matched.fallback_reason == "iou_match"
+    assert matched.match_strategy == "iou_match"
 
 
 def test_select_seed_match_falls_back_to_center_distance_when_iou_is_low() -> None:
@@ -1206,7 +1206,7 @@ def test_select_seed_match_falls_back_to_center_distance_when_iou_is_low() -> No
     assert matched.frame_id == 2
     assert matched.box == (20, 20, 30, 30)
     assert matched.matched_iou == 0.0
-    assert matched.fallback_reason == "center_distance_match"
+    assert matched.match_strategy == "center_distance_match"
 
 
 def test_link_seed_track_boxes_keeps_null_without_threshold_match() -> None:
