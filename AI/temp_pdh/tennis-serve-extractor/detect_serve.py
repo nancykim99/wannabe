@@ -2476,6 +2476,8 @@ def run_detection(args: argparse.Namespace) -> dict[str, Any]:
                 seed_match.fallback_reason,
                 seed_match.matched_iou,
             )
+            # Pass1 candidates are no longer needed once seed linking is done.
+            frame_candidates.clear()
 
         while runtime.cap.isOpened():
             ret, frame = runtime.cap.read()
@@ -2537,7 +2539,7 @@ def run_detection(args: argparse.Namespace) -> dict[str, Any]:
             runtime.debug_crop_writer.release()
 
     if tracking_mode != "seed_two_pass":
-        tracked_player_boxes = list(frame_person_boxes)
+        tracked_player_boxes = frame_person_boxes
     else:
         if len(tracked_player_boxes) < counters.frame_count:
             tracked_player_boxes.extend([None] * (counters.frame_count - len(tracked_player_boxes)))
