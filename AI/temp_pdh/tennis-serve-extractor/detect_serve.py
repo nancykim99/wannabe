@@ -168,7 +168,7 @@ class SeedMatchResult:
     frame_id: int | None
     box: CropBox | None
     matched_iou: float
-    fallback_reason: str
+    match_strategy: str
 
 
 @dataclass
@@ -821,7 +821,7 @@ def _select_seed_match(
             frame_id=None,
             box=None,
             matched_iou=0.0,
-            fallback_reason="no_frames",
+            match_strategy="no_frames",
         )
 
     left = max(1, resolved_seed_frame_id - SEED_MATCH_WINDOW_FRAMES)
@@ -857,7 +857,7 @@ def _select_seed_match(
             frame_id=best_iou_frame,
             box=best_iou_box,
             matched_iou=max(best_iou, 0.0),
-            fallback_reason="iou_match",
+            match_strategy="iou_match",
         )
 
     if best_distance_frame is not None and best_distance_box is not None:
@@ -865,14 +865,14 @@ def _select_seed_match(
             frame_id=best_distance_frame,
             box=best_distance_box,
             matched_iou=max(best_distance_iou, 0.0),
-            fallback_reason="center_distance_match",
+            match_strategy="center_distance_match",
         )
 
     return SeedMatchResult(
         frame_id=None,
         box=None,
         matched_iou=0.0,
-        fallback_reason="no_seed_candidate",
+        match_strategy="no_seed_candidate",
     )
 
 
@@ -2464,7 +2464,7 @@ def run_detection(args: argparse.Namespace) -> dict[str, Any]:
                 "matched_seed_frame_id": seed_match.frame_id,
                 "matched_seed_bbox": _box_to_result_dict(seed_match.box),
                 "matched_iou": float(seed_match.matched_iou),
-                "match_strategy": seed_match.fallback_reason,
+                "match_strategy": seed_match.match_strategy,
             }
             logger.info(
                 "Seed tracking pass1 completed: mode=%s frame_count=%s resolved_seed_frame=%s "
@@ -2473,7 +2473,7 @@ def run_detection(args: argparse.Namespace) -> dict[str, Any]:
                 pass1_frame_count,
                 resolved_seed_frame_id,
                 seed_match.frame_id,
-                seed_match.fallback_reason,
+                seed_match.match_strategy,
                 seed_match.matched_iou,
             )
             # Pass1 candidates are no longer needed once seed linking is done.
