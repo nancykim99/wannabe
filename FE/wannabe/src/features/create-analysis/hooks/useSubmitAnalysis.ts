@@ -19,6 +19,8 @@ export function useSubmitAnalysis() {
       video.uri, // VideoUploadData.uri (로컬 파일 경로)
       payload.wannabe_id, // 워너비 UUID
       payload.player_info, // 플레이어 정보 (jsonb로 전달)
+      payload.analysis_name,
+      payload.recorded_at,
     );
   };
 

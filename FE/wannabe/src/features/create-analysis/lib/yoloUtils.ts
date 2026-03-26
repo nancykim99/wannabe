@@ -10,7 +10,7 @@ const PERSON_ROW = 4;
 /** 프레임 스코어 산정에 사용할 최소 bbox 면적 (normalized) */
 const MIN_PERSON_AREA = 0.01;
 /** 사람 bbox의 최대 가로세로 비율 (width/height). 사람은 세로가 더 길어야 한다 */
-const MAX_PERSON_ASPECT_RATIO = 1.0;
+const MAX_PERSON_ASPECT_RATIO = 1.5;
 
 export type RawDetection = {
   x1: number; // normalized [0, 1]
@@ -31,7 +31,7 @@ export async function imageToFloat32Tensor(uri: string): Promise<Float32Array> {
   const { uri: resizedUri } = await ImageManipulator.manipulateAsync(
     uri,
     [{ resize: { width: INPUT_SIZE, height: INPUT_SIZE } }],
-    { format: ImageManipulator.SaveFormat.JPEG, compress: 1.0 },
+    { format: ImageManipulator.SaveFormat.JPEG, compress: 0.7 },
   );
 
   // 2. base64로 파일 읽기 → Uint8Array 변환 후 임시 파일 삭제
@@ -43,27 +43,37 @@ export async function imageToFloat32Tensor(uri: string): Promise<Float32Array> {
   } finally {
     await FileSystem.deleteAsync(resizedUri, { idempotent: true });
   }
-  const raw = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+  let raw = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+  // base64 string을 명시적으로 해제하여 GC 유도
+  (base64 as unknown) = null;
 
   // 3. Skia로 JPEG 디코딩
   const skData = Skia.Data.fromBytes(raw);
+  // raw 버퍼도 skData로 복사 완료 후 해제
+  (raw as unknown) = null;
   const skImage = Skia.Image.MakeImageFromEncoded(skData);
+  skData.dispose();
   if (!skImage) throw new Error('이미지 디코딩 실패');
 
   // 4. RGBA_8888 픽셀 읽기
   //    readPixels 반환 타입이 버전에 따라 Uint8Array 또는 SkData이므로 모두 처리한다.
-  const pixelResult = skImage.readPixels(0, 0, {
-    width: INPUT_SIZE,
-    height: INPUT_SIZE,
-    colorType: ColorType.RGBA_8888,
-    alphaType: AlphaType.Unpremul,
-  });
-  if (!pixelResult) throw new Error('픽셀 읽기 실패');
+  let pixels: Uint8Array;
+  try {
+    const pixelResult = skImage.readPixels(0, 0, {
+      width: INPUT_SIZE,
+      height: INPUT_SIZE,
+      colorType: ColorType.RGBA_8888,
+      alphaType: AlphaType.Unpremul,
+    });
+    if (!pixelResult) throw new Error('픽셀 읽기 실패');
 
-  const pixels: Uint8Array =
-    'bytes' in pixelResult
-      ? (pixelResult as { bytes: () => Uint8Array }).bytes()
-      : (pixelResult as unknown as Uint8Array);
+    pixels =
+      'bytes' in pixelResult
+        ? (pixelResult as { bytes: () => Uint8Array }).bytes()
+        : (pixelResult as unknown as Uint8Array);
+  } finally {
+    skImage.dispose();
+  }
 
   // 5. RGBA → RGB Float32 [0, 1]  (Alpha 채널 제거)
   const tensor = new Float32Array(INPUT_SIZE * INPUT_SIZE * 3);

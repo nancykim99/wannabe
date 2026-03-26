@@ -32,15 +32,21 @@ export async function startMultipartUpload(
   wannabeId: string,
   partCount: number,
   playerInfo: PlayerSelectionData,
+  analysisName: string,
+  recordedAt: string,
 ): Promise<StartUploadResult> {
   console.log('[upload] POST /api/v1/videos/multipart/start', {
     fileName,
     wannabeId,
     partCount,
     playerInfo,
+    analysisName,
+    recordedAt,
   });
   const { data } = await client.post('/api/v1/videos/multipart/start', {
     file_name: fileName,
+    analysis_name: analysisName,
+    recorded_at: recordedAt,
     wannabe_id: wannabeId,
     part_count: partCount,
     player_info: playerInfo,

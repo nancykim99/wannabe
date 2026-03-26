@@ -1,6 +1,8 @@
 import { useCallback, useRef } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
+import * as ImagePicker from 'expo-image-picker';
+import { router } from 'expo-router';
 
 import {
   startMultipartUpload,
@@ -44,16 +46,55 @@ interface PendingUploadState {
 // - abort() 호출 또는 에러 발생 → /videos/multipart/abort
 // ─────────────────────────────────────────
 export function useVideoUpload() {
-  const { setUploadStatus, setUploadProgress } = useAnalysisRequestStore();
+  const { setUploadStatus, setUploadProgress, setVideo } = useAnalysisRequestStore();
 
   // abort를 위해 현재 업로드 상태를 ref로 보관
   const currentUploadRef = useRef<PendingUploadState | null>(null);
 
   // ─────────────────────────────────────────
+  // 갤러리에서 영상 선택
+  // ─────────────────────────────────────────
+  const pickVideo = useCallback(async () => {
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== 'granted') return;
+
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['videos'],
+      allowsEditing: false,
+      quality: 1,
+    });
+
+    if (result.canceled) return;
+
+    const asset = result.assets[0];
+    const fileInfo = await FileSystem.getInfoAsync(asset.uri);
+    if (!fileInfo.exists) return;
+
+    const partCount = calculatePartCount(fileInfo.size ?? 0);
+    const fileName = asset.fileName ?? `swing_${Date.now()}.mp4`;
+
+    setVideo({
+      uri: asset.uri,
+      fileName,
+      partCount,
+      fileSize: fileInfo.size,
+      mimeType: asset.mimeType ?? 'video/mp4',
+    });
+
+    router.push('/player-select');
+  }, [setVideo]);
+
+  // ─────────────────────────────────────────
   // 업로드 시작
   // ─────────────────────────────────────────
   const upload = useCallback(
-    async (fileUri: string, wannabeId: string, playerInfo: PlayerSelectionData) => {
+    async (
+      fileUri: string,
+      wannabeId: string,
+      playerInfo: PlayerSelectionData,
+      analysisName: string,
+      recordedAt: string,
+    ) => {
       const fileName = `swing_${Date.now()}.mp4`;
       let startResult;
 
@@ -67,7 +108,14 @@ export function useVideoUpload() {
         const partCount = calculatePartCount(fileInfo.size ?? 0);
 
         // 1. 업로드 시작 요청
-        startResult = await startMultipartUpload(fileName, wannabeId, partCount, playerInfo);
+        startResult = await startMultipartUpload(
+          fileName,
+          wannabeId,
+          partCount,
+          playerInfo,
+          analysisName,
+          recordedAt,
+        );
 
         // 재개를 위해 상태 저장
         const pendingState: PendingUploadState = {
@@ -152,5 +200,5 @@ export function useVideoUpload() {
     await AsyncStorage.removeItem(UPLOAD_STATE_KEY);
   }, []);
 
-  return { upload, abort, resumeIfPending };
+  return { pickVideo, upload, abort, resumeIfPending };
 }

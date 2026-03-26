@@ -6,6 +6,7 @@ import {
   VideoUploadData,
   WannabeSelectionData,
 } from '@/entities/analysis/types/analysisRequest';
+import { toAnalysisName } from '@/shared/lib/dateUtils';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 3개 페이지(업로드 → 플레이어 선택 → 워너비 선택)를 거치며 데이터가 누적
@@ -66,8 +67,11 @@ export const useAnalysisRequestStore = create<AnalysisRequestState>((set, get) =
   getPayload: () => {
     const { video, player, wannabe } = get();
     if (!video || !player || !wannabe) return null;
+    const now = Date.now();
     return {
       file_name: video.fileName,
+      analysis_name: toAnalysisName(now),
+      recorded_at: new Date(now).toISOString(),
       wannabe_id: wannabe.wannabeId,
       part_count: video.partCount,
       player_info: player,
