@@ -25,7 +25,7 @@ export const styles = StyleSheet.create({
   },
   content: {
     position: 'absolute',
-    bottom: '30%', // 화면 하단에서 30% 위에 배치
+    bottom: '40%',
     left: 0,
     right: 0,
     paddingHorizontal: 24,
