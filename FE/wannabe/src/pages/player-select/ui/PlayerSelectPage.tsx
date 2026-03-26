@@ -1,10 +1,11 @@
 import { useState, useEffect } from 'react';
-import { ActivityIndicator, Text, TouchableOpacity, View } from 'react-native';
+import { Text, TouchableOpacity, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { usePlayerSelect } from '@/features/create-analysis/hooks/usePlayerSelect';
 import { useAnalysisRequestStore } from '@/features/create-analysis/model/useAnalysisRequestStore';
+import { TennisBallSpinner } from '@/shared/ui/loading-spinner';
 import OverlayHeader from '@/shared/ui/header/OverlayHeader';
 import PlayerCardList from '@/widgets/player-card-list/ui/PlayerCardList';
 import { usePlayerCards } from '../hooks/usePlayerCards';
@@ -38,7 +39,7 @@ export default function PlayerSelectPage() {
           <Text style={styles.subtitle}>플레이어를 선택해주세요.</Text>
         )}
         {isLoading ? (
-          <ActivityIndicator size="large" color="#E6FF3F" style={{ marginTop: 40 }} />
+          <TennisBallSpinner />
         ) : playerItems.length === 0 ? (
           <Text style={{ color: '#fff', textAlign: 'center', marginTop: 40 }}>
             감지된 플레이어가 없습니다.
