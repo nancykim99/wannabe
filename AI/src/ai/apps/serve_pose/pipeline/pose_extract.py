@@ -38,6 +38,7 @@ ROI_PADDING_RATIO = 0.30
 ROI_MIN_COVERAGE_RATIO = 0.40
 TORSO_LANDMARK_IDS = (11, 12, 23, 24)
 POSE_CENTER_Y_TIE_EPS = 1e-6
+POSE_EXTRACT_PROGRESS_STEP_PCT = 5
 POSE_CONNECTIONS = (
     (0, 1),
     (0, 4),
@@ -240,19 +241,24 @@ def _extract_pose_frames(
         fps = float(cap.get(cv2.CAP_PROP_FPS))
         total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
         step = 1 if sample_every_frame else max(1, round(fps))
+        mode = "dense" if sample_every_frame else "sampled"
+        target_frames = ((total_frames - 1) // step) + 1 if total_frames > 0 else 0
         logger.info(
-            "포즈 추출 시작: path=%s mode=%s fps=%.3f frames=%d step=%d",
+            "포즈 추출 시작: path=%s mode=%s fps=%.3f frames=%d step=%d target=%d",
             video_path,
-            "dense" if sample_every_frame else "sampled",
+            mode,
             fps,
             total_frames,
             step,
+            target_frames,
         )
 
         results: list[PoseFrameRecord] = []
         last_selected_center: Point2D | None = None
         last_box: CropBox | None = None
         miss_streak = 0
+        detected_count = 0
+        last_progress_boundary = 0
         frames_with_candidates = 0
         frames_with_multiple_candidates = 0
         max_candidates_per_frame = 0
@@ -313,15 +319,38 @@ def _extract_pose_frames(
                         "miss_streak": miss_streak,
                     }
                 )
+                if landmarks:
+                    detected_count += 1
+
+                if target_frames > 0:
+                    processed_frames = len(results)
+                    progress_pct = int((processed_frames * 100) / target_frames)
+                    progress_boundary = (
+                        progress_pct // POSE_EXTRACT_PROGRESS_STEP_PCT
+                    ) * POSE_EXTRACT_PROGRESS_STEP_PCT
+                    if (
+                        progress_boundary >= POSE_EXTRACT_PROGRESS_STEP_PCT
+                        and progress_boundary > last_progress_boundary
+                    ):
+                        last_progress_boundary = progress_boundary
+                        logger.info(
+                            "포즈 추출 진행: path=%s mode=%s progress_pct=%d "
+                            "processed=%d total=%d detected=%d",
+                            video_path,
+                            mode,
+                            progress_boundary,
+                            processed_frames,
+                            target_frames,
+                            detected_count,
+                        )
                 target_frame += step
     finally:
         cap.release()
 
-    detected_count = sum(1 for frame in results if frame["detected"])
     logger.info(
         "포즈 추출 완료: path=%s mode=%s emitted=%d detected=%d",
         video_path,
-        "dense" if sample_every_frame else "sampled",
+        mode,
         len(results),
         detected_count,
     )
@@ -329,7 +358,7 @@ def _extract_pose_frames(
         "포즈 후보 요약: path=%s mode=%s frames_with_candidates=%d "
         "frames_with_multiple_candidates=%d max_candidates_per_frame=%d",
         video_path,
-        "dense" if sample_every_frame else "sampled",
+        mode,
         frames_with_candidates,
         frames_with_multiple_candidates,
         max_candidates_per_frame,
@@ -338,7 +367,7 @@ def _extract_pose_frames(
         "포즈 폴백 요약: path=%s mode=%s tracked_yolo=%d/%d full_yolo=%d/%d "
         "mediapipe_fullframe=%d/%d",
         video_path,
-        "dense" if sample_every_frame else "sampled",
+        mode,
         tracked_yolo_hits,
         tracked_yolo_attempts,
         full_yolo_hits,
