@@ -18,13 +18,13 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class UserController {
 
-    private final UserService userService;
+	private final UserService userService;
 
-    @GetMapping("/me")
-    public ResponseEntity<UserMeResponse> getMe(
-            @RequestHeader("X-User-Id") String userId
-    ) {
-        UserMeResponse response = userService.getMe(UUID.fromString(userId));
-        return ResponseEntity.ok(response);
-    }
+	@GetMapping("/me")
+	public ResponseEntity<UserMeResponse> getMe(
+		@RequestHeader("X-User-Id") String userId
+	) {
+		UserMeResponse response = userService.getMe(UUID.fromString(userId));
+		return ResponseEntity.ok(response);
+	}
 }

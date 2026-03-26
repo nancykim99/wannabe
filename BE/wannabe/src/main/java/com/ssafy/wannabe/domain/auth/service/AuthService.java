@@ -8,8 +8,8 @@ import com.ssafy.wannabe.domain.user.entity.enums.OAuthProvider;
 
 public interface AuthService {
 
-    TokenResponse login(OAuthProvider provider, OAuthLoginRequest request);
+	TokenResponse login(OAuthProvider provider, OAuthLoginRequest request);
 
-    AccessTokenResponse refresh(RefreshRequest request);
+	AccessTokenResponse refresh(RefreshRequest request);
 
 }
