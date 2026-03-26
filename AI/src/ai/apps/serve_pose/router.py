@@ -111,7 +111,8 @@ def _schedule_sub_analysis(
 ) -> SubAnalysisStartAccepted:
     request_started = time.perf_counter()
     logger.info(
-        "Accepted serve-pose sub analysis: sub_analysis_id=%s s3_bucket=%s s3_key=%s",
+        "Accepted serve-pose sub analysis: route=%s sub_analysis_id=%s s3_bucket=%s s3_key=%s",
+        route_path,
         payload.sub_analysis_id,
         payload.s3_bucket,
         payload.s3_key,
