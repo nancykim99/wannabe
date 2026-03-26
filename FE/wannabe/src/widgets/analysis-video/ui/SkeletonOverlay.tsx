@@ -1,6 +1,6 @@
 import type { MotionFrame } from '@/entities/analysis/types/analysis';
-import { Canvas, Circle, Line, vec } from '@shopify/react-native-skia';
-import { useCallback, useMemo, useState } from 'react';
+import { Canvas, Circle, Line, Path, Skia, vec } from '@shopify/react-native-skia';
+import React, { useCallback, useMemo, useState } from 'react';
 import { LayoutChangeEvent, StyleSheet, View } from 'react-native';
 
 // MediaPipe 33 Landmark Connections (Simplified for main body)
@@ -89,35 +89,24 @@ export default function SkeletonOverlay({
     if (!userHipL || !userHipR || !userShoulderL || !userShoulderR) return null;
     if (!refHipL || !refHipR || !refShoulderL || !refShoulderR) return null;
 
-    // 골반 중심 계산
     const userHipCenterX = (userHipL.x + userHipR.x) / 2;
     const userHipCenterY = (userHipL.y + userHipR.y) / 2;
     const refHipCenterX = (refHipL.x + refHipR.x) / 2;
     const refHipCenterY = (refHipL.y + refHipR.y) / 2;
 
-    // scaleX: 어깨 너비(좌우 폭) 기준 — 가로 비율 보정
     const userShoulderWidth = Math.abs(userShoulderR.x - userShoulderL.x);
     const refShoulderWidth = Math.abs(refShoulderR.x - refShoulderL.x);
     const scaleX = refShoulderWidth > 0.001 ? userShoulderWidth / refShoulderWidth : 1;
 
-    // scaleY: 몸통 높이(골반~어깨 수직 거리) 기준 — 세로 비율 보정
     const userShoulderCenterY = (userShoulderL.y + userShoulderR.y) / 2;
     const refShoulderCenterY = (refShoulderL.y + refShoulderR.y) / 2;
     const userTorsoHeight = Math.abs(userShoulderCenterY - userHipCenterY);
     const refTorsoHeight = Math.abs(refShoulderCenterY - refHipCenterY);
     const scaleY = refTorsoHeight > 0.001 ? userTorsoHeight / refTorsoHeight : 1;
 
-    return {
-      refHipCenterX,
-      refHipCenterY,
-      userHipCenterX,
-      userHipCenterY,
-      scaleX,
-      scaleY,
-    };
+    return { refHipCenterX, refHipCenterY, userHipCenterX, userHipCenterY, scaleX, scaleY };
   }, [currentFrame, refFrame]);
 
-  // 레퍼런스 좌표를 유저 골반 위치로 이동 + X/Y 개별 스케일 보정하여 화면 좌표로 변환
   const refX = useCallback(
     (x: number) => {
       if (!refTransform) return zoomX(x);
@@ -135,6 +124,31 @@ export default function SkeletonOverlay({
     [zoomY, refTransform],
   );
 
+  // ── 뼈대별 차이 면적 (bone-gap quad) — 일시정지 시에만 계산 ──
+  // 각 본(bone) 연결마다 유저_시작→유저_끝→레퍼런스_끝→레퍼런스_시작 사각형 생성
+  // 자세가 같으면 면적=0(안 보임), 다르면 차이만큼 색칠됨
+  const gapPaths = useMemo(() => {
+    if (isPlaying || !currentFrame || !refFrame || !refTransform) return [];
+
+    return POSE_CONNECTIONS.map(([startIdx, endIdx], idx) => {
+      const uS = currentFrame.landmarks[startIdx];
+      const uE = currentFrame.landmarks[endIdx];
+      const rS = refFrame.landmarks[startIdx];
+      const rE = refFrame.landmarks[endIdx];
+      if (!uS || !uE || !rS || !rE) return null;
+
+      const path = Skia.Path.Make();
+      // 유저 시작 → 유저 끝 → 레퍼런스 끝 → 레퍼런스 시작 → 닫기
+      path.moveTo(zoomX(uS.x), zoomY(uS.y));
+      path.lineTo(zoomX(uE.x), zoomY(uE.y));
+      path.lineTo(refX(rE.x), refY(rE.y));
+      path.lineTo(refX(rS.x), refY(rS.y));
+      path.close();
+
+      return { idx, path };
+    }).filter(Boolean) as { idx: number; path: ReturnType<typeof Skia.Path.Make> }[];
+  }, [currentFrame, refFrame, refTransform, zoomX, zoomY, refX, refY, isPlaying]);
+
   if (!width || !height || !currentFrame) {
     return (
       <View style={StyleSheet.absoluteFillObject} onLayout={handleLayout} pointerEvents="none" />
@@ -144,7 +158,12 @@ export default function SkeletonOverlay({
   return (
     <View style={StyleSheet.absoluteFillObject} onLayout={handleLayout} pointerEvents="none">
       <Canvas style={StyleSheet.absoluteFillObject}>
-        {/* 유저 뼈대 — 재생/일시정지 모두 항상 렌더링 */}
+        {/* 뼈대별 차이 면적 — 일시정지 시에만 렌더링 (뼈대 아래에 깔리도록 먼저 렌더) */}
+        {gapPaths.map((g) => (
+          <Path key={`gap-${g.idx}`} path={g.path} color="rgba(255, 2, 2, 0.7)" style="fill" />
+        ))}
+
+        {/* 유저 뼈대 */}
         {POSE_CONNECTIONS.map(([startIdx, endIdx], idx) => {
           const start = currentFrame.landmarks[startIdx];
           const end = currentFrame.landmarks[endIdx];
@@ -160,10 +179,9 @@ export default function SkeletonOverlay({
           );
         })}
 
-        {/* [Phase 2-1] 유저 관절 — 일시정지 시에만 전체 렌더, 재생 중에는 핵심 관절만 */}
+        {/* 유저 관절 */}
         {currentFrame.landmarks.map((landmark, idx) => {
           if (!landmark || idx <= 10) return null;
-          // [Phase 1-3] 재생 중에는 핵심 관절(어깨, 팔꿈치, 손목, 엉덩이, 무릎, 발목)만 렌더링
           if (isPlaying && !ESSENTIAL_JOINTS.has(idx)) return null;
           return (
             <Circle
@@ -176,7 +194,7 @@ export default function SkeletonOverlay({
           );
         })}
 
-        {/* ── 레퍼런스 뼈대 (빨간색) — 유저 골반 위치에 정렬하여 렌더링 ── */}
+        {/* 레퍼런스 뼈대 */}
         {refFrame &&
           refTransform &&
           POSE_CONNECTIONS.map(([startIdx, endIdx], idx) => {
