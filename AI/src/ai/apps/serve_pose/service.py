@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import time
 from pathlib import Path
 from uuid import UUID
 
@@ -39,15 +40,21 @@ from ai.apps.serve_pose.pipeline.reference import (
 )
 from ai.apps.serve_pose.pipeline.result_builder import build_analysis_result
 from ai.apps.serve_pose.pipeline.score import run_scoring_analysis
-from ai.apps.serve_pose.pipeline.video import read_video_metadata, slow_video
+from ai.apps.serve_pose.pipeline.video import (
+    normalize_video_fps,
+    read_video_metadata,
+    slow_video,
+)
 from ai.apps.serve_pose.schemas import SubAnalysisCompletePayload, WannabeHandedness
 from ai.core.callback import send_callback_async
 from ai.core.config import get_settings
 from ai.core.logging import get_logger
+from ai.core.time_utils import elapsed_ms
 
 logger = get_logger(__name__)
 
 _COMPLETE_CALLBACK_PATH_TEMPLATE = "/api/v1/analyses/sub/{sub_analysis_id}/complete"
+_NORMALIZED_USER_VIDEO_NAME = "input_user_normalized.mp4"
 
 
 def _save_json(path: Path, payload: object) -> None:
@@ -69,16 +76,29 @@ def _analyze_video(
     workspace = ensure_analysis_workspace(analysis_id)
     reference_metadata = read_video_metadata(reference_video_path)
     user_metadata = read_video_metadata(user_video_path)
+    effective_user_video_path = user_video_path
+    effective_user_metadata = user_metadata
     if round(reference_metadata.fps, 3) != round(user_metadata.fps, 3):
-        raise RuntimeError(
-            "Reference/user FPS mismatch: "
-            f"reference={reference_metadata.fps:.3f} user={user_metadata.fps:.3f}"
+        normalized_user_video_path = workspace / _NORMALIZED_USER_VIDEO_NAME
+        effective_user_metadata = normalize_video_fps(
+            user_video_path,
+            normalized_user_video_path,
+            target_fps=reference_metadata.fps,
+        )
+        effective_user_video_path = normalized_user_video_path
+        logger.warning(
+            "Reference/user FPS mismatch resolved by normalization: analysis_id=%s "
+            "reference_fps=%.3f user_fps=%.3f normalized_fps=%.3f",
+            analysis_id,
+            reference_metadata.fps,
+            user_metadata.fps,
+            effective_user_metadata.fps,
         )
 
     reference_slow_path = workspace / "reference_slow.mp4"
     user_slow_path = workspace / "user_slow.mp4"
     reference_slow_metadata = slow_video(reference_video_path, reference_slow_path)
-    user_slow_metadata = slow_video(user_video_path, user_slow_path)
+    user_slow_metadata = slow_video(effective_user_video_path, user_slow_path)
 
     reference_pose_frames = extract_pose_from_slow_video(reference_slow_path)
     user_pose_frames = extract_pose_from_slow_video(user_slow_path)
@@ -106,7 +126,7 @@ def _analyze_video(
     )
     user_phase_markers, user_timestamps = detect_phase_markers(
         user_pose_frames,
-        fps=user_metadata.fps,
+        fps=effective_user_metadata.fps,
         handed=handedness,
     )
     reference_phases = serialize_phase_markers(reference_phase_markers, reference_timestamps)
@@ -121,7 +141,7 @@ def _analyze_video(
     )
     user_phases_on_original_timeline = _convert_phase_timestamps_to_original_time(
         user_phases,
-        original_fps=user_metadata.fps,
+        original_fps=effective_user_metadata.fps,
         slow_factor=user_slow_metadata.slow_factor,
     )
 
@@ -129,9 +149,9 @@ def _analyze_video(
         reference_phases_on_original_timeline,
         reference_video_path,
         user_phases_on_original_timeline,
-        user_video_path,
+        effective_user_video_path,
         workspace,
-        fps=user_metadata.fps,
+        fps=effective_user_metadata.fps,
     )
     if emit_slow_debug_artifacts:
         slow_metadata = read_video_metadata(user_slow_path)
@@ -151,7 +171,7 @@ def _analyze_video(
         user_pose_frames,
         dtw_path,
         phase_info=alignment.phase_info,
-        fps=user_metadata.fps,
+        fps=effective_user_metadata.fps,
     )
 
     dense_pose_reference_frames = extract_dense_pose(alignment.reference_aligned_path)
@@ -272,9 +292,14 @@ def _download_input_video_from_s3(
     )
 
 
-def _cleanup_input_video_files(input_video_path: Path) -> None:
+def _cleanup_input_video_files(
+    input_video_path: Path,
+    *,
+    additional_paths: tuple[Path, ...] = (),
+) -> None:
     """콜백 전송 완료 이후 input 영상과 .part 임시 파일을 정리한다."""
-    for path in (input_video_path, Path(f"{input_video_path}.part")):
+    cleanup_targets = (input_video_path, Path(f"{input_video_path}.part"), *additional_paths)
+    for path in cleanup_targets:
         try:
             path.unlink()
         except FileNotFoundError:
@@ -359,6 +384,7 @@ async def run_analysis(
     wannabe_handedness: WannabeHandedness,
 ) -> None:
     """서브 분석 단위로 serve-pose를 실행하고 callback payload를 전송한다."""
+    cycle_started = time.perf_counter()
     logger.info(
         "serve-pose analysis started: sub_analysis_id=%s total_analysis_id=%s "
         "wannabe_id=%s wannabe_name=%s",
@@ -368,13 +394,24 @@ async def run_analysis(
         wannabe_name,
     )
 
+    prepare_started = time.perf_counter()
     callback_base_url = _get_required_callback_base_url()
     complete_callback_url = _build_complete_callback_url(callback_base_url, sub_analysis_id)
     workspace = ensure_analysis_workspace(sub_analysis_id)
     local_video_path = workspace / "input.mp4"
+    normalized_user_video_path = workspace / _NORMALIZED_USER_VIDEO_NAME
     normalized_s3_key = s3_key.lstrip("/")
     source_video_s3_uri = f"s3://{s3_bucket}/{normalized_s3_key}"
+    logger.info(
+        "serve-pose perf: cycle=sub stage=prepare_runtime status=ok "
+        "sub_analysis_id=%s total_analysis_id=%s duration_ms=%.3f",
+        sub_analysis_id,
+        total_analysis_id,
+        elapsed_ms(prepare_started),
+    )
 
+    analysis_status = "SUCCEEDED"
+    execute_started = time.perf_counter()
     try:
         result_json = _execute_sub_analysis(
             sub_analysis_id=sub_analysis_id,
@@ -393,6 +430,7 @@ async def run_analysis(
         )
         payload = SubAnalysisCompletePayload.success(result_json)
     except Exception as exc:
+        analysis_status = "FAILED"
         logger.exception(
             "serve-pose analysis failed: sub_analysis_id=%s workspace=%s",
             sub_analysis_id,
@@ -400,6 +438,16 @@ async def run_analysis(
         )
         payload = SubAnalysisCompletePayload.failure(str(exc))
 
+    logger.info(
+        "serve-pose perf: cycle=sub stage=execute_sub_analysis status=%s "
+        "sub_analysis_id=%s total_analysis_id=%s duration_ms=%.3f",
+        "ok" if analysis_status == "SUCCEEDED" else "error",
+        sub_analysis_id,
+        total_analysis_id,
+        elapsed_ms(execute_started),
+    )
+    callback_status = "SKIPPED"
+    callback_started = time.perf_counter()
     try:
         callback_succeeded = await send_callback_async(
             complete_callback_url,
@@ -414,5 +462,42 @@ async def run_analysis(
                 sub_analysis_id,
                 complete_callback_url,
             )
+        callback_status = "OK" if callback_succeeded else "FAILED"
+    except Exception:
+        callback_status = "ERROR"
+        raise
     finally:
-        _cleanup_input_video_files(local_video_path)
+        logger.info(
+            "serve-pose perf: cycle=sub stage=notify_complete_callback status=%s "
+            "sub_analysis_id=%s total_analysis_id=%s duration_ms=%.3f",
+            callback_status.lower(),
+            sub_analysis_id,
+            total_analysis_id,
+            elapsed_ms(callback_started),
+        )
+        cleanup_started = time.perf_counter()
+        _cleanup_input_video_files(
+            local_video_path,
+            additional_paths=(normalized_user_video_path,),
+        )
+        logger.info(
+            "serve-pose perf: cycle=sub stage=cleanup_temp_artifacts status=ok "
+            "sub_analysis_id=%s total_analysis_id=%s duration_ms=%.3f",
+            sub_analysis_id,
+            total_analysis_id,
+            elapsed_ms(cleanup_started),
+        )
+        cycle_status = (
+            "SUCCEEDED"
+            if analysis_status == "SUCCEEDED" and callback_status == "OK"
+            else "FAILED"
+        )
+        logger.info(
+            "serve-pose perf: cycle=sub stage=run_analysis_e2e status=%s "
+            "sub_analysis_id=%s total_analysis_id=%s callback_status=%s duration_ms=%.3f",
+            cycle_status,
+            sub_analysis_id,
+            total_analysis_id,
+            callback_status,
+            elapsed_ms(cycle_started),
+        )

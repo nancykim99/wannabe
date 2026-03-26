@@ -59,6 +59,12 @@ SERVE_CLIP_CROP_DEFAULT_HEIGHT = 800
 SERVE_CLIP_ASPECT_WIDTH = 9
 SERVE_CLIP_ASPECT_HEIGHT = 20
 SERVE_CLIP_CROP_EMA_ALPHA = 0.35
+SEED_MATCH_WINDOW_FRAMES = 2
+SEED_MATCH_MIN_IOU = 0.10
+SEED_LINK_MIN_IOU = 0.15
+SEED_LINK_MIN_SCORE = 0.35
+SEED_LINK_IOU_WEIGHT = 0.7
+SEED_LINK_CONFIDENCE_WEIGHT = 0.3
 CropBox = tuple[int, int, int, int]
 
 logger = logging.getLogger(__name__)
@@ -148,6 +154,21 @@ class TrackingState:
     hold_remaining: int = 0
     extractor: MoveNetPoseExtractor | None = None
     feature_hold_state: FeatureHoldState = field(default_factory=FeatureHoldState)
+
+
+@dataclass(frozen=True)
+class SeedTrackingRequest:
+    frame_time_ms: float
+    bbox: CropBox
+    player_id: str | None = None
+
+
+@dataclass(frozen=True)
+class SeedMatchResult:
+    frame_id: int | None
+    box: CropBox | None
+    matched_iou: float
+    match_strategy: str
 
 
 @dataclass
@@ -676,6 +697,267 @@ def _select_person_box_with_fallback(
     if full:
         return _select_lowest_person_box(full), "full"
     return None, "miss"
+
+
+def _box_iou(a: CropBox, b: CropBox) -> float:
+    a_left, a_top, a_right, a_bottom = a
+    b_left, b_top, b_right, b_bottom = b
+    ix1 = max(a_left, b_left)
+    iy1 = max(a_top, b_top)
+    ix2 = min(a_right, b_right)
+    iy2 = min(a_bottom, b_bottom)
+    inter = max(0, ix2 - ix1) * max(0, iy2 - iy1)
+    if inter <= 0:
+        return 0.0
+    a_area = max(a_right - a_left, 1) * max(a_bottom - a_top, 1)
+    b_area = max(b_right - b_left, 1) * max(b_bottom - b_top, 1)
+    union = max(a_area + b_area - inter, 1)
+    return float(inter) / float(union)
+
+
+def _box_center_distance(a: CropBox, b: CropBox) -> float:
+    a_left, a_top, a_right, a_bottom = a
+    b_left, b_top, b_right, b_bottom = b
+    a_cx = (a_left + a_right) / 2.0
+    a_cy = (a_top + a_bottom) / 2.0
+    b_cx = (b_left + b_right) / 2.0
+    b_cy = (b_top + b_bottom) / 2.0
+    return float(np.hypot(a_cx - b_cx, a_cy - b_cy))
+
+
+def _build_seed_tracking_request(args: argparse.Namespace) -> SeedTrackingRequest | None:
+    frame_time = getattr(args, "target_seed_frame_time_ms", None)
+    bbox_x = getattr(args, "target_seed_bbox_x", None)
+    bbox_y = getattr(args, "target_seed_bbox_y", None)
+    bbox_w = getattr(args, "target_seed_bbox_width", None)
+    bbox_h = getattr(args, "target_seed_bbox_height", None)
+    if (
+        frame_time is None
+        or bbox_x is None
+        or bbox_y is None
+        or bbox_w is None
+        or bbox_h is None
+    ):
+        return None
+
+    try:
+        frame_time_ms = float(frame_time)
+        x = float(bbox_x)
+        y = float(bbox_y)
+        width = float(bbox_w)
+        height = float(bbox_h)
+    except (TypeError, ValueError):
+        return None
+
+    if (
+        (not np.isfinite(frame_time_ms))
+        or (not np.isfinite(x))
+        or (not np.isfinite(y))
+        or (not np.isfinite(width))
+        or (not np.isfinite(height))
+        or frame_time_ms < 0.0
+        or width <= 0.0
+        or height <= 0.0
+    ):
+        return None
+
+    left = int(round(x))
+    top = int(round(y))
+    right = left + max(1, int(round(width)))
+    bottom = top + max(1, int(round(height)))
+    player_id_raw = getattr(args, "target_seed_player_id", None)
+    player_id = (
+        str(player_id_raw)
+        if isinstance(player_id_raw, str) and player_id_raw.strip()
+        else None
+    )
+    return SeedTrackingRequest(
+        frame_time_ms=frame_time_ms,
+        bbox=(left, top, right, bottom),
+        player_id=player_id,
+    )
+
+
+def _resolve_seed_frame_id(*, frame_time_ms: float, fps: float, frame_count: int) -> int:
+    if frame_count <= 0:
+        return 1
+    if not np.isfinite(fps) or fps <= 0.0:
+        fps = 30.0
+    zero_based = int(round((frame_time_ms / 1000.0) * fps))
+    return max(1, min(frame_count, zero_based + 1))
+
+
+def _collect_pass1_candidates(
+    *,
+    cap: Any,
+    detect_person: Callable[[np.ndarray], list[PersonDetection]],
+) -> tuple[list[list[PersonDetection]], int]:
+    frame_candidates: list[list[PersonDetection]] = []
+    frame_count = 0
+    while cap.isOpened():
+        ret, frame = cap.read()
+        if not ret or frame is None:
+            break
+        frame_count += 1
+        frame_height, frame_width = frame.shape[:2]
+        detections = _detect_person_boxes_in_region(
+            frame,
+            detect_person=detect_person,
+            region=(0, 0, frame_width, frame_height),
+        )
+        frame_candidates.append(detections)
+    return frame_candidates, frame_count
+
+
+def _select_seed_match(
+    *,
+    frame_candidates: list[list[PersonDetection]],
+    requested_seed_box: CropBox,
+    resolved_seed_frame_id: int,
+) -> SeedMatchResult:
+    frame_count = len(frame_candidates)
+    if frame_count == 0:
+        return SeedMatchResult(
+            frame_id=None,
+            box=None,
+            matched_iou=0.0,
+            match_strategy="no_frames",
+        )
+
+    left = max(1, resolved_seed_frame_id - SEED_MATCH_WINDOW_FRAMES)
+    right = min(frame_count, resolved_seed_frame_id + SEED_MATCH_WINDOW_FRAMES)
+
+    best_iou = -1.0
+    best_iou_frame: int | None = None
+    best_iou_box: CropBox | None = None
+
+    best_distance = float("inf")
+    best_distance_frame: int | None = None
+    best_distance_box: CropBox | None = None
+    best_distance_iou = 0.0
+
+    for frame_id in range(left, right + 1):
+        for detection in frame_candidates[frame_id - 1]:
+            candidate_box = detection.box
+            score_iou = _box_iou(requested_seed_box, candidate_box)
+            if score_iou > best_iou:
+                best_iou = score_iou
+                best_iou_frame = frame_id
+                best_iou_box = candidate_box
+
+            distance = _box_center_distance(requested_seed_box, candidate_box)
+            if distance < best_distance:
+                best_distance = distance
+                best_distance_frame = frame_id
+                best_distance_box = candidate_box
+                best_distance_iou = score_iou
+
+    if best_iou_frame is not None and best_iou_box is not None and best_iou >= SEED_MATCH_MIN_IOU:
+        return SeedMatchResult(
+            frame_id=best_iou_frame,
+            box=best_iou_box,
+            matched_iou=max(best_iou, 0.0),
+            match_strategy="iou_match",
+        )
+
+    if best_distance_frame is not None and best_distance_box is not None:
+        return SeedMatchResult(
+            frame_id=best_distance_frame,
+            box=best_distance_box,
+            matched_iou=max(best_distance_iou, 0.0),
+            match_strategy="center_distance_match",
+        )
+
+    return SeedMatchResult(
+        frame_id=None,
+        box=None,
+        matched_iou=0.0,
+        match_strategy="no_seed_candidate",
+    )
+
+
+def _select_link_candidate(
+    *,
+    candidates: list[PersonDetection],
+    anchor_box: CropBox,
+) -> tuple[CropBox | None, float, float]:
+    best_box: CropBox | None = None
+    best_iou = 0.0
+    best_score = -1.0
+    for candidate in candidates:
+        iou_score = _box_iou(anchor_box, candidate.box)
+        score = (SEED_LINK_IOU_WEIGHT * iou_score) + (
+            SEED_LINK_CONFIDENCE_WEIGHT * float(candidate.confidence)
+        )
+        if score > best_score:
+            best_score = score
+            best_iou = iou_score
+            best_box = candidate.box
+    if best_box is None:
+        return None, 0.0, 0.0
+    return best_box, best_iou, max(best_score, 0.0)
+
+
+def _link_seed_track_boxes(
+    *,
+    frame_candidates: list[list[PersonDetection]],
+    seed_frame_id: int,
+    seed_box: CropBox,
+) -> list[CropBox | None]:
+    frame_count = len(frame_candidates)
+    tracked_boxes: list[CropBox | None] = [None] * frame_count
+    if frame_count <= 0:
+        return tracked_boxes
+
+    tracked_boxes[seed_frame_id - 1] = seed_box
+
+    anchor = seed_box
+    for frame_id in range(seed_frame_id + 1, frame_count + 1):
+        selected_box, iou_score, score = _select_link_candidate(
+            candidates=frame_candidates[frame_id - 1],
+            anchor_box=anchor,
+        )
+        if selected_box is not None and (
+            iou_score >= SEED_LINK_MIN_IOU or score >= SEED_LINK_MIN_SCORE
+        ):
+            tracked_boxes[frame_id - 1] = selected_box
+            anchor = selected_box
+
+    anchor = seed_box
+    for frame_id in range(seed_frame_id - 1, 0, -1):
+        selected_box, iou_score, score = _select_link_candidate(
+            candidates=frame_candidates[frame_id - 1],
+            anchor_box=anchor,
+        )
+        if selected_box is not None and (
+            iou_score >= SEED_LINK_MIN_IOU or score >= SEED_LINK_MIN_SCORE
+        ):
+            tracked_boxes[frame_id - 1] = selected_box
+            anchor = selected_box
+
+    return tracked_boxes
+
+
+def _box_to_result_dict(box: CropBox | None) -> dict[str, int] | None:
+    if box is None:
+        return None
+    left, top, right, bottom = box
+    return {
+        "x1": int(left),
+        "y1": int(top),
+        "x2": int(right),
+        "y2": int(bottom),
+    }
+
+
+def _serialize_tracked_player_boxes(boxes: list[CropBox | None]) -> list[dict[str, Any]]:
+    return [
+        {
+            "frame_id": frame_id,
+            "bbox": _box_to_result_dict(box),
+        }
+        for frame_id, box in enumerate(boxes, start=1)
+    ]
 
 
 class MoveNetPoseExtractor:
@@ -1775,6 +2057,41 @@ def parse_args() -> argparse.Namespace:
         default=SERVE_CLIP_CROP_DEFAULT_HEIGHT,
         help="Output height for cropped serve clips.",
     )
+    parser.add_argument(
+        "--target-seed-frame-time-ms",
+        type=float,
+        default=None,
+        help="Optional seed frame timestamp(ms) for selected-player tracking.",
+    )
+    parser.add_argument(
+        "--target-seed-bbox-x",
+        type=float,
+        default=None,
+        help="Optional seed bbox left-top x(pixel) for selected-player tracking.",
+    )
+    parser.add_argument(
+        "--target-seed-bbox-y",
+        type=float,
+        default=None,
+        help="Optional seed bbox left-top y(pixel) for selected-player tracking.",
+    )
+    parser.add_argument(
+        "--target-seed-bbox-width",
+        type=float,
+        default=None,
+        help="Optional seed bbox width(pixel) for selected-player tracking.",
+    )
+    parser.add_argument(
+        "--target-seed-bbox-height",
+        type=float,
+        default=None,
+        help="Optional seed bbox height(pixel) for selected-player tracking.",
+    )
+    parser.add_argument(
+        "--target-seed-player-id",
+        default="",
+        help="Optional selected player identifier for logging/debug.",
+    )
     return parser.parse_args()
 
 
@@ -1860,6 +2177,7 @@ def _process_single_frame(
     movenet_path: Path,
     input_scale: str,
     left_handed: bool,
+    forced_person_box: CropBox | None = None,
 ) -> FrameStepOutput:
     if tracking_state.extractor is None:
         tracking_state.extractor = MoveNetPoseExtractor(
@@ -1870,18 +2188,28 @@ def _process_single_frame(
     if extractor is None:  # pragma: no cover - guarded by initialization above.
         raise RuntimeError("MoveNet extractor initialization failed.")
 
-    selected_person_box, yolo_mode = _select_person_box_with_fallback(
-        frame,
-        detect_person=yolo_detector.detect,
-        last_person_box=tracking_state.last_person_box,
-    )
+    selected_person_box: CropBox | None
+    yolo_mode: str
+    if forced_person_box is not None:
+        selected_person_box = _sanitize_crop_box(
+            forced_person_box,
+            frame_width=frame.shape[1],
+            frame_height=frame.shape[0],
+        )
+        yolo_mode = "seed_forced"
+    else:
+        selected_person_box, yolo_mode = _select_person_box_with_fallback(
+            frame,
+            detect_person=yolo_detector.detect,
+            last_person_box=tracking_state.last_person_box,
+        )
     pose_crop_box: CropBox | None = None
     feature_vector: np.ndarray | None = None
     debug_keypoints: np.ndarray | None = None
     box_status = "miss"
     frame_height, frame_width = frame.shape[:2]
 
-    if selected_person_box is not None:
+    if selected_person_box is not None and forced_person_box is None:
         counters.yolo_detected_frames += 1
         is_valid_box, reject_reason = _is_candidate_bbox_valid(
             selected_person_box,
@@ -1898,11 +2226,15 @@ def _process_single_frame(
         else:
             counters.bbox_rejected_frames += 1
             box_status = f"rejected:{reject_reason}"
-    else:
+    elif selected_person_box is None and forced_person_box is None:
         counters.yolo_missed_frames += 1
+    elif selected_person_box is not None and forced_person_box is not None:
+        pose_crop_box = selected_person_box
+        box_status = "seed_forced"
 
     if (
-        pose_crop_box is None
+        forced_person_box is None
+        and pose_crop_box is None
         and tracking_state.last_good_yolo_box is not None
         and tracking_state.hold_remaining > 0
     ):
@@ -1917,7 +2249,11 @@ def _process_single_frame(
         debug_keypoints = extractor.keypoints_pixels_frame
         is_valid_torso = _is_torso_pose_valid(extractor.keypoints_with_scores)
 
-        if box_status == "candidate" and not is_valid_torso:
+        if (
+            forced_person_box is None
+            and box_status == "candidate"
+            and not is_valid_torso
+        ):
             box_status = "pose_reject"
             pose_crop_box = None
             debug_keypoints = None
@@ -1933,7 +2269,7 @@ def _process_single_frame(
                 is_valid_torso = _is_torso_pose_valid(extractor.keypoints_with_scores)
 
         if pose_crop_box is not None and is_valid_torso:
-            if box_status == "candidate":
+            if forced_person_box is None and box_status == "candidate":
                 tracking_state.last_good_yolo_box = selected_person_box
                 tracking_state.hold_remaining = BBOX_HOLD_FRAMES
             feature_vector = build_feature_vector(
@@ -1942,14 +2278,17 @@ def _process_single_frame(
                 hold_state=tracking_state.feature_hold_state,
             )
         elif pose_crop_box is not None and not is_valid_torso:
-            box_status = "hold_pose_invalid"
-            pose_crop_box = None
-            debug_keypoints = None
+            if forced_person_box is None:
+                box_status = "hold_pose_invalid"
+                pose_crop_box = None
+                debug_keypoints = None
+            else:
+                box_status = "seed_pose_invalid"
 
     if box_status in {"pose_reject", "hold_pose_invalid"}:
         counters.pose_rejected_frames += 1
 
-    clip_person_box = pose_crop_box
+    clip_person_box = selected_person_box if forced_person_box is not None else pose_crop_box
     detector.update(frame_id=frame_id, feature_vector=feature_vector)
     return FrameStepOutput(
         feature_vector=feature_vector,
@@ -2011,6 +2350,9 @@ def _build_final_result(
     crop_width: int,
     crop_height: int,
     frame_person_boxes: list[CropBox | None],
+    tracking_mode: str,
+    tracking_seed: dict[str, Any] | None,
+    tracked_player_boxes: list[CropBox | None],
 ) -> dict[str, Any]:
     result = detector.to_result(
         video_path=paths.video_path,
@@ -2042,6 +2384,9 @@ def _build_final_result(
         crop_height=crop_height,
         frame_person_boxes=frame_person_boxes,
     )
+    result["tracking_mode"] = tracking_mode
+    result["tracking_seed"] = tracking_seed
+    result["tracked_player_boxes"] = _serialize_tracked_player_boxes(tracked_player_boxes)
     return result
 
 
@@ -2064,17 +2409,107 @@ def run_detection(args: argparse.Namespace) -> dict[str, Any]:
     counters = DetectionCounters()
     tracking_state = TrackingState()
     frame_person_boxes: list[CropBox | None] = []
+    tracked_player_boxes: list[CropBox | None] = []
+    tracking_mode = "legacy_fallback"
+    tracking_seed: dict[str, Any] | None = None
     crop_person = bool(getattr(args, "crop_person", False))
     crop_width = int(getattr(args, "crop_width", SERVE_CLIP_CROP_DEFAULT_WIDTH))
     crop_height = int(getattr(args, "crop_height", SERVE_CLIP_CROP_DEFAULT_HEIGHT))
+    seed_request = _build_seed_tracking_request(args)
 
     try:
+        if seed_request is not None:
+            fps = 0.0
+            if cv2 is not None and hasattr(runtime.cap, "get"):
+                try:
+                    fps = float(runtime.cap.get(cv2.CAP_PROP_FPS))
+                except Exception:
+                    fps = 0.0
+
+            frame_candidates, pass1_frame_count = _collect_pass1_candidates(
+                cap=runtime.cap,
+                detect_person=runtime.yolo_detector.detect,
+            )
+            runtime.cap.release()
+            runtime.cap = cv2.VideoCapture(str(paths.video_path))
+            if not runtime.cap.isOpened():
+                raise RuntimeError(f"Failed to reopen video for pass2: {paths.video_path}")
+
+            resolved_seed_frame_id = _resolve_seed_frame_id(
+                frame_time_ms=seed_request.frame_time_ms,
+                fps=fps,
+                frame_count=pass1_frame_count,
+            )
+            seed_match = _select_seed_match(
+                frame_candidates=frame_candidates,
+                requested_seed_box=seed_request.bbox,
+                resolved_seed_frame_id=resolved_seed_frame_id,
+            )
+            if seed_match.frame_id is not None and seed_match.box is not None:
+                tracking_mode = "seed_two_pass"
+                tracked_player_boxes = _link_seed_track_boxes(
+                    frame_candidates=frame_candidates,
+                    seed_frame_id=seed_match.frame_id,
+                    seed_box=seed_match.box,
+                )
+            else:
+                tracking_mode = "legacy_fallback"
+                tracked_player_boxes = [None] * pass1_frame_count
+
+            tracking_seed = {
+                "requested_frame_time_ms": float(seed_request.frame_time_ms),
+                "requested_player_id": seed_request.player_id,
+                "requested_bbox": _box_to_result_dict(seed_request.bbox),
+                "resolved_seed_frame_id": int(resolved_seed_frame_id),
+                "matched_seed_frame_id": seed_match.frame_id,
+                "matched_seed_bbox": _box_to_result_dict(seed_match.box),
+                "matched_iou": float(seed_match.matched_iou),
+                "match_strategy": seed_match.match_strategy,
+            }
+            logger.info(
+                "Seed tracking pass1 completed: mode=%s frame_count=%s resolved_seed_frame=%s "
+                "matched_seed_frame=%s strategy=%s iou=%.4f",
+                tracking_mode,
+                pass1_frame_count,
+                resolved_seed_frame_id,
+                seed_match.frame_id,
+                seed_match.match_strategy,
+                seed_match.matched_iou,
+            )
+            # Pass1 candidates are no longer needed once seed linking is done.
+            frame_candidates.clear()
+
         while runtime.cap.isOpened():
             ret, frame = runtime.cap.read()
             if not ret:
                 break
 
             counters.frame_count += 1
+            forced_person_box: CropBox | None = None
+            if tracking_mode == "seed_two_pass":
+                if counters.frame_count <= len(tracked_player_boxes):
+                    forced_person_box = tracked_player_boxes[counters.frame_count - 1]
+                if forced_person_box is None:
+                    frame_person_boxes.append(None)
+                    runtime.detector.update(frame_id=counters.frame_count, feature_vector=None)
+                    _write_debug_outputs(
+                        frame,
+                        frame_id=counters.frame_count,
+                        detector=runtime.detector,
+                        output=FrameStepOutput(
+                            feature_vector=None,
+                            selected_person_box=None,
+                            pose_crop_box=None,
+                            clip_person_box=None,
+                            debug_keypoints=None,
+                            yolo_mode="seed_null",
+                            box_status="seed_null",
+                        ),
+                        debug_writer=runtime.debug_writer,
+                        debug_crop_writer=runtime.debug_crop_writer,
+                    )
+                    continue
+
             frame_output = _process_single_frame(
                 frame,
                 frame_id=counters.frame_count,
@@ -2085,6 +2520,7 @@ def run_detection(args: argparse.Namespace) -> dict[str, Any]:
                 movenet_path=paths.movenet_path,
                 input_scale=args.input_scale,
                 left_handed=args.left_handed,
+                forced_person_box=forced_person_box,
             )
             frame_person_boxes.append(frame_output.clip_person_box)
             _write_debug_outputs(
@@ -2102,6 +2538,16 @@ def run_detection(args: argparse.Namespace) -> dict[str, Any]:
         if runtime.debug_crop_writer is not None:
             runtime.debug_crop_writer.release()
 
+    if tracking_mode != "seed_two_pass":
+        tracked_player_boxes = frame_person_boxes
+    else:
+        if len(tracked_player_boxes) < counters.frame_count:
+            tracked_player_boxes.extend([None] * (counters.frame_count - len(tracked_player_boxes)))
+        elif len(tracked_player_boxes) > counters.frame_count:
+            tracked_player_boxes = tracked_player_boxes[: counters.frame_count]
+        counters.yolo_detected_frames = sum(1 for box in tracked_player_boxes if box is not None)
+        counters.yolo_missed_frames = max(0, counters.frame_count - counters.yolo_detected_frames)
+
     result = _build_final_result(
         detector=runtime.detector,
         paths=paths,
@@ -2112,6 +2558,9 @@ def run_detection(args: argparse.Namespace) -> dict[str, Any]:
         crop_width=crop_width,
         crop_height=crop_height,
         frame_person_boxes=frame_person_boxes,
+        tracking_mode=tracking_mode,
+        tracking_seed=tracking_seed,
+        tracked_player_boxes=tracked_player_boxes,
     )
     paths.json_out.parent.mkdir(parents=True, exist_ok=True)
     paths.json_out.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
