@@ -9,21 +9,76 @@ from __future__ import annotations
 import json
 import logging
 import sys
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
 
 
 class _JsonFormatter(logging.Formatter):
-    """Minimal JSON-line formatter for production logs."""
+    """Readable JSON-line formatter for production logs."""
+
+    _RESERVED_KEYS = frozenset(logging.makeLogRecord({}).__dict__.keys())
+
+    def formatTime(  # noqa: N802 - follows logging.Formatter API.
+        self,
+        record: logging.LogRecord,
+        datefmt: str | None = None,
+    ) -> str:
+        del datefmt
+        timestamp = datetime.fromtimestamp(record.created, tz=UTC).astimezone()
+        return timestamp.isoformat(timespec="milliseconds")
+
+    def _to_jsonable(self, value: Any) -> Any:
+        if value is None or isinstance(value, (str, int, float, bool)):
+            return value
+        if isinstance(value, Path):
+            return str(value)
+        if isinstance(value, dict):
+            return {str(key): self._to_jsonable(item) for key, item in value.items()}
+        if isinstance(value, (list, tuple, set)):
+            return [self._to_jsonable(item) for item in value]
+        return repr(value)
+
+    def _collect_context(self, record: logging.LogRecord) -> dict[str, Any]:
+        context: dict[str, Any] = {}
+        for key, value in record.__dict__.items():
+            if key in self._RESERVED_KEYS or key.startswith("_"):
+                continue
+            context[key] = self._to_jsonable(value)
+        return context
 
     def format(self, record: logging.LogRecord) -> str:
+        message: Any
+        if isinstance(record.msg, dict) and not record.args:
+            message = self._to_jsonable(record.msg)
+        else:
+            message = record.getMessage()
+
         payload = {
             "ts": self.formatTime(record, self.datefmt),
             "level": record.levelname,
             "logger": record.name,
-            "msg": record.getMessage(),
+            "msg": message,
+            "source": {
+                "module": record.module,
+                "func": record.funcName,
+                "line": record.lineno,
+            },
+            "process": {
+                "id": record.process,
+                "name": record.processName,
+            },
+            "thread": {
+                "id": record.thread,
+                "name": record.threadName,
+            },
         }
+        context = self._collect_context(record)
+        if context:
+            payload["ctx"] = context
         if record.exc_info and record.exc_info[0] is not None:
             payload["exc"] = self.formatException(record.exc_info)
-        return json.dumps(payload, ensure_ascii=False)
+        return json.dumps(payload, ensure_ascii=False, separators=(",", ": "))
 
 
 class _LoggingConfigurator:
