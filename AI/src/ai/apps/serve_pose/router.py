@@ -49,7 +49,7 @@ async def start_sub_analysis_with_path(
 ) -> SubAnalysisStartAccepted:
     if sub_analysis_id != payload.sub_analysis_id:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Path sub_analysis_id must match payload.sub_analysis_id",
         )
     return _schedule_sub_analysis(
