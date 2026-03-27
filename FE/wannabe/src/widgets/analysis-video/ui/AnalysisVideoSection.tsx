@@ -1,15 +1,14 @@
 import { useEventListener } from 'expo';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Dimensions, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import Animated, { SlideInUp, SlideOutUp } from 'react-native-reanimated';
 import SkeletonOverlay from './SkeletonOverlay';
-import SimilarityPanel from './SimilarityPanel';
-import DualSkeletonPanel from './DualSkeletonPanel';
-import JointHighlightTag from './JointHighlightTag';
+// SimilarityPanel import 제거 — JSX에서 주석 처리되어 미사용 상태이므로 ESLint no-unused-vars 에러 방지
 
 import { usePhaseHighlights } from '@/features/analysis-detail/hooks/usePhaseHighlights';
 
+import type { FrameAngleDiffs } from '@/entities/analysis/lib/jointAngle';
 import {
   getCurrentServePhaseFromPhases,
   getServeTimelineProgressFromPhases,
@@ -19,11 +18,10 @@ import {
 } from '@/entities/analysis/lib/timeline';
 import type {
   AnalysisPhaseDto,
+  AnalysisSimilarityDto,
   AnalysisTimelineDto,
   MotionFrame,
-  AnalysisSimilarityDto,
 } from '@/entities/analysis/types/analysis';
-import type { FrameAngleDiffs } from '@/entities/analysis/lib/jointAngle';
 import { useServePhaseSeek } from '@/features/serve-phase-seek/hooks/useServePhaseSeek';
 import ServePhaseTimeline from '@/features/serve-phase-seek/ui/ServePhaseTimeline';
 import PlayPauseButton from '@/features/video-play-pause/ui/PlayPauseButton';
@@ -68,15 +66,10 @@ export default function AnalysisVideoSection({
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const [isSourceLoaded, setIsSourceLoaded] = useState(false);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const highlightTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   //배속 및 드롭다운 상태
-  const [playbackRate, setPlaybackRate] = useState(1);
+  const [playbackRate, setPlaybackRate] = useState(0.6);
   const [isRateMenuOpen, setIsRateMenuOpen] = useState(false);
-  // Auto-pause highlight state
-  const [activeHighlight, setActiveHighlight] = useState<{
-    jointName: string;
-    jointIdx: number;
-  } | null>(null);
+
   const pausedPhasesRef = useRef<Set<string>>(new Set());
 
   const player = useVideoPlayer(
@@ -87,7 +80,8 @@ export default function AnalysisVideoSection({
       : null,
     (videoPlayer) => {
       videoPlayer.loop = true;
-      videoPlayer.timeUpdateEventInterval = 0.1;
+      // [Phase 1-2] 0.1 → 0.2로 변경하여 리렌더 횟수를 초당 10회 → 5회로 감소
+      videoPlayer.timeUpdateEventInterval = 0.2;
     },
   );
 
@@ -113,9 +107,6 @@ export default function AnalysisVideoSection({
     return () => {
       if (timeoutRef.current) {
         clearTimeout(timeoutRef.current);
-      }
-      if (highlightTimeoutRef.current) {
-        clearTimeout(highlightTimeoutRef.current);
       }
     };
   }, []);
@@ -182,45 +173,32 @@ export default function AnalysisVideoSection({
     onTimelineTimeUpdate,
   });
 
-  const activeHighlightRef = useRef(false);
+  const prevTimeRef = useRef(0);
 
   useEventListener(player, 'timeUpdate', ({ currentTime: nextCurrentTime }) => {
     setCurrentTime(nextCurrentTime);
     handleTimeUpdate(nextCurrentTime);
 
-    // Reset highlight tracking when video loops back to start
-    if (nextCurrentTime < 0.3 && pausedPhasesRef.current.size > 0) {
+    // Reset highlight tracking when video loops back (time jumps backward)
+    if (nextCurrentTime < prevTimeRef.current - 0.5 && pausedPhasesRef.current.size > 0) {
       pausedPhasesRef.current.clear();
     }
+    prevTimeRef.current = nextCurrentTime;
 
-    // Auto-pause highlight check — use refs to avoid stale closure
+    // ── 오차 최대 프레임 자동 일시정지 ──
     const highlights = phaseHighlightsRef.current;
-    if (!activeHighlightRef.current && highlights.length > 0) {
-      const videoDur =
-        typeof player?.duration === 'number' &&
-        Number.isFinite(player.duration) &&
-        player.duration > 0
-          ? player.duration
-          : null;
-      const t = mapVideoTimeToTimelineTimeSec(
-        nextCurrentTime,
-        videoDur,
-        timelineDurationMsRef.current,
-        timelineStartMsRef.current,
-      );
-
+    if (isPlaying) {
       for (const h of highlights) {
         if (pausedPhasesRef.current.has(h.phase)) continue;
-        if (Math.abs(t - h.peakTimeSec) < 0.15) {
+
+        // syncedTimelineTime 대신 nextCurrentTime을 직접 사용 (비디오-타임라인 1:1 매핑 반영)
+        const currentTimelineSec = nextCurrentTime;
+
+        // 현재 시간이 피크 시간 ±0.15초 범위 내이면 정지
+        if (Math.abs(currentTimelineSec - h.peakTimeSec) < 0.15) {
           pausedPhasesRef.current.add(h.phase);
-          activeHighlightRef.current = true;
           player.pause();
-          setActiveHighlight({ jointName: h.jointName, jointIdx: h.jointIdx });
-          highlightTimeoutRef.current = setTimeout(() => {
-            setActiveHighlight(null);
-            activeHighlightRef.current = false;
-            player.play();
-          }, 2000);
+          onTogglePlay(); // 부모 컴포넌트 재생 상태 동기화 (오버레이 표시 트리거)
           break;
         }
       }
@@ -307,41 +285,28 @@ export default function AnalysisVideoSection({
           <SkeletonOverlay
             frames={motionFrames}
             currentTimeSec={syncedTimelineTime || currentTime}
+            // [Phase 2-1] 재생 상태를 전달하여 재생 중에는 경량 렌더링 모드 사용
+            isPlaying={isPlaying}
+            refFrame={
+              referenceFrames && referenceFrames.length > 0
+                ? referenceFrames.reduce((best, f) =>
+                    Math.abs(f.time_sec - (syncedTimelineTime || currentTime)) <
+                    Math.abs(best.time_sec - (syncedTimelineTime || currentTime))
+                      ? f
+                      : best,
+                  )
+                : null
+            }
           />
         )}
 
-        <SimilarityPanel
+        {/* [비활성화] SimilarityPanel - 매 프레임마다 angleDiffCache를 순회하여 재생 중 끊김(jank) 유발 */}
+        {/* <SimilarityPanel
           currentPhase={currentPhase}
           currentTimeSec={syncedTimelineTime || currentTime}
           angleDiffCache={angleDiffCache}
           phases={phases}
-        />
-
-        <DualSkeletonPanel
-          userFrames={motionFrames}
-          refFrames={referenceFrames}
-          currentTimeSec={syncedTimelineTime || currentTime}
-        />
-
-        {activeHighlight &&
-          motionFrames &&
-          motionFrames.length > 0 &&
-          (() => {
-            const t = syncedTimelineTime || currentTime;
-            const frame = motionFrames.reduce((prev, curr) =>
-              Math.abs(curr.time_sec - t) < Math.abs(prev.time_sec - t) ? curr : prev,
-            );
-            const { width: vw, height: vh } = Dimensions.get('window');
-            return (
-              <JointHighlightTag
-                jointName={activeHighlight.jointName}
-                jointIdx={activeHighlight.jointIdx}
-                frame={frame}
-                videoWidth={vw}
-                videoHeight={vh}
-              />
-            );
-          })()}
+        /> */}
 
         <Pressable style={styles.overlay} onPress={handlePress}>
           {showIndicator && (
@@ -356,7 +321,15 @@ export default function AnalysisVideoSection({
             style={styles.rateDropdownButton}
             onPress={() => setIsRateMenuOpen(!isRateMenuOpen)}
           >
-            <Text style={styles.rateDropdownText}>x{playbackRate}</Text>
+            <Text style={styles.rateDropdownText}>
+              {[
+                { label: 'X2', rate: 1.2 },
+                { label: 'X1.5', rate: 0.9 },
+                { label: 'X1', rate: 0.6 },
+                { label: 'X0.5', rate: 0.3 },
+                { label: 'X0.25', rate: 0.15 },
+              ].find((o) => o.rate === playbackRate)?.label || 'X1'}
+            </Text>
           </Pressable>
 
           {isRateMenuOpen && (
@@ -365,19 +338,28 @@ export default function AnalysisVideoSection({
               exiting={SlideOutUp.duration(500)}
               style={styles.rateMenuList}
             >
-              {[1, 5, 10, 20, 30].map((r) => (
+              {[
+                { label: 'X2', rate: 1.2 },
+                { label: 'X1.5', rate: 0.9 },
+                { label: 'X1', rate: 0.6 },
+                { label: 'X0.5', rate: 0.3 },
+                { label: 'X0.25', rate: 0.15 },
+              ].map((option) => (
                 <Pressable
-                  key={r}
+                  key={option.label}
                   style={styles.rateMenuItem}
                   onPress={() => {
-                    handleRateChange(r);
+                    handleRateChange(option.rate);
                     setIsRateMenuOpen(false);
                   }}
                 >
                   <Text
-                    style={[styles.rateMenuText, playbackRate === r && styles.rateMenuTextActive]}
+                    style={[
+                      styles.rateMenuText,
+                      playbackRate === option.rate && styles.rateMenuTextActive,
+                    ]}
                   >
-                    *{r}
+                    {option.label}
                   </Text>
                 </Pressable>
               ))}

@@ -149,41 +149,24 @@ export function getTimelineStartMs(phases: AnalysisPhaseDto[]): number {
 
 export function mapVideoTimeToTimelineTimeSec(
   videoCurrentTimeSec: number,
-  videoDurationSec: number | null,
-  timelineDurationMs: number | null,
-  timelineStartMs = 0,
+  _videoDurationSec: number | null,
+  _timelineDurationMs: number | null,
+  _timelineStartMs = 0,
 ): number {
-  // 실제 영상은 0초부터 시작하지만 timeline은 start_ms 오프셋을 가질 수 있어서 보정이 필요하다.
-  if (!timelineDurationMs || timelineDurationMs <= 0) {
-    return videoCurrentTimeSec + timelineStartMs / 1000;
-  }
-
-  if (!videoDurationSec || videoDurationSec <= 0) {
-    return timelineStartMs / 1000 + Math.min(videoCurrentTimeSec, timelineDurationMs / 1000);
-  }
-
-  const normalizedProgress = Math.max(0, Math.min(videoCurrentTimeSec / videoDurationSec, 1));
-  return timelineStartMs / 1000 + (timelineDurationMs / 1000) * normalizedProgress;
+  // [수정됨] 영상 전체 길이를 AI 분석 구간에 강제로 비례 매핑하던(normalizedProgress) 로직 제거.
+  // 스켈레톤 JSON 데이터의 time_sec는 비디오의 절대 시간과 완벽히 1:1로 일치하므로, 
+  // 비디오의 현재 시간(videoCurrentTimeSec)을 그대로 반환하여 싱크가 어긋나는 문제를 해결함.
+  return videoCurrentTimeSec;
 }
 
 export function mapTimelineTimeToVideoTimeSec(
   timelineTimeSec: number,
-  videoDurationSec: number | null,
-  timelineDurationMs: number | null,
-  timelineStartMs = 0,
+  _videoDurationSec: number | null,
+  _timelineDurationMs: number | null,
+  _timelineStartMs = 0,
 ): number {
-  // phase 클릭 시에는 timeline 기준 시각을 다시 player.currentTime 기준으로 되돌린다.
-  if (!videoDurationSec || videoDurationSec <= 0) {
-    return Math.max(timelineTimeSec - timelineStartMs / 1000, 0);
-  }
-
-  if (!timelineDurationMs || timelineDurationMs <= 0) {
-    return Math.max(timelineTimeSec - timelineStartMs / 1000, 0);
-  }
-
-  const normalizedProgress = Math.max(
-    0,
-    Math.min((timelineTimeSec * 1000 - timelineStartMs) / timelineDurationMs, 1),
-  );
-  return videoDurationSec * normalizedProgress;
+  // [수정됨] 타임라인 시간과 비디오 플레이어 시간이 1:1로 매핑되게 변경하였으므로,
+  // 타임라인에서 클릭한 특정 구간의 시간(절대 시간)을 player.currentTime으로 돌려줄 때에도 
+  // 비율 변환(normalizedProgress) 없이 절대 시간을 그대로 사용하여 정확히 해당 시점으로 Seek 함.
+  return timelineTimeSec;
 }
