@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Stack, useRouter, useSegments } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import BottomNavBar from '@/shared/ui/bottom-nav/BottomNavBar';
 import { useAuthStore } from '@/shared/store/authStore';
 
@@ -13,6 +14,7 @@ export default function RootLayout() {
   const { isLoggedIn, isInitialized, initAuth } = useAuthStore();
   const segments = useSegments();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const onLoginScreen = segments[0] === 'login';
 
   useEffect(() => {
@@ -34,7 +36,7 @@ export default function RootLayout() {
 
   return (
     <View style={styles.container}>
-      <View style={styles.stack}>
+      <View style={[styles.stack, onLoginScreen && { paddingBottom: insets.bottom }]}>
         <Stack
           screenOptions={{
             headerShown: false,
