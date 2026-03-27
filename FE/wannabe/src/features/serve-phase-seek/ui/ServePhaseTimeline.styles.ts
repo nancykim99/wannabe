@@ -1,7 +1,8 @@
 import { StyleSheet } from 'react-native';
 
+const ACTIVE_COLOR = '#E6FF3F';
 const INACTIVE_COLOR = 'rgba(109, 110, 114, 0.9)';
-const ACTIVE_TEXT_COLOR = '#1B1D21';
+const ACTIVE_TEXT_COLOR = 'rgba(255, 255, 255, 0.88)';
 const INACTIVE_TEXT_COLOR = 'rgba(255, 255, 255, 0.88)';
 
 export const styles = StyleSheet.create({
@@ -17,35 +18,29 @@ export const styles = StyleSheet.create({
 
   labelRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 12,
   },
   labelButton: {
+    flex: 1,
     minWidth: 98,
-    paddingHorizontal: 18,
-    paddingVertical: 12,
-    borderRadius: 999,
+    paddingHorizontal: 24,
+    paddingVertical: 10,
+    borderRadius: 10,
     backgroundColor: INACTIVE_COLOR,
     alignItems: 'center',
     justifyContent: 'center',
-    // 프로그레스 바(Fill)가 내부에서만 차오르도록 경계를 안으로 제한
-    position: 'relative',
-    overflow: 'hidden',
-  },
-  labelFill: {
-    position: 'absolute',
-    left: 0,
-    top: 0,
-    bottom: 0,
-    // 자식 컴포넌트인 이 Fill 뷰는 퍼센티지(%) width 값을 화면에서 동적으로 주입받습니다.
   },
   activeLabelButton: {
-    // 배경색상은 labelFill이 역할을 대신 수행하므로 제거
+    backgroundColor: ACTIVE_COLOR,
   },
   labelText: {
-    fontSize: 16,
+    fontSize: 12,
     fontWeight: '700',
     color: INACTIVE_TEXT_COLOR,
+    textShadowColor: '#000',
+    textShadowOffset: { width: 1, height: 1 },
+    textShadowRadius: 1,
   },
   activeLabelText: {
     color: ACTIVE_TEXT_COLOR,

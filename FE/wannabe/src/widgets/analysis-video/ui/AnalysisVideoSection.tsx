@@ -370,6 +370,7 @@ export default function AnalysisVideoSection({
         <View style={styles.phaseTabsOverlay}>
           <ServePhaseTimeline
             progress={progress}
+            currentTimeSec={currentTime}
             currentPhase={pendingSeek?.phase ?? currentPhase}
             phases={phases}
             onPressPhase={handlePressPhase}

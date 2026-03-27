@@ -3,7 +3,6 @@ import { useMemo } from 'react';
 import { Pressable, Text, View, useWindowDimensions } from 'react-native';
 
 import type { FrameAngleDiffs } from '@/entities/analysis/lib/jointAngle';
-import { getServePhaseRatios } from '@/entities/analysis/lib/timeline';
 import { PhaseKey, SERVE_PHASE_LABELS } from '@/entities/analysis/types/ServePhase';
 import type { AnalysisPhaseDto } from '@/entities/analysis/types/analysis';
 import type { PhaseHighlight } from '@/features/analysis-detail/hooks/usePhaseHighlights';
@@ -12,6 +11,7 @@ import { styles } from './ServePhaseTimeline.styles';
 
 type Props = {
   progress: number;
+  currentTimeSec: number;
   currentPhase: PhaseKey;
   phases: AnalysisPhaseDto[];
   onPressPhase: (phase: PhaseKey) => void;
@@ -21,9 +21,8 @@ type Props = {
 };
 
 export default function ServePhaseTimeline({
-  progress,
+  currentTimeSec,
   currentPhase,
-  phases,
   onPressPhase,
   angleDiffCache,
   phaseHighlights,
@@ -31,33 +30,12 @@ export default function ServePhaseTimeline({
 }: Props) {
   const { width } = useWindowDimensions();
   const canvasHeight = 60; // 오차율 Area 그래프의 최대 높이 지정
-  const clampedProgress = Math.max(0, Math.min(progress, 1));
-  const segmentCount = SERVE_PHASE_LABELS.length;
-  const phaseRatios = useMemo(() => getServePhaseRatios(phases), [phases]);
-  const visualProgress = useMemo(() => {
-    if (phaseRatios.length === 0) {
-      return clampedProgress;
-    }
 
-    const phaseIndex = phaseRatios.findIndex(
-      (phaseRatio) =>
-        clampedProgress >= phaseRatio.startRatio && clampedProgress <= phaseRatio.endRatio,
-    );
-
-    if (phaseIndex === -1) {
-      if (clampedProgress <= phaseRatios[0].startRatio) {
-        return 0;
-      }
-
-      return 1;
-    }
-
-    const currentRatio = phaseRatios[phaseIndex];
-    const ratioSpan = Math.max(currentRatio.endRatio - currentRatio.startRatio, 0.0001);
-    const localProgress = (clampedProgress - currentRatio.startRatio) / ratioSpan;
-
-    return (phaseIndex + localProgress) / segmentCount;
-  }, [clampedProgress, phaseRatios, segmentCount]);
+  // [진행바 33% 오류 픽스 및 주석]
+  // 부모(AnalysisVideoSection)에서 넘겨준 progress 프롭스는 이미 getServeTimelineProgressFromPhases 함수를 통해
+  // 버튼 폭(33% 분할)에 맞게 0~1 값으로 시각적 치환이 완료된 안전한 값입니다.
+  // 이 자리에 있던 기존의 phaseRatios 기반 visualProgress 2차 재계산 로직은
+  // 수치를 1/3로 이중 삭감해버리므로 삭제 처리했습니다.
 
   // [Skia 그래프 그리기 1] 전체 프레임 오차량 면적(Area) Path 생성
   const graphData = useMemo(() => {
@@ -113,6 +91,18 @@ export default function ServePhaseTimeline({
     return clip;
   }, [phaseHighlights, timelineDurationMs, width]);
 
+  // [Skia 그래프 그리기 3] 수직 진행바 (Scrubber Line) 생성
+  // 실제 시간(원시 시간) 비례로 위치를 지정하여 Area 그래프의 산맥과 완벽하게 X축 동기화
+  const scrubberPath = useMemo(() => {
+    if (!timelineDurationMs || timelineDurationMs === 0) return null;
+    const path = Skia.Path.Make();
+    const currentX = (Math.max(0, currentTimeSec * 1000) / timelineDurationMs) * width;
+
+    path.moveTo(currentX, 0);
+    path.lineTo(currentX, canvasHeight);
+    return path;
+  }, [currentTimeSec, timelineDurationMs, width, canvasHeight]);
+
   return (
     <View style={styles.container}>
       {/* 백그라운드 Skia Area 차트 오버레이 */}
@@ -122,7 +112,7 @@ export default function ServePhaseTimeline({
             position: 'absolute',
             left: 0,
             right: 0,
-            bottom: 60,
+            bottom: 35,
             height: canvasHeight,
             zIndex: 0,
           }}
@@ -137,58 +127,28 @@ export default function ServePhaseTimeline({
                 <Path path={graphData} color="rgba(239, 68, 68, 0.85)" />
               </Group>
             )}
+
+            {/* 3. 수직 스크러버 이동선 (현재 시점) */}
+            {scrubberPath && (
+              <Path path={scrubberPath} color="white" style="stroke" strokeWidth={2} />
+            )}
           </Canvas>
         </View>
       )}
 
       <View style={styles.timelineWrapper}>
         <View style={styles.labelRow}>
-          {SERVE_PHASE_LABELS.map((phase, index) => {
+          {SERVE_PHASE_LABELS.map((phase) => {
             const isActive = currentPhase === phase.key;
-
-            // [진행바 버튼 내장 로직] 기존 segmentRow의 fillRatio 산출 코드를 여기 버튼 렌더링 맵핑으로 이식
-            const startRatio = index / segmentCount;
-            const endRatio = (index + 1) / segmentCount;
-            const segmentRatio = endRatio - startRatio;
-            const fillRatio = Math.max(
-              0,
-              Math.min((visualProgress - startRatio) / segmentRatio, 1),
-            );
-
-            // 이미 시간이 지나간(완전히 끝난) 페이즈 여부 체크
-            const isPast = fillRatio === 1 && !isActive;
-
-            // 페이즈 상태에 따른 진행률 Fill 뷰의 동적 색상
-            // 활성화 페이즈는 노란색(테마) / 과거 페이즈는 연회색 / 대기중은 투명
-            const fillColor = isActive
-              ? '#E6FF3F'
-              : isPast
-                ? 'rgba(255, 255, 255, 0.2)'
-                : 'transparent';
-
-            // 노란색 배경이 차오를 때는 텍스트가 잘 보일 수 있도록 어두운 색 강제 적용
-            const isDarkText = isActive;
 
             return (
               <Pressable
                 key={phase.key}
-                style={[styles.labelButton]}
+                style={[styles.labelButton, isActive && styles.activeLabelButton]}
                 onPress={() => onPressPhase(phase.key)}
               >
-                {/* [내장형 프로그레스 Fill 뷰] 
-                    배경색(Fill)이 left 부터 차오르며 시각적 진행률 역할 겸임 */}
-                <View
-                  style={[
-                    styles.labelFill,
-                    {
-                      width: `${fillRatio * 100}%`,
-                      backgroundColor: fillColor,
-                    },
-                  ]}
-                />
-
-                {/* 버튼 라벨 텍스트는 제일 위 레이어에서 가운대 정렬 */}
-                <Text style={[styles.labelText, isDarkText && styles.activeLabelText]}>
+                {/* 버튼 라벨 텍스트 */}
+                <Text style={[styles.labelText, isActive && styles.activeLabelText]}>
                   {phase.label}
                 </Text>
               </Pressable>
