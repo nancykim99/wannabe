@@ -1,28 +1,14 @@
 import { StyleSheet } from 'react-native';
+import { colors } from '@/shared/constants/colors';
 
 export const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0f1b2a',
+    backgroundColor: colors.background,
   },
   content: {
     paddingTop: 12,
     paddingBottom: 40,
-  },
-  header: {
-    paddingHorizontal: 35,
-    marginBottom: 24,
-    gap: 6,
-  },
-  title: {
-    color: '#ffffff',
-    fontSize: 28,
-    fontWeight: '800',
-  },
-  subtitle: {
-    color: 'rgba(255,255,255,0.72)',
-    fontSize: 18,
-    fontWeight: '600',
   },
   section: {
     marginBottom: 24,

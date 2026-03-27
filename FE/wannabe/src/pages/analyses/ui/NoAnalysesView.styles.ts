@@ -1,11 +1,12 @@
 import { StyleSheet, Dimensions } from 'react-native';
+import { colors } from '@/shared/constants/colors';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
 export const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0f1b2a',
+    backgroundColor: colors.background,
   },
   gradient: {
     position: 'absolute',

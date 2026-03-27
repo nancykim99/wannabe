@@ -1,24 +1,19 @@
 import { View, Text, TouchableOpacity, Image } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
 import { useVideoUpload } from '@/features/create-analysis/hooks/useVideoUpload';
+import OverlayHeader from '@/shared/ui/header/OverlayHeader';
 import { ACCENT, styles } from './UploadPage.styles';
 
 export default function UploadPage() {
-  const insets = useSafeAreaInsets();
   const { pickVideo } = useVideoUpload();
 
   return (
     <View style={styles.container}>
-      {/* ── 콘텐츠 영역 ── */}
-      <View style={[styles.content, { paddingTop: insets.top + 12 }]}>
-        {/* 헤더 */}
-        <View style={styles.header}>
-          <Text style={styles.title}>영상 업로드</Text>
-          <Text style={styles.subtitle}>서브 동작 전체가 담긴 영상을 업로드해주세요</Text>
-        </View>
+      <OverlayHeader title="영상 업로드" subtitle="서브 동작 전체가 담긴 영상을 업로드해주세요" />
 
+      {/* ── 콘텐츠 영역 ── */}
+      <View style={styles.content}>
         {/* 촬영 팁 */}
         <View style={styles.tipsCard}>
           <Text style={styles.cardTitle}>촬영 팁</Text>

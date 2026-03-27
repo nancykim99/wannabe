@@ -33,6 +33,8 @@ export default function WannabeSelectPage() {
 
   return (
     <View style={styles.container}>
+      <OverlayHeader title="워너비 선택" />
+
       <View style={styles.content}>
         <Text style={styles.subtitle}>워너비를 선택해주세요.</Text>
         {isLoading ? (
@@ -48,8 +50,6 @@ export default function WannabeSelectPage() {
           <Text style={styles.analyzeButtonText}>분석</Text>
         </TouchableOpacity>
       </View>
-
-      <OverlayHeader title="워너비 선택" />
     </View>
   );
 }

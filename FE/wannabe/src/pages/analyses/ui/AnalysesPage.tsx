@@ -13,6 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { AnalysisListItemDto } from '@/entities/analysis/types/analysisList';
 import { useAnalysesList, PAGE_SIZE } from '@/features/analyses/hooks/useAnalysesList';
 import { useUserMe } from '@/features/user/hooks/useUserMe';
+import OverlayHeader from '@/shared/ui/header/OverlayHeader';
 import { AnalysisItemRow } from '@/widgets/analyses-list/AnalysisItemRow';
 import { NoAnalysesView } from './NoAnalysesView';
 import { styles } from './AnalysesPage.styles';
@@ -94,11 +95,10 @@ export function AnalysesPage() {
 
   return (
     <View style={styles.container}>
-      <View style={styles.header}>
-        <Text style={styles.headerTitle}>Analyses</Text>
+      <OverlayHeader title="Analyses">
         {nickname !== null && <Text style={styles.nickname}>{nickname}님,</Text>}
         <Text style={styles.greetingText}>오늘도 좋은 경기였어요!</Text>
-      </View>
+      </OverlayHeader>
 
       <View style={[styles.listWrapper, { maxHeight: LIST_MAX_HEIGHT }]}>
         <FlatList

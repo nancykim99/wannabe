@@ -1,7 +1,7 @@
 import { useLocalSearchParams } from 'expo-router';
 import { ActivityIndicator, ScrollView, Text, TouchableOpacity, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { useBestWorst } from '@/features/analysis-detail/hooks/useBestWorst';
+import OverlayHeader from '@/shared/ui/header/OverlayHeader';
 import { HeroCard } from '@/widgets/analyses-list/HeroCard';
 import { MiniCard } from '@/widgets/analyses-list/MiniCard';
 import { styles } from './BestWorstPage.styles';
@@ -26,34 +26,37 @@ export function BestWorstPage() {
 
   if (!resolvedAnalysisId) {
     return (
-      <SafeAreaView style={styles.container}>
+      <View style={styles.container}>
+        <OverlayHeader title="BEST&WORST" />
         <View style={styles.centered}>
           <Text style={styles.errorText}>분석 ID가 없습니다.</Text>
         </View>
-      </SafeAreaView>
+      </View>
     );
   }
 
   if (isLoading) {
     return (
-      <SafeAreaView style={styles.container}>
+      <View style={styles.container}>
+        <OverlayHeader title="BEST&WORST" />
         <View style={styles.centered}>
           <ActivityIndicator color="#DFFF00" size="large" />
         </View>
-      </SafeAreaView>
+      </View>
     );
   }
 
   if (error) {
     return (
-      <SafeAreaView style={styles.container}>
+      <View style={styles.container}>
+        <OverlayHeader title="BEST&WORST" />
         <View style={styles.centered}>
           <Text style={styles.errorText}>분석 결과를 불러오지 못했습니다.</Text>
           <TouchableOpacity style={styles.retryButton} onPress={() => void refetch()}>
             <Text style={styles.retryText}>다시 시도</Text>
           </TouchableOpacity>
         </View>
-      </SafeAreaView>
+      </View>
     );
   }
 
@@ -66,24 +69,21 @@ export function BestWorstPage() {
 
   if (isEmpty) {
     return (
-      <SafeAreaView style={styles.container}>
+      <View style={styles.container}>
+        <OverlayHeader title="BEST&WORST" />
         <View style={styles.centered}>
           <Text style={styles.errorText}>
             정확한 분석이 어렵습니다. 다른 영상으로 업로드해주세요.
           </Text>
         </View>
-      </SafeAreaView>
+      </View>
     );
   }
 
   return (
-    <SafeAreaView style={styles.container}>
+    <View style={styles.container}>
+      <OverlayHeader title="BEST&WORST" subtitle={headerWannabeName} />
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <View style={styles.header}>
-          <Text style={styles.title}>BEST&WORST</Text>
-          <Text style={styles.subtitle}>{headerWannabeName}</Text>
-        </View>
-
         {heroBest && (
           <View style={styles.section}>
             <View style={styles.sectionLabel}>
@@ -110,6 +110,6 @@ export function BestWorstPage() {
           </View>
         )}
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }

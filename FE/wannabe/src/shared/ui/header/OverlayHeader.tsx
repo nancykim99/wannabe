@@ -5,24 +5,26 @@ import { styles } from '@/shared/ui/header/OverlayHeader.styles';
 
 type Props = {
   title: string;
+  subtitle?: string;
+  overlay?: boolean;
+  children?: React.ReactNode;
 };
 
-export default function OverlayHeader({ title }: Props) {
+export default function OverlayHeader({ title, subtitle, overlay = false, children }: Props) {
   const insets = useSafeAreaInsets();
 
   return (
     <View
       style={[
         styles.container,
-        {
-          paddingTop: insets.top + 12,
-        },
+        { paddingTop: insets.top + 12 },
+        overlay ? styles.overlayContainer : undefined,
       ]}
-      pointerEvents="box-none"
+      pointerEvents={overlay ? 'box-none' : 'auto'}
     >
-      <View style={styles.titleBlock} pointerEvents="auto">
-        <Text style={styles.title}>{title}</Text>
-      </View>
+      <Text style={styles.title}>{title}</Text>
+      {subtitle !== undefined && <Text style={styles.subtitle}>{subtitle}</Text>}
+      {children}
     </View>
   );
 }
