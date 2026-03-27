@@ -3,12 +3,16 @@ import { useAuthStore } from '@/shared/store/authStore';
 import { fetchWannabeList } from '@/entities/wannabe/api/wannabe';
 import type { WannabeDto } from '@/entities/wannabe/types/wannabe';
 import type { WannabeItem } from '@/widgets/wannabe-card-list/model/types';
+import { getWannabeAsset } from '@/shared/lib/wannabeAssets';
 
 function toWannabeItem(dto: WannabeDto): WannabeItem {
+  const asset = getWannabeAsset(dto.wannabe_id);
+  const imageSource = asset?.profile_image ??
+    asset?.profile_image_mini ?? { uri: dto.profile_image_url ?? undefined };
   return {
     id: dto.wannabe_id,
     label: dto.name,
-    imageSource: { uri: dto.profile_image_url },
+    imageSource,
   };
 }
 

@@ -2,7 +2,7 @@ import { StyleSheet } from 'react-native';
 
 export const styles = StyleSheet.create({
   card: {
-    borderRadius: 16,
+    borderRadius: 55,
     overflow: 'hidden',
     backgroundColor: '#1A2035',
     borderWidth: 3,
