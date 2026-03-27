@@ -1,11 +1,15 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Text, TouchableOpacity, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useSubmitAnalysis } from '@/features/create-analysis/hooks/useSubmitAnalysis';
 import { useWannabeList } from '@/features/create-analysis/hooks/useWannabeList';
 import { useWannabeSelect } from '@/features/create-analysis/hooks/useWannabeSelect';
+import { getWannabeAsset } from '@/shared/lib/wannabeAssets';
 import OverlayHeader from '@/shared/ui/header/OverlayHeader';
 import WannabeCardList from '@/widgets/wannabe-card-list/ui/WannabeCardList';
 import { styles } from './WannabeSelectPage.styles';
@@ -31,8 +35,17 @@ export default function WannabeSelectPage() {
     router.navigate('/analyses');
   };
 
+  const courtImage = getWannabeAsset(selectedId)?.profile_court_image;
+
   return (
     <View style={styles.container}>
+      {courtImage && (
+        <Image source={courtImage} style={styles.backgroundImage} contentFit="cover" />
+      )}
+      <LinearGradient
+        colors={['rgba(0, 0, 0, 1)', 'rgba(255, 255, 255, 0)']}
+        style={styles.backgroundOverlay}
+      />
       <OverlayHeader title="워너비 선택" />
 
       <View style={styles.content}>
@@ -46,8 +59,9 @@ export default function WannabeSelectPage() {
 
       <View style={[styles.footer, { paddingBottom: insets.bottom + 20 }]}>
         {/* OnPress : 웹의 onClick 역할. 사용자가 탭했을 때 실행할 함수 전달. */}
-        <TouchableOpacity style={styles.analyzeButton} activeOpacity={0.8} onPress={onPressAnalyze}>
-          <Text style={styles.analyzeButtonText}>분석</Text>
+        <TouchableOpacity style={styles.analyzeButton} activeOpacity={0.7} onPress={onPressAnalyze}>
+          <Text style={styles.analyzeButtonText}>분석을 시작합니다</Text>
+          <Ionicons name="chevron-forward-circle" size={28} color="#DFFF00" />
         </TouchableOpacity>
       </View>
     </View>
