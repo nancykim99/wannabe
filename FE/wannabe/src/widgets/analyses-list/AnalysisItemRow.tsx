@@ -29,7 +29,7 @@ function YellowFillBg({ pct }: { pct: number }) {
       style={[
         { position: 'absolute', top: 0, bottom: 0, left: 0 },
         {
-          backgroundColor: 'rgba(191, 255, 0, 0.38)',
+          backgroundColor: 'rgba(223, 255, 0, 0.75)',
           width: animatedWidth.interpolate({
             inputRange: [0, 100],
             outputRange: ['0%', '100%'],
@@ -151,7 +151,7 @@ export function AnalysisItemRow({ item, isFirst, onUnavailableTap }: Props) {
 
   const fillPct = isFirst ? (item.status === 'SUCCEEDED' ? 100 : isProcessing ? pct : 0) : 0;
 
-  const hasDarkText = isFirst && (item.status === 'SUCCEEDED' || isProcessing);
+  const hasDarkText = isFirst;
   const textColor = hasDarkText ? '#1a2000' : '#ffffff';
   const subTextColor = hasDarkText ? 'rgba(0,0,0,0.45)' : 'rgba(255,255,255,0.5)';
 
