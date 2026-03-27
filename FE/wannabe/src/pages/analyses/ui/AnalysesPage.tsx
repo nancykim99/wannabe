@@ -129,16 +129,17 @@ export function AnalysesPage() {
             />
           }
         />
-        {items.length > 6 && !isAtEnd && (
-          <LinearGradient
-            colors={['transparent', 'rgba(165,195,0,0.45)', 'rgba(165,195,0,0.92)']}
-            style={styles.bottomBlur}
-            pointerEvents="none"
-          />
-        )}
       </View>
 
       <View style={{ height: insets.bottom }} />
+
+      {items.length > 6 && !isAtEnd && (
+        <LinearGradient
+          colors={['transparent', 'rgba(145, 170, 0, 0.45)', 'rgba(154, 181, 0, 0.92)']}
+          style={styles.bottomBlur}
+          pointerEvents="none"
+        />
+      )}
 
       {toastMessage !== '' && (
         <Animated.View
