@@ -550,53 +550,77 @@ export default function SkeletonOverlay({
       {/* ── 관절 즉각 툴팁 (In-place Tooltip) ── */}
       {!isPlaying &&
         overlayInfo &&
-        overlayInfo.arrows.map((a, i) => (
-          <View
-            key={`tooltip-${i}`}
-            style={{
-              position: 'absolute',
-              left: a.bx + 20,
-              top: a.by - 20,
-              backgroundColor: 'rgba(30, 30, 40, 0.85)',
-              paddingHorizontal: 8,
-              paddingVertical: 6,
-              borderRadius: 6,
-              borderWidth: 1,
-              borderColor: a.color,
-            }}
-          >
-            <Text style={{ color: 'white', fontSize: 13, fontWeight: '700' }}>
-              {overlayInfo.worstJoint} {overlayInfo.shortFeedback}
-            </Text>
-          </View>
-        ))}
+        overlayInfo.arrows.map((a, i) => {
+          // [화면 벗어남 방지 로직 (Smart Positioning)]
+          // 타겟 관절 좌표가 화면의 우측 60% 영역을 넘어갈 경우, 말풍선이 화면 밖으로 잘리는 것을 막기 위해 왼쪽으로 뻗어 나오게 렌더링 방향을 자동 전환합니다.
+          const isRightSide = a.bx > width * 0.45;
+
+          // [긴 텍스트 잘림 방지 (Dynamic Max-Width)]
+          // 방향을 전환했음에도 텍스트가 너무 길어 반대편 화면 가장자리를 침범할 경우를 대비하여 툴팁의 최대 너비를 화면 여백만큼 제한합니다.
+          const maxAllowedWidth = isRightSide ? a.bx - 40 : width - a.bx - 40;
+
+          return (
+            <View
+              key={`tooltip-${i}`}
+              style={{
+                position: 'absolute',
+                ...(isRightSide ? { right: width - a.bx + 20 } : { left: a.bx + 20 }),
+                // [동적 Y축 격리] 범위의 중심점보다 실제 위치가 더 밑에 있으면 더 아래쪽으로, 위에 있으면 더 위쪽으로 도망갑니다.
+                top:
+                  overlayInfo.regionFeedback && a.by > overlayInfo.regionCenterY
+                    ? a.by + 40
+                    : a.by - 40,
+                maxWidth: maxAllowedWidth,
+                backgroundColor: 'rgba(30, 30, 40, 0.85)',
+                paddingHorizontal: 8,
+                paddingVertical: 6,
+                borderRadius: 6,
+                borderWidth: 1,
+                borderColor: a.color,
+              }}
+            >
+              <Text style={{ color: 'white', fontSize: 13, fontWeight: '700' }}>
+                {overlayInfo.worstJoint} {overlayInfo.shortFeedback}
+              </Text>
+            </View>
+          );
+        })}
 
       {/* ── 범위(Region) 즉각 툴팁 ── */}
       {!isPlaying && overlayInfo && overlayInfo.regionFeedback
         ? (() => {
-            // [툴팁 겹침 방지 로직 (충돌 회피 Offset)]
-            // 관절 툴팁(arrows[0])과 범위 툴팁의 렌더링 좌표가 동일한 단일 부위 내에서 서로 너무 가까울 경우,
-            // 범위 툴팁의 Y좌표를 강제로 아래쪽으로 밀어내어(offset) 글자가 가려지지 않게 시각적으로 깔끔하게 분리합니다.
-            let topPosition = overlayInfo.regionCenterY - 20;
+            // [동적 Y축 레이어 격리 (Dynamic Y-Axis Isolation)]
+            // 마주보기 충돌(Head-on Collision) 시 화면 높이 역전으로 인해 상/하단이 다시 겹치는 현상을 방지하고자,
+            // 관절 툴팁의 Y좌표와 실시간으로 높나지를 비교해 무조건 서로 반대편으로 멀어지도록 동적으로 상/하 앵커를 결정합니다.
+            let topPosition = overlayInfo.regionCenterY + 45;
             if (overlayInfo.arrows.length > 0) {
-              const jointX = overlayInfo.arrows[0].bx;
               const jointY = overlayInfo.arrows[0].by;
-              const dist = Math.sqrt(
-                Math.pow(jointX - overlayInfo.regionCenterX, 2) +
-                  Math.pow(jointY - overlayInfo.regionCenterY, 2),
-              );
-              // 두 중심 좌표간 유클리디안 거리가 70px 미만이면 시각적으로 겹친다고 판단하여 45px 띄워서 아래로 밀어냅니다.
-              if (dist < 70) {
-                topPosition = overlayInfo.regionCenterY + 45;
-              }
+              // 범위 중심점이 관절보다 더 위에 있다면 위쪽(-45)으로, 관절보다 더 아래에 있다면 역으로 아래쪽(+45)으로 도망갑니다.
+              topPosition =
+                overlayInfo.regionCenterY <= jointY
+                  ? overlayInfo.regionCenterY - 45
+                  : overlayInfo.regionCenterY + 45;
             }
+
+            // [화면 벗어남 방지 로직 (Smart Positioning)]
+            // 범위 피드백 툴팁 역시 화면 우측 영역을 넘어갈 경우, 시야 밖으로의 잘림을 방지하기 위해 꼬리를 오른쪽에 두고 말풍선이 왼쪽으로 뻗게 처리합니다.
+            const isRightSide = overlayInfo.regionCenterX > width * 0.45;
+
+            // [긴 텍스트 잘림 방지 (Dynamic Max-Width)]
+            // 남은 화면 여백을 계산해 최대 너비(maxWidth)를 제한하여, 텍스트가 화면을 벗어나지 않고 자연스럽게 두 줄로 접히도록(text-wrap) 유도합니다.
+            const maxAllowedWidth = isRightSide
+              ? overlayInfo.regionCenterX - 40
+              : width - overlayInfo.regionCenterX - 40;
 
             return (
               <View
                 style={{
                   position: 'absolute',
-                  left: overlayInfo.regionCenterX + 20,
+                  ...(isRightSide
+                    ? { right: width - overlayInfo.regionCenterX + 20 }
+                    : { left: overlayInfo.regionCenterX + 20 }),
                   top: topPosition,
+                  maxWidth: maxAllowedWidth,
                   backgroundColor: 'rgba(30, 30, 40, 0.85)',
                   paddingHorizontal: 8,
                   paddingVertical: 6,
