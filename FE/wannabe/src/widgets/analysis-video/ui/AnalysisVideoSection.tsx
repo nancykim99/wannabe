@@ -373,6 +373,9 @@ export default function AnalysisVideoSection({
             currentPhase={pendingSeek?.phase ?? currentPhase}
             phases={phases}
             onPressPhase={handlePressPhase}
+            angleDiffCache={angleDiffCache}
+            phaseHighlights={phaseHighlights}
+            timelineDurationMs={timelineDurationMs}
           />
         </View>
       </View>
