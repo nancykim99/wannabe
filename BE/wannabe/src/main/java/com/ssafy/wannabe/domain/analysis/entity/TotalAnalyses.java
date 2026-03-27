@@ -85,6 +85,18 @@ public class TotalAnalyses extends BaseEntity {
 	@Column(nullable = false)
 	private LocalDateTime recordedAt;
 
+	// AI total 콜백 수신 여부
+	// — sub가 모두 완료됐더라도 total 콜백이 오지 않으면 완료 처리하지 않음
+	@Column(nullable = false)
+	private boolean aiCallbackReceived = false;
+
+	// AI가 감지한 총 클립 수
+	// — 첫 번째 sub complete 콜백에서 수신하여 저장
+	// — 진행률 계산 및 tryCompleteTotalAnalysis의 allDone 조건에 사용
+	// — 0이면 아직 수신 전
+	@Column(nullable = false)
+	private int totalClipCount = 0;
+
 	@Builder
 	public TotalAnalyses(User user, Wannabe wannabe,
 		String fileName, String analysisName, LocalDateTime recordedAt,
@@ -108,6 +120,8 @@ public class TotalAnalyses extends BaseEntity {
 
 	public void completeUpload() {
 		this.status = AnalysisStatus.UPLOADED;
+		// FE multipart/complete 완료 시점 → 진행률 50%
+		this.progressPct = 50;
 	}
 
 	public void startProcessing() {
@@ -139,5 +153,15 @@ public class TotalAnalyses extends BaseEntity {
 
 	public void updatePlayerInfo(JsonNode playerInfo) {
 		this.playerInfo = playerInfo;
+	}
+
+	// AI total 콜백 수신 표시
+	public void markAiCallbackReceived() {
+		this.aiCallbackReceived = true;
+	}
+
+	// 총 클립 수 저장 — 첫 번째 sub complete 콜백에서 호출
+	public void updateTotalClipCount(int totalClipCount) {
+		this.totalClipCount = totalClipCount;
 	}
 }

@@ -8,6 +8,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -50,4 +51,41 @@ public interface TotalAnalysisRepository extends JpaRepository<TotalAnalyses, UU
 	Optional<TotalAnalyses> findByIdWithUserAndWannabe(@Param("id") UUID id);
 
 	// findById 는 JpaRepository 상속으로 제공 (completeTotalAnalysis 에서 사용)
+
+	/**
+	 * aiCallbackReceived 값을 DB에서 직접 조회 (Hibernate L1 캐시 우회).
+	 *
+	 * tryCompleteTotalAnalysis는 completeSubAnalysis와 같은 TX에서 실행되는데,
+	 * 이 TX에서 subAnalysis.getTotalAnalysis()로 이미 totalAnalysis를 로딩한 경우
+	 * findById 호출 시 L1 캐시에서 stale 값(aiCallbackReceived=false)을 반환할 수 있음.
+	 * 스칼라 projection 쿼리는 L1 캐시를 거치지 않고 DB를 직접 읽으므로 이 문제를 방지함.
+	 */
+	@Query("SELECT t.aiCallbackReceived FROM TotalAnalyses t WHERE t.id = :id")
+	boolean findAiCallbackReceivedById(@Param("id") UUID id);
+
+	/**
+	 * totalClipCount 값을 DB에서 직접 조회 (Hibernate L1 캐시 우회).
+	 * aiCallbackReceived와 동일한 이유로 스칼라 projection 쿼리 사용.
+	 */
+	@Query("SELECT t.totalClipCount FROM TotalAnalyses t WHERE t.id = :id")
+	int findTotalClipCountById(@Param("id") UUID id);
+
+	/**
+	 * progress_pct와 total_clip_count만 업데이트.
+	 * 엔티티 전체 flush를 피해 다른 컬럼(aiCallbackReceived 등)을 덮어쓰지 않음.
+	 */
+	@Modifying
+	@Query("""
+		UPDATE TotalAnalyses t
+		SET t.progressPct = :progressPct,
+			t.totalClipCount = :totalClipCount,
+			t.updatedAt = :now
+		WHERE t.id = :id
+		""")
+	void updateProgressAndClipCount(
+		@Param("id") UUID id,
+		@Param("progressPct") int progressPct,
+		@Param("totalClipCount") int totalClipCount,
+		@Param("now") java.time.LocalDateTime now
+	);
 }

@@ -44,4 +44,16 @@ public interface SubAnalysisRepository extends JpaRepository<SubAnalyses, UUID> 
 	// GET /api/v1/analyses/{total_analysis_id}/sub-analyses
 	// bestWorst가 NORMAL이 아닌 클립만 조회 (BEST1/2/3, WORST1/2/3)
 	List<SubAnalyses> findAllByTotalAnalysisIdAndBestWorstNot(UUID totalAnalysisId, BestWorst bestWorst);
+
+	/**
+	 * totalAnalysisId에 속한 sub 중 SUCCEEDED 또는 FAILED 상태인 개수를 반환.
+	 * 진행률 계산 및 tryCompleteTotalAnalysis의 allDone 조건 판단에 사용.
+	 * 전체 엔티티를 로딩하지 않고 COUNT만 조회하여 성능을 최적화.
+	 */
+	@Query("""
+		SELECT COUNT(s) FROM SubAnalyses s
+		WHERE s.totalAnalysis.id = :totalAnalysisId
+		AND (s.status = 'SUCCEEDED' OR s.status = 'FAILED')
+		""")
+	long countCompletedByTotalAnalysisId(@Param("totalAnalysisId") UUID totalAnalysisId);
 }
