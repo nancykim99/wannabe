@@ -123,6 +123,18 @@ def test_build_detect_serve_args_contains_crop_options() -> None:
     assert args.crop_person is True
     assert args.crop_width == 360
     assert args.crop_height == 800
+    assert args.analysis_id == ""
+
+
+def test_build_detect_serve_args_sets_analysis_id_for_correlated_logging() -> None:
+    args = _build_detect_serve_args(
+        input_video_path=Path("tests/.tmp/input_total.mp4"),
+        workspace=Path("tests/.tmp/workspace"),
+        left_handed=False,
+        total_analysis_id=TOTAL_ANALYSIS_ID,
+    )
+
+    assert args.analysis_id == str(TOTAL_ANALYSIS_ID)
 
 
 def test_build_detect_serve_args_maps_new_player_seed_fields() -> None:

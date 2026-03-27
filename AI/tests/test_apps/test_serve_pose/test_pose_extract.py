@@ -513,6 +513,118 @@ def test_extract_pose_frames_records_incrementing_miss_streaks(
     assert [int(frame_record["miss_streak"]) for frame_record in result] == [1, 2]
 
 
+def test_extract_pose_frames_logs_progress_between_start_and_done(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    frame = np.zeros((64, 64, 3), dtype=np.uint8)
+
+    class FakeCapture:
+        def __init__(self) -> None:
+            self._read_count = 0
+
+        def isOpened(self) -> bool:  # noqa: N802
+            return True
+
+        def get(self, prop: int) -> float:
+            fake_cv2 = sys.modules["cv2"]
+            if prop == fake_cv2.CAP_PROP_FPS:
+                return 30.0
+            if prop == fake_cv2.CAP_PROP_FRAME_COUNT:
+                return 20.0
+            if prop == fake_cv2.CAP_PROP_POS_MSEC:
+                return float(self._read_count * 33.3)
+            return 0.0
+
+        def set(self, prop: int, value: float) -> bool:
+            del prop
+            del value
+            return True
+
+        def read(self) -> tuple[bool, np.ndarray | None]:
+            if self._read_count < 20:
+                self._read_count += 1
+                return True, frame.copy()
+            return False, None
+
+        def release(self) -> None:
+            return None
+
+    fake_cv2 = ModuleType("cv2")
+    fake_cv2.CAP_PROP_FPS = 1
+    fake_cv2.CAP_PROP_FRAME_COUNT = 2
+    fake_cv2.CAP_PROP_POS_FRAMES = 3
+    fake_cv2.CAP_PROP_POS_MSEC = 4
+    fake_cv2.VideoCapture = lambda _path: FakeCapture()
+    monkeypatch.setitem(sys.modules, "cv2", fake_cv2)
+
+    @contextmanager
+    def fake_pose_detector() -> object:
+        yield lambda rgb: []
+
+    @contextmanager
+    def fake_person_detector() -> object:
+        yield lambda bgr: []
+
+    def fake_common(
+        frame: object,
+        *,
+        detect_person: object,
+        detect_pose: object,
+        last_box: tuple[int, int, int, int] | None,
+        last_selected_center: tuple[float, float] | None,
+        miss_streak: int,
+        upscale: int,
+    ) -> tuple[
+        list[dict[str, object]],
+        tuple[int, int, int, int] | None,
+        tuple[float, float] | None,
+        int,
+        pose_extract.FrameFallbackDebug,
+    ]:
+        del frame
+        del detect_person
+        del detect_pose
+        del last_box
+        del upscale
+        next_landmarks = (
+            [{"id": 0, "name": "NOSE", "x": 0.1, "y": 0.2, "z": 0.0, "visibility": 0.9}]
+            if miss_streak % 2 == 0
+            else []
+        )
+        return (
+            next_landmarks,
+            None,
+            last_selected_center,
+            miss_streak + 1,
+            pose_extract.FrameFallbackDebug(),
+        )
+
+    monkeypatch.setattr(pose_extract, "_open_pose_detector", fake_pose_detector)
+    monkeypatch.setattr(pose_extract, "_open_person_detector", fake_person_detector)
+    monkeypatch.setattr(pose_extract, "_extract_single_frame_with_fallback", fake_common)
+
+    caplog.set_level("INFO", logger=pose_extract.__name__)
+    result = pose_extract._extract_pose_frames(
+        Path("progress.mp4"),
+        sample_every_frame=True,
+        upscale=pose_extract.DEFAULT_DENSE_UPSCALE,
+    )
+
+    assert len(result) == 20
+    progress_messages = [
+        record.getMessage()
+        for record in caplog.records
+        if "progress_pct=" in record.getMessage()
+    ]
+    assert progress_messages
+    boundaries = [
+        int(message.split("progress_pct=")[1].split()[0])
+        for message in progress_messages
+    ]
+    assert boundaries == list(range(5, 101, 5))
+
+
 def test_extract_single_frame_with_fallback_uses_tracked_then_full_then_mediapipe() -> None:
     frame = np.zeros((100, 200, 3), dtype=np.uint8)
     calls: list[tuple[str, object]] = []

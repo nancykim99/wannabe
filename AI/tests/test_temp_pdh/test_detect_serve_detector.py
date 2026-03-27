@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
 MODULE_PATH = ROOT_DIR / "temp_pdh" / "tennis-serve-extractor" / "detect_serve.py"
@@ -312,6 +313,7 @@ def test_collect_serve_clips_creates_two_records_for_two_events() -> None:
         crop_width: int = 360,
         crop_height: int = 800,
         frame_person_boxes: list[tuple[int, int, int, int] | None] | None = None,
+        analysis_id: str | None = None,
     ) -> list[detect_serve.ServeClipRecord]:
         assert video_path == Path("dummy.mp4")
         assert serve_clips_dir == Path("clips")
@@ -319,6 +321,7 @@ def test_collect_serve_clips_creates_two_records_for_two_events() -> None:
         assert crop_width == 360
         assert crop_height == 800
         assert frame_person_boxes is None
+        assert analysis_id is None
         for index, record in enumerate(clip_records, start=1):
             record.clip_path = str(
                 serve_clips_dir
@@ -409,6 +412,85 @@ def test_normalize_yolo_rows_handles_shapes_and_transpose() -> None:
     assert normalized_3d.shape == (10, 6)
 
 
+def test_stage_progress_logger_logs_5pct_boundaries_once(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level("INFO", logger=detect_serve.__name__)
+    progress = detect_serve.StageProgressLogger(
+        stage="pass2_process",
+        analysis_id="analysis-1",
+        total=20,
+    )
+
+    progress.start()
+    for processed in range(1, 21):
+        progress.progress(processed)
+    progress.ok(processed=20, detail="done")
+
+    stage_messages = [
+        record.getMessage()
+        for record in caplog.records
+        if "cycle=detect_serve" in record.getMessage()
+        and "stage=pass2_process" in record.getMessage()
+    ]
+    assert stage_messages
+    assert "status=start" in stage_messages[0]
+    assert "status=ok" in stage_messages[-1]
+
+    progress_boundaries = [
+        int(message.split("progress_pct=")[1].split()[0])
+        for message in stage_messages
+        if "status=progress" in message
+    ]
+    expected_boundaries = list(range(5, 101, 5))
+    assert progress_boundaries == expected_boundaries
+    for message in stage_messages:
+        assert "stage=" in message
+        assert "status=" in message
+        assert "progress_pct=" in message
+        assert "processed=" in message
+        assert "total=" in message
+        assert "elapsed_ms=" in message
+
+
+def test_collect_pass1_candidates_emits_progress_by_5pct(caplog: pytest.LogCaptureFixture) -> None:
+    class FakeCap:
+        def __init__(self, frame_count: int) -> None:
+            self._frame_count = frame_count
+            self._index = 0
+
+        def isOpened(self) -> bool:  # noqa: N802
+            return self._index < self._frame_count
+
+        def read(self) -> tuple[bool, np.ndarray | None]:
+            if self._index >= self._frame_count:
+                return False, None
+            self._index += 1
+            return True, np.zeros((10, 10, 3), dtype=np.uint8)
+
+    caplog.set_level("INFO", logger=detect_serve.__name__)
+    progress = detect_serve.StageProgressLogger(
+        stage="pass1_collect",
+        analysis_id="analysis-2",
+        total=20,
+    )
+    progress.start()
+    frame_candidates, frame_count = detect_serve._collect_pass1_candidates(
+        cap=FakeCap(20),
+        detect_person=lambda _frame: [],
+        progress_logger=progress,
+    )
+    progress.ok(processed=frame_count)
+
+    assert frame_count == 20
+    assert len(frame_candidates) == 20
+    boundaries = [
+        int(record.getMessage().split("progress_pct=")[1].split()[0])
+        for record in caplog.records
+        if "stage=pass1_collect" in record.getMessage()
+        and "status=progress" in record.getMessage()
+    ]
+    assert boundaries == list(range(5, 101, 5))
+
+
 def test_parse_yolo_row_supports_three_output_formats() -> None:
     row_6 = np.array([1.0, 2.0, 3.0, 4.0, 0.7, 2.0], dtype=np.float32)
     class_id_6, conf_6, x1_6, y1_6, x2_6, y2_6 = detect_serve._parse_yolo_row(row_6, row_width=6)
@@ -433,6 +515,61 @@ def test_parse_yolo_row_supports_three_output_formats() -> None:
     assert class_id_other == 1
     assert np.isclose(conf_other, 0.6)
     assert (x1_other, y1_other, x2_other, y2_other) == (8.0, 17.0, 12.0, 23.0)
+
+
+def test_decode_yolo_predictions_skips_nms_for_single_candidate() -> None:
+    original_cv2 = detect_serve.cv2
+
+    class FakeDnn:
+        @staticmethod
+        def NMSBoxes(*args: object, **kwargs: object) -> object:  # noqa: N802
+            del args
+            del kwargs
+            raise AssertionError("NMS must not be called for a single candidate.")
+
+    class FakeCv2:
+        dnn = FakeDnn()
+
+    detect_serve.cv2 = FakeCv2()
+    prediction = np.array(
+        [
+            [10.0, 20.0, 30.0, 40.0, 0.9, 0.0],  # valid person candidate
+            [15.0, 25.0, 35.0, 45.0, 0.9, 1.0],  # non-person candidate (filtered out)
+        ],
+        dtype=np.float32,
+    )
+    try:
+        detections = detect_serve._decode_yolo_predictions(
+            prediction,
+            scale=1.0,
+            pad_x=0,
+            pad_y=0,
+            image_width=200,
+            image_height=120,
+        )
+    finally:
+        detect_serve.cv2 = original_cv2
+
+    assert len(detections) == 1
+    assert detections[0].box == (10, 20, 30, 40)
+    assert np.isclose(detections[0].confidence, 0.9)
+
+
+def test_detect_person_boxes_in_region_fast_path_for_full_frame() -> None:
+    frame = np.zeros((64, 96, 3), dtype=np.uint8)
+    detections = [detect_serve.PersonDetection(box=(1, 2, 3, 4), confidence=0.5)]
+
+    def fake_detect_person(roi: np.ndarray) -> list[detect_serve.PersonDetection]:
+        assert roi is frame
+        return detections
+
+    mapped = detect_serve._detect_person_boxes_in_region(
+        frame,
+        detect_person=fake_detect_person,
+        region=(0, 0, 96, 64),
+    )
+
+    assert mapped is detections
 
 
 def test_process_single_frame_pose_reject_not_counted_when_hold_recovers() -> None:
@@ -822,6 +959,345 @@ def test_process_single_frame_rejected_bbox_is_not_included_in_clip_person_box()
     assert counters.bbox_rejected_frames == 1
 
 
+def test_process_single_frame_forced_seed_invalid_bbox_skips_without_extract() -> None:
+    original_bbox_valid = detect_serve._is_candidate_bbox_valid
+    original_extractor_cls = detect_serve.MoveNetPoseExtractor
+
+    class FakeExtractor:
+        def __init__(self, model_path: Path, input_scale: str = "auto") -> None:
+            del model_path
+            del input_scale
+            self.input_width = 192
+            self.input_height = 192
+            self.keypoints_with_scores = np.zeros((1, 1, 17, 3), dtype=np.float32)
+            self.keypoints_pixels_frame = np.zeros((17, 3), dtype=np.float32)
+
+        def extract(self, frame: np.ndarray, *, crop_box: tuple[int, int, int, int]) -> None:
+            del frame
+            del crop_box
+            raise AssertionError("extract must not run for rejected seed bbox")
+
+        def discard(self, keypoints: tuple[str, ...]) -> None:
+            del keypoints
+            return None
+
+    detect_serve.MoveNetPoseExtractor = FakeExtractor
+    detect_serve._is_candidate_bbox_valid = (
+        lambda *args, **kwargs: (False, "width_overflow_after_height_resize")
+    )
+
+    counters = detect_serve.DetectionCounters()
+    tracking_state = detect_serve.TrackingState(extractor=None)
+    detector = detect_serve.ServeDetector(
+        PredictorStub([np.array([0.0, 0.0, 0.0, 0.0], dtype=np.float32)]),
+        window_size=30,
+        threshold=0.98,
+        cooldown_frames=60,
+    )
+    fake_yolo_detector = type("FakeYoloDetector", (), {"detect": lambda self, image: []})()
+
+    try:
+        output = detect_serve._process_single_frame(
+            np.zeros((240, 320, 3), dtype=np.uint8),
+            frame_id=1,
+            yolo_detector=fake_yolo_detector,  # type: ignore[arg-type]
+            detector=detector,
+            tracking_state=tracking_state,
+            counters=counters,
+            movenet_path=Path("dummy.tflite"),
+            input_scale="auto",
+            left_handed=False,
+            forced_person_box=(10, 10, 190, 110),
+        )
+    finally:
+        detect_serve._is_candidate_bbox_valid = original_bbox_valid
+        detect_serve.MoveNetPoseExtractor = original_extractor_cls
+
+    assert output.feature_vector is None
+    assert output.pose_crop_box is None
+    assert output.box_status == "seed_rejected:width_overflow_after_height_resize"
+    assert counters.bbox_rejected_frames == 1
+    assert counters.pose_rejected_frames == 0
+
+
+def test_process_single_frame_forced_seed_recoverable_extract_error_is_skipped() -> None:
+    original_bbox_valid = detect_serve._is_candidate_bbox_valid
+    original_extractor_cls = detect_serve.MoveNetPoseExtractor
+
+    class FakeExtractor:
+        def __init__(self, model_path: Path, input_scale: str = "auto") -> None:
+            del model_path
+            del input_scale
+            self.input_width = 192
+            self.input_height = 192
+            self.keypoints_with_scores = np.zeros((1, 1, 17, 3), dtype=np.float32)
+            self.keypoints_pixels_frame = np.zeros((17, 3), dtype=np.float32)
+
+        def extract(self, frame: np.ndarray, *, crop_box: tuple[int, int, int, int]) -> None:
+            del frame
+            del crop_box
+            raise ValueError("width_overflow_after_height_resize")
+
+        def discard(self, keypoints: tuple[str, ...]) -> None:
+            del keypoints
+            return None
+
+    detect_serve.MoveNetPoseExtractor = FakeExtractor
+    detect_serve._is_candidate_bbox_valid = lambda *args, **kwargs: (True, "ok")
+
+    counters = detect_serve.DetectionCounters()
+    tracking_state = detect_serve.TrackingState(extractor=None)
+    detector = detect_serve.ServeDetector(
+        PredictorStub([np.array([0.0, 0.0, 0.0, 0.0], dtype=np.float32)]),
+        window_size=30,
+        threshold=0.98,
+        cooldown_frames=60,
+    )
+    fake_yolo_detector = type("FakeYoloDetector", (), {"detect": lambda self, image: []})()
+
+    try:
+        output = detect_serve._process_single_frame(
+            np.zeros((240, 320, 3), dtype=np.uint8),
+            frame_id=1,
+            yolo_detector=fake_yolo_detector,  # type: ignore[arg-type]
+            detector=detector,
+            tracking_state=tracking_state,
+            counters=counters,
+            movenet_path=Path("dummy.tflite"),
+            input_scale="auto",
+            left_handed=False,
+            forced_person_box=(20, 20, 100, 190),
+        )
+    finally:
+        detect_serve._is_candidate_bbox_valid = original_bbox_valid
+        detect_serve.MoveNetPoseExtractor = original_extractor_cls
+
+    assert output.feature_vector is None
+    assert output.box_status == "seed_extract_skip:width_overflow_after_height_resize"
+    assert counters.pose_rejected_frames == 1
+    assert counters.bbox_rejected_frames == 0
+
+
+def test_process_single_frame_forced_seed_non_recoverable_value_error_is_raised() -> None:
+    original_bbox_valid = detect_serve._is_candidate_bbox_valid
+    original_extractor_cls = detect_serve.MoveNetPoseExtractor
+
+    class FakeExtractor:
+        def __init__(self, model_path: Path, input_scale: str = "auto") -> None:
+            del model_path
+            del input_scale
+            self.input_width = 192
+            self.input_height = 192
+            self.keypoints_with_scores = np.zeros((1, 1, 17, 3), dtype=np.float32)
+            self.keypoints_pixels_frame = np.zeros((17, 3), dtype=np.float32)
+
+        def extract(self, frame: np.ndarray, *, crop_box: tuple[int, int, int, int]) -> None:
+            del frame
+            del crop_box
+            raise ValueError("unexpected")
+
+        def discard(self, keypoints: tuple[str, ...]) -> None:
+            del keypoints
+            return None
+
+    detect_serve.MoveNetPoseExtractor = FakeExtractor
+    detect_serve._is_candidate_bbox_valid = lambda *args, **kwargs: (True, "ok")
+
+    counters = detect_serve.DetectionCounters()
+    tracking_state = detect_serve.TrackingState(extractor=None)
+    detector = detect_serve.ServeDetector(
+        PredictorStub([np.array([0.0, 0.0, 0.0, 0.0], dtype=np.float32)]),
+        window_size=30,
+        threshold=0.98,
+        cooldown_frames=60,
+    )
+    fake_yolo_detector = type("FakeYoloDetector", (), {"detect": lambda self, image: []})()
+
+    try:
+        with pytest.raises(ValueError, match="unexpected"):
+            detect_serve._process_single_frame(
+                np.zeros((240, 320, 3), dtype=np.uint8),
+                frame_id=1,
+                yolo_detector=fake_yolo_detector,  # type: ignore[arg-type]
+                detector=detector,
+                tracking_state=tracking_state,
+                counters=counters,
+                movenet_path=Path("dummy.tflite"),
+                input_scale="auto",
+                left_handed=False,
+                forced_person_box=(20, 20, 100, 190),
+            )
+    finally:
+        detect_serve._is_candidate_bbox_valid = original_bbox_valid
+        detect_serve.MoveNetPoseExtractor = original_extractor_cls
+
+
+def test_run_detection_seed_path_recoverable_extract_error_does_not_crash() -> None:
+    json_path = (
+        ROOT_DIR
+        / "temp_pdh"
+        / "tennis-serve-extractor"
+        / "_tmp_run_detection_seed_recoverable.json"
+    )
+    forced_box = (10, 10, 90, 180)
+    args = argparse.Namespace(
+        video="dummy.mp4",
+        yolo="dummy.onnx",
+        movenet="dummy.tflite",
+        rnn="dummy.h5",
+        json_out=str(json_path),
+        serve_clips_dir="",
+        debug_video_out="",
+        debug_crop_video_out="",
+        window_size=30,
+        threshold=0.98,
+        cooldown_frames=60,
+        left_handed=False,
+        input_scale="auto",
+        target_seed_frame_time_ms=0.0,
+        target_seed_bbox_x=float(forced_box[0]),
+        target_seed_bbox_y=float(forced_box[1]),
+        target_seed_bbox_width=float(forced_box[2] - forced_box[0]),
+        target_seed_bbox_height=float(forced_box[3] - forced_box[1]),
+        target_seed_player_id="seed-player",
+        analysis_id="analysis-seed-recoverable",
+    )
+
+    original_require = detect_serve._require_runtime_dependencies
+    original_resolve = detect_serve._resolve_paths_and_outputs
+    original_validate = detect_serve._validate_required_files
+    original_init = detect_serve._init_runtime_components
+    original_collect_pass1 = detect_serve._collect_pass1_candidates
+    original_resolve_seed_frame_id = detect_serve._resolve_seed_frame_id
+    original_select_seed_match = detect_serve._select_seed_match
+    original_link_seed_track_boxes = detect_serve._link_seed_track_boxes
+    original_bbox_valid = detect_serve._is_candidate_bbox_valid
+    original_extractor_cls = detect_serve.MoveNetPoseExtractor
+    original_cv2 = detect_serve.cv2
+
+    class Pass1Cap:
+        def get(self, prop: int) -> float:
+            del prop
+            return 30.0
+
+        def release(self) -> None:
+            return None
+
+    class Pass2Cap:
+        def __init__(self) -> None:
+            self.read_count = 0
+
+        def isOpened(self) -> bool:  # noqa: N802
+            return self.read_count == 0
+
+        def read(self) -> tuple[bool, np.ndarray | None]:
+            if self.read_count == 0:
+                self.read_count += 1
+                return True, np.zeros((240, 320, 3), dtype=np.uint8)
+            self.read_count += 1
+            return False, None
+
+        def release(self) -> None:
+            return None
+
+    class FakeCv2:
+        CAP_PROP_FPS = 5
+
+        @staticmethod
+        def VideoCapture(path: str) -> Pass2Cap:  # noqa: N802
+            del path
+            return Pass2Cap()
+
+    class FakeExtractor:
+        def __init__(self, model_path: Path, input_scale: str = "auto") -> None:
+            del model_path
+            del input_scale
+            self.input_width = 192
+            self.input_height = 192
+            self.keypoints_with_scores = np.zeros((1, 1, 17, 3), dtype=np.float32)
+            self.keypoints_pixels_frame = np.zeros((17, 3), dtype=np.float32)
+
+        def extract(self, frame: np.ndarray, *, crop_box: tuple[int, int, int, int]) -> None:
+            del frame
+            del crop_box
+            raise ValueError("width_overflow_after_height_resize")
+
+        def discard(self, keypoints: tuple[str, ...]) -> None:
+            del keypoints
+            return None
+
+    fake_detector = detect_serve.ServeDetector(
+        PredictorStub([np.array([0.0, 0.0, 0.0, 0.0], dtype=np.float32)]),
+        window_size=30,
+        threshold=0.98,
+        cooldown_frames=60,
+    )
+    fake_yolo_detector = type("FakeYoloDetector", (), {"detect": lambda self, image: []})()
+
+    detect_serve._require_runtime_dependencies = lambda: None
+    detect_serve._resolve_paths_and_outputs = lambda _args: detect_serve.DetectionPaths(
+        video_path=Path("dummy.mp4"),
+        yolo_path=Path("dummy.onnx"),
+        movenet_path=Path("dummy.tflite"),
+        rnn_path=Path("dummy.h5"),
+        json_out=json_path,
+        serve_clips_dir=None,
+        debug_video_out=None,
+        debug_crop_video_out=None,
+    )
+    detect_serve._validate_required_files = lambda _paths: None
+    detect_serve._init_runtime_components = lambda *, paths, args: detect_serve.DetectionRuntime(
+        detector=fake_detector,
+        yolo_detector=fake_yolo_detector,  # type: ignore[arg-type]
+        cap=Pass1Cap(),
+        debug_writer=None,
+        debug_crop_writer=None,
+    )
+    detect_serve._collect_pass1_candidates = lambda **kwargs: (
+        [[detect_serve.PersonDetection(box=forced_box, confidence=0.9)]],
+        1,
+    )
+    detect_serve._resolve_seed_frame_id = lambda **kwargs: 1
+    detect_serve._select_seed_match = lambda **kwargs: detect_serve.SeedMatchResult(
+        frame_id=1,
+        box=forced_box,
+        matched_iou=1.0,
+        match_strategy="iou_match",
+    )
+    detect_serve._link_seed_track_boxes = lambda **kwargs: [forced_box]
+    detect_serve._is_candidate_bbox_valid = lambda *args, **kwargs: (True, "ok")
+    detect_serve.MoveNetPoseExtractor = FakeExtractor
+    detect_serve.cv2 = FakeCv2()
+
+    try:
+        result = detect_serve.run_detection(args)
+    finally:
+        detect_serve._require_runtime_dependencies = original_require
+        detect_serve._resolve_paths_and_outputs = original_resolve
+        detect_serve._validate_required_files = original_validate
+        detect_serve._init_runtime_components = original_init
+        detect_serve._collect_pass1_candidates = original_collect_pass1
+        detect_serve._resolve_seed_frame_id = original_resolve_seed_frame_id
+        detect_serve._select_seed_match = original_select_seed_match
+        detect_serve._link_seed_track_boxes = original_link_seed_track_boxes
+        detect_serve._is_candidate_bbox_valid = original_bbox_valid
+        detect_serve.MoveNetPoseExtractor = original_extractor_cls
+        detect_serve.cv2 = original_cv2
+
+    assert json_path.exists()
+    saved = json.loads(json_path.read_text(encoding="utf-8"))
+    json_path.unlink(missing_ok=True)
+
+    assert result["tracking_mode"] == "seed_two_pass"
+    assert result["pose_rejected_frames"] == 1
+    assert result["bbox_rejected_frames"] == 0
+    assert isinstance(result["tracked_player_boxes"], list)
+    assert len(result["tracked_player_boxes"]) == 1
+    assert result["tracked_player_boxes"][0]["bbox"] is not None
+    assert saved["tracking_mode"] == "seed_two_pass"
+    assert saved["pose_rejected_frames"] == 1
+
+
 def test_mark_all_clips_skipped_preserves_existing_reason() -> None:
     records = [
         detect_serve.ServeClipRecord(event_frame_id=1, clip_start_frame=1, clip_end_frame=10),
@@ -1056,6 +1532,7 @@ def test_run_detection_lightweight_regression_preserves_result_schema() -> None:
         target_seed_bbox_width=None,
         target_seed_bbox_height=None,
         target_seed_player_id="",
+        analysis_id="analysis-test",
     )
 
     original_require = detect_serve._require_runtime_dependencies

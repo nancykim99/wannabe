@@ -99,6 +99,11 @@ public interface AnalysisService {
 	/** s3Key 로 분석 레코드를 조회하여 status 를 CANCELLED 로 전이한다. */
 	void cancelByS3Key(String s3Key);
 
+	void markUploadedByS3Key(String s3Key);
+
+	void markSubAnalysisFailed(UUID id, String errorMsg);
+
+	void markTotalAnalysisFailed(UUID id, String errorMsg);
 }
 
 
