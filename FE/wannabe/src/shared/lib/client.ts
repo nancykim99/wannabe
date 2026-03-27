@@ -127,9 +127,11 @@ client.interceptors.response.use(
       originalRequest.headers.Authorization = `Bearer ${data.accessToken}`;
       return client(originalRequest);
     } catch (refreshError) {
-      // refresh 실패 → 대기 중이던 요청 모두 실패 + 토큰 삭제 (로그아웃 상태)
+      // refresh 실패 → 대기 중이던 요청 모두 실패 + 로그아웃 처리
       processQueue(refreshError, null);
       await AsyncStorage.multiRemove(['userId', 'accessToken', 'refreshToken']);
+      // authStore 상태도 초기화 → 로그인 화면으로 자동 전환
+      useAuthStore.getState().logout();
       return Promise.reject(refreshError);
     } finally {
       isRefreshing = false;
