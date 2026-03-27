@@ -439,31 +439,31 @@ public class AnalysisServiceImpl implements AnalysisService {
 
 	/**
 	 * 전체 분석 완료 시도.
-	 * 두 조건이 모두 충족됐을 때만 완료 처리한다.
+	 * 세 조건이 모두 충족됐을 때만 완료 처리한다.
 	 *   1. AI total 콜백이 수신됐는지 (aiCallbackReceived = true)
-	 *   2. 완료된 sub 수가 총 클립 수와 같은지 (countCompleted >= totalClipCount)
-	 *
+	 *   2. totalClipCount가 0이 아닌지 (AI total 콜백에서 함께 수신)
+	 *   3. 완료된 sub 수가 총 클립 수와 같은지 (completedCount >= totalClipCount)
 	 * completeSubAnalysis, completeTotalAnalysis 양쪽에서 호출되므로
-	 * 어느 쪽이 먼저 오든 두 조건이 충족된 시점에 정확히 한 번 실행된다.
+	 * 어느 쪽이 먼저 오든 세 조건이 충족된 시점에 정확히 한 번 실행된다.
 	 */
 	private void tryCompleteTotalAnalysis(UUID totalAnalysisId) {
 		TotalAnalyses totalAnalysis = totalAnalysisRepository.findById(totalAnalysisId)
 			.orElseThrow(() -> new BusinessException(ErrorCode.TOTAL_ANALYSIS_NOT_FOUND));
 
-		// 조건 1: L1 캐시 우회해서 DB에서 직접 조회
+		// 조건 1: AI total 콜백 수신 여부 확인 (L1 캐시 우회, DB 직접 조회)
 		if (!totalAnalysisRepository.findAiCallbackReceivedById(totalAnalysisId)) {
 			log.info("[AnalysisService] total 콜백 아직 미수신 → 완료 처리 대기 totalAnalysisId={}", totalAnalysisId);
 			return;
 		}
 
-		// 조건 2: DB 직접 조회 (L1 캐시 우회)
+		// 조건 2: totalClipCount 수신 여부 확인 (L1 캐시 우회, DB 직접 조회)
 		int totalClipCount = totalAnalysisRepository.findTotalClipCountById(totalAnalysisId);
 		if (totalClipCount == 0) {
 			log.info("[AnalysisService] totalClipCount 미수신 → 완료 처리 대기 totalAnalysisId={}", totalAnalysisId);
 			return;
 		}
 
-		// 조건 3: 완료된 sub 수가 총 클립 수와 같은지 (COUNT 쿼리로 엔티티 로딩 없이 확인)
+		// 조건 3: 완료된 sub 수가 총 클립 수와 일치하는지 확인 (COUNT 쿼리, 엔티티 로딩 없음)
 		long completedCount = subAnalysisRepository.countCompletedByTotalAnalysisId(totalAnalysisId);
 		if (completedCount < totalClipCount) {
 			log.info(
@@ -472,11 +472,12 @@ public class AnalysisServiceImpl implements AnalysisService {
 			return;
 		}
 
-		// 두 조건 모두 충족 → 완료 처리
-		// 이 시점에 모든 sub가 같은 TX 안에서 SUCCEEDED/FAILED 확정 상태
+		// 세 조건 모두 충족 → 완료 처리
+		// 이 시점에 모든 sub가 SUCCEEDED/FAILED 확정 상태이므로 best/worst 산정 가능
 		assignBestWorstRankings(totalAnalysisId);
 		totalAnalysis.succeed(); // progressPct = 100
 
+		// 분석에 사용된 원본 영상 S3에서 삭제
 		s3PresignService.deleteObjectSilently(
 			totalAnalysis.getS3Bucket(),
 			totalAnalysis.getS3Key()
