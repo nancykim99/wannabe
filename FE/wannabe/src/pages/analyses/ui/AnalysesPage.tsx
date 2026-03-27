@@ -95,7 +95,7 @@ export function AnalysesPage() {
 
   return (
     <View style={styles.container}>
-      <OverlayHeader title="Analyses">
+      <OverlayHeader title="분석 목록">
         {nickname !== null && <Text style={styles.nickname}>{nickname}님,</Text>}
         <Text style={styles.greetingText}>오늘도 좋은 경기였어요!</Text>
       </OverlayHeader>
@@ -118,7 +118,7 @@ export function AnalysesPage() {
             if (hasMore && !isFetchingMore) fetchMore();
           }}
           onScrollBeginDrag={() => setIsAtEnd(false)}
-          onEndReachedThreshold={0.2}
+          onEndReachedThreshold={0.1}
           showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl
@@ -131,7 +131,7 @@ export function AnalysesPage() {
         />
         {items.length > 6 && !isAtEnd && (
           <LinearGradient
-            colors={['transparent', 'rgba(15,27,42,0.92)']}
+            colors={['transparent', 'rgba(165,195,0,0.45)', 'rgba(165,195,0,0.92)']}
             style={styles.bottomBlur}
             pointerEvents="none"
           />
