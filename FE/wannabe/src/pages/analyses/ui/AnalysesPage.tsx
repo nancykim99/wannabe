@@ -11,15 +11,12 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { AnalysisListItemDto } from '@/entities/analysis/types/analysisList';
-import { useAnalysesList, PAGE_SIZE } from '@/features/analyses/hooks/useAnalysesList';
+import { useAnalysesList } from '@/features/analyses/hooks/useAnalysesList';
 import { useUserMe } from '@/features/user/hooks/useUserMe';
 import OverlayHeader from '@/shared/ui/header/OverlayHeader';
 import { AnalysisItemRow } from '@/widgets/analyses-list/AnalysisItemRow';
 import { NoAnalysesView } from './NoAnalysesView';
 import { styles } from './AnalysesPage.styles';
-
-const ITEM_HEIGHT = 68 + 30;
-const LIST_MAX_HEIGHT = PAGE_SIZE * ITEM_HEIGHT + 8;
 
 export function AnalysesPage() {
   const {
@@ -100,7 +97,7 @@ export function AnalysesPage() {
         <Text style={styles.greetingText}>오늘도 좋은 경기였어요!</Text>
       </OverlayHeader>
 
-      <View style={[styles.listWrapper, { maxHeight: LIST_MAX_HEIGHT }]}>
+      <View style={[styles.listWrapper, { flex: 1 }]}>
         <FlatList
           data={items}
           keyExtractor={(item: AnalysisListItemDto) => item.total_analysis_id}
@@ -130,8 +127,6 @@ export function AnalysesPage() {
           }
         />
       </View>
-
-      <View style={{ height: insets.bottom }} />
 
       {items.length > 6 && !isAtEnd && (
         <LinearGradient
