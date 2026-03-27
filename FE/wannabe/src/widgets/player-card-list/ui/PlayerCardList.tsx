@@ -1,5 +1,4 @@
-import { useRef } from 'react';
-import { FlatList, Image, View, ViewToken } from 'react-native';
+import { FlatList, Image, NativeScrollEvent, NativeSyntheticEvent, View } from 'react-native';
 
 import { PlayerItem } from '../model/types';
 import SelectableCard from '@/shared/ui/selectable-card/SelectableCard';
@@ -12,17 +11,18 @@ type Props = {
 };
 
 // YOLO로 인식된 플레이어 목록을 가로 스크롤 카드로 표시하는 위젯
-// 스크롤 시 화면에 60% 이상 보이는 카드를 자동 선택
+// 스크롤이 멈춘 후 중앙에 위치한 카드를 자동 선택
 export default function PlayerCardList({ data, selectedId, onSelectId }: Props) {
-  // 화면에 보이는 아이템이 바뀔 때 자동으로 선택 상태 업데이트
-  const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: ViewToken[] }) => {
-    if (viewableItems.length > 0) {
-      onSelectId((viewableItems[0].item as PlayerItem).id);
+  // 스크롤 중 화면 중앙에 가장 가까운 카드를 실시간으로 선택
+  const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const offsetX = event.nativeEvent.contentOffset.x;
+    const index = Math.round(offsetX / (CARD_WIDTH + CARD_SPACING));
+    const clampedIndex = Math.max(0, Math.min(index, data.length - 1));
+    const centeredId = data[clampedIndex].id;
+    if (centeredId !== selectedId) {
+      onSelectId(centeredId);
     }
-  }).current;
-
-  // 아이템이 60% 이상 보일 때 viewable로 판단
-  const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 60 }).current;
+  };
 
   return (
     <FlatList
@@ -34,8 +34,8 @@ export default function PlayerCardList({ data, selectedId, onSelectId }: Props) 
       contentContainerStyle={styles.listContent}
       snapToInterval={CARD_WIDTH + CARD_SPACING} // 카드 단위로 스냅 스크롤
       decelerationRate="fast"
-      onViewableItemsChanged={onViewableItemsChanged}
-      viewabilityConfig={viewabilityConfig}
+      onScroll={onScroll}
+      scrollEventThrottle={16}
       renderItem={({ item }) => (
         <SelectableCard
           width={CARD_WIDTH}
