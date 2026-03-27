@@ -1,5 +1,4 @@
-import { useRef } from 'react';
-import { FlatList, Image, View, ViewToken } from 'react-native';
+import { FlatList, Image, NativeScrollEvent, NativeSyntheticEvent, View } from 'react-native';
 
 import { WannabeItem } from '../model/types';
 import SelectableCard from '@/shared/ui/selectable-card/SelectableCard';
@@ -12,13 +11,15 @@ type Props = {
 };
 
 export default function WannabeCardList({ data, selectedId, onSelectId }: Props) {
-  const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: ViewToken[] }) => {
-    if (viewableItems.length > 0) {
-      onSelectId((viewableItems[0].item as WannabeItem).id);
+  const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const offsetX = event.nativeEvent.contentOffset.x;
+    const index = Math.round(offsetX / (CARD_WIDTH + CARD_SPACING));
+    const clampedIndex = Math.max(0, Math.min(index, data.length - 1));
+    const centeredId = data[clampedIndex].id;
+    if (centeredId !== selectedId) {
+      onSelectId(centeredId);
     }
-  }).current;
-
-  const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 60 }).current;
+  };
 
   return (
     <FlatList
@@ -30,8 +31,8 @@ export default function WannabeCardList({ data, selectedId, onSelectId }: Props)
       contentContainerStyle={styles.listContent}
       snapToInterval={CARD_WIDTH + CARD_SPACING}
       decelerationRate="fast"
-      onViewableItemsChanged={onViewableItemsChanged}
-      viewabilityConfig={viewabilityConfig}
+      onScroll={onScroll}
+      scrollEventThrottle={16}
       renderItem={({ item }) => (
         <SelectableCard
           width={CARD_WIDTH}
