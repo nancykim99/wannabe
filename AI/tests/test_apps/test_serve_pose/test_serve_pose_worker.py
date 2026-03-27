@@ -42,6 +42,7 @@ def test_main_sends_sub_analysis_complete_payload_on_success(
         "status": "SUCCEEDED",
         "result_json": {"output_path": "outputs/fixed-task/result.json"},
         "error_message": None,
+        "totalClipCount": None,
     }
 
 
