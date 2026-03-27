@@ -56,6 +56,15 @@ export function useAnalysesList(): UseAnalysesListResult {
       try {
         const result = await fetchAnalysesList({ userId, page: pageNum, size: FETCH_SIZE });
 
+        console.log(
+          '[AnalysesList] 목록 status:',
+          result.items.map((i) => ({
+            id: i.total_analysis_id,
+            status: i.status,
+            progress_pct: i.progress_pct,
+          })),
+        );
+
         if (append) {
           setItems((prev) => [...prev, ...result.items]);
         } else {
