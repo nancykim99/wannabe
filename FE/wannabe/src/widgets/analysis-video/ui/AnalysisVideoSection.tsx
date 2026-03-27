@@ -8,6 +8,7 @@ import SkeletonOverlay from './SkeletonOverlay';
 
 import { usePhaseHighlights } from '@/features/analysis-detail/hooks/usePhaseHighlights';
 
+import type { FrameAngleDiffs } from '@/entities/analysis/lib/jointAngle';
 import {
   getCurrentServePhaseFromPhases,
   getServeTimelineProgressFromPhases,
@@ -17,11 +18,10 @@ import {
 } from '@/entities/analysis/lib/timeline';
 import type {
   AnalysisPhaseDto,
+  AnalysisSimilarityDto,
   AnalysisTimelineDto,
   MotionFrame,
-  AnalysisSimilarityDto,
 } from '@/entities/analysis/types/analysis';
-import type { FrameAngleDiffs } from '@/entities/analysis/lib/jointAngle';
 import { useServePhaseSeek } from '@/features/serve-phase-seek/hooks/useServePhaseSeek';
 import ServePhaseTimeline from '@/features/serve-phase-seek/ui/ServePhaseTimeline';
 import PlayPauseButton from '@/features/video-play-pause/ui/PlayPauseButton';
@@ -191,17 +191,8 @@ export default function AnalysisVideoSection({
       for (const h of highlights) {
         if (pausedPhasesRef.current.has(h.phase)) continue;
 
-        // syncedTimelineTime 대신 nextCurrentTime을 기반으로 계산된 time 활용
-        const videoDurSec = typeof player?.duration === 'number' && Number.isFinite(player.duration) ? player.duration : null;
-        
-        // 현재 video 시간(nextCurrentTime)이 타임라인 상 몇 초인지 즉석 계산해야 더 정확함
-        // 하지만 syncedTimelineTime은 컴포넌트 렌더링마다 갱신되므로 0.2초 딜레이가 있음.
-        // nextCurrentTime 기반 계산 로직 (간소화)
-        let currentTimelineSec = syncedTimelineTime;
-        if (videoDurSec && timelineDurationMsRef.current && timelineStartMsRef.current !== undefined) {
-           const prog = nextCurrentTime / videoDurSec;
-           currentTimelineSec = (timelineStartMsRef.current + timelineDurationMsRef.current * prog) / 1000;
-        }
+        // syncedTimelineTime 대신 nextCurrentTime을 직접 사용 (비디오-타임라인 1:1 매핑 반영)
+        const currentTimelineSec = nextCurrentTime;
 
         // 현재 시간이 피크 시간 ±0.15초 범위 내이면 정지
         if (Math.abs(currentTimelineSec - h.peakTimeSec) < 0.15) {

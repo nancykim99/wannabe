@@ -42,6 +42,7 @@ app-example
 /ios
 
 # android — git에 올리되, 민감 파일과 빌드 산출물은 제외
+*.keystore
 /android/app/build/
 /android/app/release.keystore
 /android/app/debug.keystore
