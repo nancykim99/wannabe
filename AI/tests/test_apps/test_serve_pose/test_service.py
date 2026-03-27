@@ -536,6 +536,75 @@ def test_run_analysis_sets_total_clip_count_from_detect_result(
     assert local_input_file.exists() is False
 
 
+def test_run_analysis_keeps_total_clip_count_on_failed_analysis(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sub_workspace = _make_workspace(SUB_ANALYSIS_ID)
+    total_workspace = _make_workspace(TOTAL_ANALYSIS_ID)
+    local_input_file = sub_workspace / "input.mp4"
+    reference_file = sub_workspace / "reference.mp4"
+    detect_result_file = total_workspace / "detect_serve_result.json"
+    detect_result_file.write_text('{"serve_count": 9}', encoding="utf-8")
+    captured: Payload = {}
+
+    def fake_workspace(analysis_id: UUID) -> Path:
+        if analysis_id == SUB_ANALYSIS_ID:
+            return sub_workspace
+        if analysis_id == TOTAL_ANALYSIS_ID:
+            return total_workspace
+        raise AssertionError(f"Unexpected analysis id: {analysis_id}")
+
+    def fake_download_input_video_from_s3(
+        s3_bucket: str,
+        s3_key: str,
+        destination_path: Path,
+    ) -> None:
+        destination_path.write_bytes(b"video")
+
+    def fake_analyze_video(
+        user_video_path: Path,
+        *,
+        analysis_id: UUID,
+        video_url: str,
+        reference_video_path: Path,
+        handedness: str = "right",
+    ) -> Payload:
+        raise RuntimeError("analysis exploded")
+
+    async def fake_send_callback_async(
+        callback_url: str,
+        payload: Payload,
+        **kwargs: object,
+    ) -> bool:
+        captured["callback_url"] = callback_url
+        captured["payload"] = payload
+        return True
+
+    monkeypatch.setattr(service, "ensure_analysis_workspace", fake_workspace)
+    monkeypatch.setattr(service, "get_reference_video_path", lambda _: reference_file)
+    monkeypatch.setattr(service, "_download_input_video_from_s3", fake_download_input_video_from_s3)
+    monkeypatch.setattr(service, "_analyze_video", fake_analyze_video)
+    monkeypatch.setattr(service, "send_callback_async", fake_send_callback_async)
+
+    asyncio.run(
+        service.run_analysis(
+            sub_analysis_id=SUB_ANALYSIS_ID,
+            total_analysis_id=TOTAL_ANALYSIS_ID,
+            s3_bucket=S3_BUCKET,
+            s3_key=S3_KEY,
+            wannabe_id=WANNABE_ID,
+            wannabe_name=WANNABE_NAME,
+            wannabe_handedness=WannabeHandedness.RIGHT,
+        )
+    )
+
+    assert captured["callback_url"] == _complete_callback_url()
+    assert captured["payload"]["status"] == "FAILED"
+    assert captured["payload"]["totalClipCount"] == 9
+    assert "analysis exploded" in str(captured["payload"]["error_message"])
+    assert local_input_file.exists() is False
+
+
 def test_run_analysis_sets_total_clip_count_null_when_detect_result_missing(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
