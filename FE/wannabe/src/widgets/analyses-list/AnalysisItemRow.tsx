@@ -14,7 +14,7 @@ type Props = {
 };
 
 function YellowFillBg({ pct }: { pct: number }) {
-  const animatedWidth = useRef(new Animated.Value(0)).current;
+  const animatedWidth = useRef(new Animated.Value(pct)).current;
 
   useEffect(() => {
     Animated.timing(animatedWidth, {
@@ -41,7 +41,7 @@ function YellowFillBg({ pct }: { pct: number }) {
 }
 
 function ProgressBadge({ pct, isFirst }: { pct: number; isFirst: boolean }) {
-  const animatedWidth = useRef(new Animated.Value(0)).current;
+  const animatedWidth = useRef(new Animated.Value(pct)).current;
 
   useEffect(() => {
     Animated.timing(animatedWidth, {
@@ -120,15 +120,18 @@ export function AnalysisItemRow({ item, isFirst, onUnavailableTap }: Props) {
   const router = useRouter();
   const canTap = item.status === 'SUCCEEDED';
   const isProcessing =
-    item.status === 'PROCESSING' || item.status === 'UPLOADING' || item.status === 'UPLOADED';
+    item.status === 'QUEUED' ||
+    item.status === 'PROCESSING' ||
+    item.status === 'UPLOADING' ||
+    item.status === 'UPLOADED';
   const pct = item.progress_pct ?? 0;
   const wannabeAsset = getWannabeAsset(item.wannabe_id);
 
   const fillPct = isFirst ? (item.status === 'SUCCEEDED' ? 100 : isProcessing ? pct : 0) : 0;
 
-  const textColor = isFirst && item.status === 'SUCCEEDED' ? '#1a2000' : '#ffffff';
-  const subTextColor =
-    isFirst && item.status === 'SUCCEEDED' ? 'rgba(0,0,0,0.45)' : 'rgba(255,255,255,0.5)';
+  const hasDarkText = isFirst && (item.status === 'SUCCEEDED' || isProcessing);
+  const textColor = hasDarkText ? '#1a2000' : '#ffffff';
+  const subTextColor = hasDarkText ? 'rgba(0,0,0,0.45)' : 'rgba(255,255,255,0.5)';
 
   const formattedDate = new Date(item.created_at).toLocaleDateString('ko-KR', {
     year: 'numeric',

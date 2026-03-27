@@ -4,7 +4,7 @@ export const styles = StyleSheet.create({
   shadowWrapper: {
     marginHorizontal: 35,
     height: 68,
-    marginBottom: 10,
+    marginBottom: 30,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.35,
@@ -22,7 +22,8 @@ export const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.18)',
   },
   item: {
-    flex: 1,
+    height: 68,
+    marginBottom: 30,
     marginHorizontal: 35,
     borderRadius: 10,
     overflow: 'hidden',
