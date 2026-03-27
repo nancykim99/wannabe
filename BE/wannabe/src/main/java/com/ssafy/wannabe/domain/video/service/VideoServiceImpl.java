@@ -144,6 +144,8 @@ public class VideoServiceImpl implements VideoService {
 	@Override
 	@Transactional
 	public VideoUploadResponse startAiMultipartUpload(VideoUploadAiRequest request) {
+		log.info("[multipart-start] service start - thread={}, fileName={}",
+			Thread.currentThread().getName(), request.fileName());
 		TotalAnalyses totalAnalyses = totalAnalysisRepository.findById(request.totalAnalysisId())
 			.orElseThrow(() -> new BusinessException(ErrorCode.TOTAL_ANALYSIS_NOT_FOUND));
 
@@ -172,6 +174,9 @@ public class VideoServiceImpl implements VideoService {
 
 		// 5. status → UPLOADING
 		subAnalyses.startUpload();
+
+		log.info("[multipart-start] service end - thread={}, fileName={}",
+			Thread.currentThread().getName(), request.fileName());
 
 		return new VideoUploadResponse(
 			subAnalyses.getId(),

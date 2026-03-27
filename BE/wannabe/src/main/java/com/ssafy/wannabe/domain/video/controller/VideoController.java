@@ -37,8 +37,10 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 @Tag(name = "Video", description = "영상 업로드 및 관리 API")
+@Slf4j
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/videos")
@@ -128,12 +130,22 @@ public class VideoController {
 	) {
 		if (userId != null) {
 			VideoUploadFeRequest request = objectMapper.convertValue(body, VideoUploadFeRequest.class);
+			log.info("[multipart-start] received - thread={}, fileName={}, time={}",
+				Thread.currentThread().getName(),
+				request.fileName(),
+				System.currentTimeMillis()
+			);
 			return ResponseEntity.ok(ApiResponse.ok("Multipart 업로드가 시작되었습니다.",
 				videoService.startFeMultipartUpload(userId, request)));
 		}
 
 		if (aiKey != null) {
 			VideoUploadAiRequest request = objectMapper.convertValue(body, VideoUploadAiRequest.class);
+			log.info("[multipart-start] received - thread={}, fileName={}, time={}",
+				Thread.currentThread().getName(),
+				request.fileName(),
+				System.currentTimeMillis()
+			);
 			return ResponseEntity.ok(ApiResponse.ok("Multipart 업로드가 시작되었습니다.",
 				videoService.startAiMultipartUpload(request)));
 		}
