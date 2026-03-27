@@ -8,7 +8,7 @@
     "scheme": "wannabe",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/expo.icon",
+      "icon": "./assets/images/icon.png",
       "infoPlist": {
         "UIBackgroundModes": ["fetch", "processing"]
       }
