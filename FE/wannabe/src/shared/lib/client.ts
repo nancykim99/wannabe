@@ -48,6 +48,8 @@ client.interceptors.request.use(
       config.headers.set('X-User-Id', userId);
     }
 
+    console.log(`[API] ${config.method?.toUpperCase()} ${config.url}`, config.params ?? '');
+
     return config;
   },
   (error) => Promise.reject(error),
@@ -70,7 +72,13 @@ const processQueue = (error: unknown, token: string | null) => {
 
 // ── 응답 인터셉터: 401 → refreshToken으로 갱신 → 원래 요청 재시도 ──
 client.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    console.log(
+      `[API] ${response.status} ${response.config.method?.toUpperCase()} ${response.config.url}`,
+      response.config.params ?? '',
+    );
+    return response;
+  },
   async (error) => {
     const originalRequest = error.config;
 

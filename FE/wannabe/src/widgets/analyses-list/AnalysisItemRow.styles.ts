@@ -23,7 +23,7 @@ export const styles = StyleSheet.create({
   },
   item: {
     height: 68,
-    marginBottom: 30,
+    marginBottom: 12,
     marginHorizontal: 35,
     borderRadius: 10,
     overflow: 'hidden',

@@ -4,8 +4,9 @@ import { fetchAnalysesList } from '@/entities/analysis/api/analysisList';
 import type { AnalysisListItemDto } from '@/entities/analysis/types/analysisList';
 import type { AnalysisStatus } from '@/entities/analysis/types/analysis';
 
-const POLL_INTERVAL_MS = 3000;
+const POLL_INTERVAL_MS = 10000;
 export const PAGE_SIZE = 6;
+const FETCH_SIZE = 8;
 
 const POLLING_STATUSES = new Set<AnalysisStatus>(['QUEUED', 'UPLOADING', 'UPLOADED', 'PROCESSING']);
 const needsPolling = (item: AnalysisListItemDto) => POLLING_STATUSES.has(item.status);
@@ -41,6 +42,7 @@ export function useAnalysesList(): UseAnalysesListResult {
 
   const clearPolling = () => {
     if (intervalRef.current !== null) {
+      console.log('[Poll] 인터벌 제거');
       clearInterval(intervalRef.current);
       intervalRef.current = null;
     }
@@ -52,7 +54,7 @@ export function useAnalysesList(): UseAnalysesListResult {
         return null;
       }
       try {
-        const result = await fetchAnalysesList({ userId, page: pageNum, size: PAGE_SIZE });
+        const result = await fetchAnalysesList({ userId, page: pageNum, size: FETCH_SIZE });
 
         if (append) {
           setItems((prev) => [...prev, ...result.items]);
@@ -79,7 +81,7 @@ export function useAnalysesList(): UseAnalysesListResult {
         const result = await fetchAnalysesList({
           userId,
           page: 0,
-          size: (loadedPage + 1) * PAGE_SIZE,
+          size: (loadedPage + 1) * FETCH_SIZE,
         });
         setItems(result.items);
         setTotalElements(result.totalElements);
@@ -97,7 +99,9 @@ export function useAnalysesList(): UseAnalysesListResult {
       return;
     }
 
+    console.log('[Poll] 인터벌 시작');
     intervalRef.current = setInterval(async () => {
+      console.log('[Poll] tick');
       const polled = await pollLoad(pageRef.current);
       if (polled) {
         const newlyFailed = polled.filter(
@@ -158,18 +162,6 @@ export function useAnalysesList(): UseAnalysesListResult {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startPolling, userId]);
-
-  useEffect(() => {
-    const pendingItems = items.filter(needsPolling);
-    if (pendingItems.length === 0) {
-      clearPolling();
-      pollingIdsRef.current = new Set();
-      return;
-    }
-
-    pollingIdsRef.current = new Set(pendingItems.map((item) => item.total_analysis_id));
-    startPolling();
-  }, [items, startPolling]);
 
   return {
     items,
