@@ -263,24 +263,39 @@ class ServePoseAnalysisResult(BaseModel):
 class SubAnalysisCompletePayload(BaseModel):
     """서브 분석 완료 콜백 payload."""
 
+    model_config = ConfigDict(populate_by_name=True)
+
     status: Literal["SUCCEEDED", "FAILED"]
     result_json: dict[str, Any] | None = None
     error_message: str | None = None
+    total_clip_count: int | None = Field(default=None, alias="totalClipCount", ge=0)
 
     @classmethod
-    def success(cls, result_json: dict[str, Any]) -> SubAnalysisCompletePayload:
+    def success(
+        cls,
+        result_json: dict[str, Any],
+        *,
+        total_clip_count: int | None = None,
+    ) -> SubAnalysisCompletePayload:
         """성공 결과 payload를 생성한다."""
         return cls(
             status="SUCCEEDED",
             result_json=result_json,
             error_message=None,
+            total_clip_count=total_clip_count,
         )
 
     @classmethod
-    def failure(cls, error_message: str) -> SubAnalysisCompletePayload:
+    def failure(
+        cls,
+        error_message: str,
+        *,
+        total_clip_count: int | None = None,
+    ) -> SubAnalysisCompletePayload:
         """실패 결과 payload를 생성한다."""
         return cls(
             status="FAILED",
             result_json=None,
             error_message=error_message,
+            total_clip_count=total_clip_count,
         )

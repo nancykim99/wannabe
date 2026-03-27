@@ -55,6 +55,7 @@ logger = get_logger(__name__)
 
 _COMPLETE_CALLBACK_PATH_TEMPLATE = "/api/v1/analyses/sub/{sub_analysis_id}/complete"
 _NORMALIZED_USER_VIDEO_NAME = "input_user_normalized.mp4"
+_DETECT_SERVE_RESULT_FILE_NAME = "detect_serve_result.json"
 
 
 def _save_json(path: Path, payload: object) -> None:
@@ -310,6 +311,60 @@ def _cleanup_input_video_files(
             logger.info("Cleaned up input artifact: path=%s", path)
 
 
+def _load_total_clip_count(total_analysis_id: UUID) -> int | None:
+    """total 분석 detect 결과에서 serve_count를 읽어 totalClipCount 값을 계산한다."""
+    total_workspace = ensure_analysis_workspace(total_analysis_id)
+    detect_result_path = total_workspace / _DETECT_SERVE_RESULT_FILE_NAME
+    if not detect_result_path.exists():
+        logger.warning(
+            "detect_serve result file not found; totalClipCount is null: "
+            "total_analysis_id=%s path=%s",
+            total_analysis_id,
+            detect_result_path,
+        )
+        return None
+
+    try:
+        raw_payload = json.loads(detect_result_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        logger.warning(
+            "Failed to read detect_serve result; totalClipCount is null: "
+            "total_analysis_id=%s path=%s",
+            total_analysis_id,
+            detect_result_path,
+            exc_info=True,
+        )
+        return None
+
+    if not isinstance(raw_payload, dict):
+        logger.warning(
+            "Invalid detect_serve result payload type; totalClipCount is null: "
+            "total_analysis_id=%s path=%s payload_type=%s",
+            total_analysis_id,
+            detect_result_path,
+            type(raw_payload).__name__,
+        )
+        return None
+
+    serve_count = raw_payload.get("serve_count")
+    is_valid_count = (
+        isinstance(serve_count, int)
+        and not isinstance(serve_count, bool)
+        and serve_count >= 0
+    )
+    if not is_valid_count:
+        logger.warning(
+            "Invalid serve_count in detect_serve result; totalClipCount is null: "
+            "total_analysis_id=%s path=%s serve_count=%r",
+            total_analysis_id,
+            detect_result_path,
+            serve_count,
+        )
+        return None
+
+    return serve_count
+
+
 def _is_complete_callback_response_valid(response: httpx.Response) -> bool:
     """완료 콜백 응답이 명세와 일치하는지 검증한다."""
     try:
@@ -409,6 +464,7 @@ async def run_analysis(
         total_analysis_id,
         elapsed_ms(prepare_started),
     )
+    total_clip_count = _load_total_clip_count(total_analysis_id)
 
     analysis_status = "SUCCEEDED"
     execute_started = time.perf_counter()
@@ -428,7 +484,10 @@ async def run_analysis(
             local_video_path,
             workspace,
         )
-        payload = SubAnalysisCompletePayload.success(result_json)
+        payload = SubAnalysisCompletePayload.success(
+            result_json,
+            total_clip_count=total_clip_count,
+        )
     except Exception as exc:
         analysis_status = "FAILED"
         logger.exception(
@@ -436,7 +495,10 @@ async def run_analysis(
             sub_analysis_id,
             workspace,
         )
-        payload = SubAnalysisCompletePayload.failure(str(exc))
+        payload = SubAnalysisCompletePayload.failure(
+            str(exc),
+            total_clip_count=total_clip_count,
+        )
 
     logger.info(
         "serve-pose perf: cycle=sub stage=execute_sub_analysis status=%s "
@@ -451,7 +513,7 @@ async def run_analysis(
     try:
         callback_succeeded = await send_callback_async(
             complete_callback_url,
-            payload.model_dump(),
+            payload.model_dump(by_alias=True),
             api_key_header_name="X-AI-Key",
             retry_on_client_errors=False,
             response_validator=_is_complete_callback_response_valid,
