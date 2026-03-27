@@ -41,7 +41,7 @@ export default function PlayerSelectPage() {
           <Text style={styles.subtitle}>플레이어를 선택해주세요.</Text>
         )}
         {isLoading ? (
-          <TennisBallSpinner />
+          <TennisBallSpinner message="AI가 플레이어를 인식중" />
         ) : playerItems.length === 0 ? (
           <Text style={{ color: '#fff', textAlign: 'center', marginTop: 40 }}>
             감지된 플레이어가 없습니다.

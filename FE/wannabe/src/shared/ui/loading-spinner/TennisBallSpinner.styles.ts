@@ -24,4 +24,11 @@ export const styles = StyleSheet.create({
     backgroundColor: '#000',
     marginTop: 4,
   },
+  message: {
+    marginTop: 16,
+    color: '#ffffff',
+    fontSize: 14,
+    fontWeight: '500',
+    textAlign: 'center',
+  },
 });
