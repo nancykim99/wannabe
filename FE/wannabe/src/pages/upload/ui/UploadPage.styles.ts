@@ -13,7 +13,7 @@ export const styles = StyleSheet.create({
   content: {
     flex: 1,
     paddingHorizontal: 20,
-    justifyContent: 'flex-end',
+    justifyContent: 'flex-start',
   },
 
   /* 헤더 */
@@ -38,10 +38,10 @@ export const styles = StyleSheet.create({
     padding: 14,
     borderWidth: 1,
     borderColor: '#1A2A4A',
-    marginBottom: 12,
+    marginBottom: 20,
   },
   cardTitle: {
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: '600',
     color: '#FFFFFF',
     marginBottom: 10,
@@ -63,14 +63,14 @@ export const styles = StyleSheet.create({
   },
   tipText: {
     flex: 1,
-    fontSize: 12,
+    fontSize: 14,
     color: '#B0C4DE',
-    lineHeight: 17,
+    lineHeight: 20,
   },
 
   /* 구도 가이드 이미지 — 남은 공간의 75% */
   guideImage: {
-    flex: 0.7,
+    flex: 0.775,
     width: '100%',
     borderRadius: 12,
     alignSelf: 'center',
