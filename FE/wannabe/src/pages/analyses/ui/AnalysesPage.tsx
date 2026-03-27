@@ -17,7 +17,7 @@ import { AnalysisItemRow } from '@/widgets/analyses-list/AnalysisItemRow';
 import { NoAnalysesView } from './NoAnalysesView';
 import { styles } from './AnalysesPage.styles';
 
-const ITEM_HEIGHT = 68 + 10;
+const ITEM_HEIGHT = 68 + 30;
 const LIST_MAX_HEIGHT = PAGE_SIZE * ITEM_HEIGHT + 8;
 
 export function AnalysesPage() {
@@ -129,22 +129,14 @@ export function AnalysesPage() {
             />
           }
         />
-      </View>
-
-      {items.length > 6 && !isAtEnd && (
-        <>
+        {items.length > 6 && !isAtEnd && (
           <LinearGradient
             colors={['transparent', 'rgba(15,27,42,0.92)']}
-            style={[styles.bottomBlur, { bottom: 100 }]}
+            style={styles.bottomBlur}
             pointerEvents="none"
           />
-          <LinearGradient
-            colors={['rgba(223,255,0,0)', 'rgba(223,255,0,1)']}
-            style={[styles.bottomFade, { bottom: 0 }]}
-            pointerEvents="none"
-          />
-        </>
-      )}
+        )}
+      </View>
 
       <View style={{ height: insets.bottom }} />
 

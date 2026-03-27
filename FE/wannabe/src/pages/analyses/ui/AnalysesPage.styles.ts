@@ -64,13 +64,8 @@ export const styles = StyleSheet.create({
     position: 'absolute',
     left: 0,
     right: 0,
-    height: 140,
-  },
-  bottomFade: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    height: 100,
+    bottom: 0,
+    height: 80,
   },
   toast: {
     position: 'absolute',
