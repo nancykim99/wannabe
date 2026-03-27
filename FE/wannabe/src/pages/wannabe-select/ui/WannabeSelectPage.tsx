@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Text, TouchableOpacity, View } from 'react-native';
+import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useSubmitAnalysis } from '@/features/create-analysis/hooks/useSubmitAnalysis';
@@ -26,6 +27,8 @@ export default function WannabeSelectPage() {
   const onPressAnalyze = () => {
     saveWannabe();
     handleAnalyze();
+    router.dismissAll();
+    router.navigate('/analyses');
   };
 
   return (
