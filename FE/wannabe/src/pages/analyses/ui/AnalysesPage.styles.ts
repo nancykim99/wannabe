@@ -33,6 +33,7 @@ export const styles = StyleSheet.create({
     fontWeight: '900',
     color: '#DFFF00',
     lineHeight: 36,
+    marginTop: 12,
   },
   greetingText: {
     fontSize: 30,
