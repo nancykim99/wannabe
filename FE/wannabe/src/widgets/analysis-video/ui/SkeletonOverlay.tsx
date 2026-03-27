@@ -537,11 +537,11 @@ export default function SkeletonOverlay({
       <View style={overlayStyles.legendBox}>
         <View style={overlayStyles.legendItem}>
           <View style={[overlayStyles.legendDot, { backgroundColor: 'rgba(0, 255, 200, 1)' }]} />
-          <Text style={overlayStyles.legendText}>유저</Text>
+          <Text style={overlayStyles.legendText}>내자세</Text>
         </View>
         <View style={overlayStyles.legendItem}>
           <View style={[overlayStyles.legendDot, { backgroundColor: 'rgba(255, 80, 80, 0.9)' }]} />
-          <Text style={overlayStyles.legendText}>선수</Text>
+          <Text style={overlayStyles.legendText}>워너비</Text>
         </View>
       </View>
 
@@ -571,12 +571,12 @@ export default function SkeletonOverlay({
                     ? a.by + 40
                     : a.by - 40,
                 maxWidth: maxAllowedWidth,
-                backgroundColor: 'rgba(30, 30, 40, 0.85)',
+                backgroundColor: 'rgba(30, 30, 40, 0.7)',
                 paddingHorizontal: 8,
                 paddingVertical: 6,
                 borderRadius: 6,
                 borderWidth: 1,
-                borderColor: a.color,
+                borderColor: 'rgba(30, 30, 40, 0.7)',
               }}
             >
               <Text style={{ color: 'white', fontSize: 13, fontWeight: '700' }}>
@@ -621,12 +621,12 @@ export default function SkeletonOverlay({
                     : { left: overlayInfo.regionCenterX + 20 }),
                   top: topPosition,
                   maxWidth: maxAllowedWidth,
-                  backgroundColor: 'rgba(30, 30, 40, 0.85)',
+                  backgroundColor: 'rgba(30, 30, 40, 0.7)',
                   paddingHorizontal: 8,
                   paddingVertical: 6,
                   borderRadius: 6,
                   borderWidth: 1,
-                  borderColor: 'rgba(239, 68, 68, 0.9)',
+                  borderColor: 'rgba(30, 30, 40, 0.7)',
                 }}
               >
                 <Text style={{ color: 'white', fontSize: 13, fontWeight: '700' }}>
