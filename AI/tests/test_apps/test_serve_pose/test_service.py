@@ -206,6 +206,7 @@ def test_run_analysis_sends_success_callback_and_keeps_workspace_artifacts(
             "meta": {},
         },
         "error_message": None,
+        "totalClipCount": None,
     }
     assert local_input_file.exists() is False
 
@@ -381,6 +382,7 @@ def test_run_analysis_sends_failed_callback_when_analysis_raises(
         "status": "FAILED",
         "result_json": None,
         "error_message": "analysis exploded",
+        "totalClipCount": None,
     }
     assert captured["callback_url"] == _complete_callback_url()
     assert captured["callback_kwargs"]["api_key_header_name"] == "X-AI-Key"
@@ -457,6 +459,227 @@ def test_run_analysis_maps_left_handedness_for_pipeline(
     assert captured["callback_kwargs"]["retry_on_client_errors"] is False
     assert captured["payload"]["error_message"] is None
     assert local_input_file.exists() is False
+
+
+def test_run_analysis_sets_total_clip_count_from_detect_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sub_workspace = _make_workspace(SUB_ANALYSIS_ID)
+    total_workspace = _make_workspace(TOTAL_ANALYSIS_ID)
+    local_input_file = sub_workspace / "input.mp4"
+    reference_file = sub_workspace / "reference.mp4"
+    detect_result_file = total_workspace / "detect_serve_result.json"
+    detect_result_file.write_text('{"serve_count": 7}', encoding="utf-8")
+    captured: Payload = {}
+
+    def fake_workspace(analysis_id: UUID) -> Path:
+        if analysis_id == SUB_ANALYSIS_ID:
+            return sub_workspace
+        if analysis_id == TOTAL_ANALYSIS_ID:
+            return total_workspace
+        raise AssertionError(f"Unexpected analysis id: {analysis_id}")
+
+    def fake_analyze_video(
+        user_video_path: Path,
+        *,
+        analysis_id: UUID,
+        video_url: str,
+        reference_video_path: Path,
+        handedness: str = "right",
+    ) -> Payload:
+        return {
+            "video": {},
+            "similarity": {},
+            "timeline": {},
+            "pose_2d_reference": {},
+            "pose_2d_user": {},
+            "meta": {},
+        }
+
+    def fake_download_input_video_from_s3(
+        s3_bucket: str,
+        s3_key: str,
+        destination_path: Path,
+    ) -> None:
+        destination_path.write_bytes(b"video")
+
+    async def fake_send_callback_async(
+        callback_url: str,
+        payload: Payload,
+        **kwargs: object,
+    ) -> bool:
+        captured["callback_url"] = callback_url
+        captured["payload"] = payload
+        return True
+
+    monkeypatch.setattr(service, "ensure_analysis_workspace", fake_workspace)
+    monkeypatch.setattr(service, "get_reference_video_path", lambda _: reference_file)
+    monkeypatch.setattr(service, "_download_input_video_from_s3", fake_download_input_video_from_s3)
+    monkeypatch.setattr(service, "_analyze_video", fake_analyze_video)
+    monkeypatch.setattr(service, "send_callback_async", fake_send_callback_async)
+
+    asyncio.run(
+        service.run_analysis(
+            sub_analysis_id=SUB_ANALYSIS_ID,
+            total_analysis_id=TOTAL_ANALYSIS_ID,
+            s3_bucket=S3_BUCKET,
+            s3_key=S3_KEY,
+            wannabe_id=WANNABE_ID,
+            wannabe_name=WANNABE_NAME,
+            wannabe_handedness=WannabeHandedness.RIGHT,
+        )
+    )
+
+    assert captured["callback_url"] == _complete_callback_url()
+    assert captured["payload"]["status"] == "SUCCEEDED"
+    assert captured["payload"]["totalClipCount"] == 7
+    assert local_input_file.exists() is False
+
+
+def test_run_analysis_sets_total_clip_count_null_when_detect_result_missing(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    sub_workspace = _make_workspace(SUB_ANALYSIS_ID)
+    total_workspace = _make_workspace(TOTAL_ANALYSIS_ID)
+    reference_file = sub_workspace / "reference.mp4"
+    captured: Payload = {}
+
+    def fake_workspace(analysis_id: UUID) -> Path:
+        if analysis_id == SUB_ANALYSIS_ID:
+            return sub_workspace
+        if analysis_id == TOTAL_ANALYSIS_ID:
+            return total_workspace
+        raise AssertionError(f"Unexpected analysis id: {analysis_id}")
+
+    def fake_download_input_video_from_s3(
+        s3_bucket: str,
+        s3_key: str,
+        destination_path: Path,
+    ) -> None:
+        destination_path.write_bytes(b"video")
+
+    async def fake_send_callback_async(
+        callback_url: str,
+        payload: Payload,
+        **kwargs: object,
+    ) -> bool:
+        captured["payload"] = payload
+        return True
+
+    monkeypatch.setattr(service, "ensure_analysis_workspace", fake_workspace)
+    monkeypatch.setattr(service, "get_reference_video_path", lambda _: reference_file)
+    monkeypatch.setattr(service, "_download_input_video_from_s3", fake_download_input_video_from_s3)
+    monkeypatch.setattr(
+        service,
+        "_analyze_video",
+        lambda *args, **kwargs: {
+            "video": {},
+            "similarity": {},
+            "timeline": {},
+            "pose_2d_reference": {},
+            "pose_2d_user": {},
+            "meta": {},
+        },
+    )
+    monkeypatch.setattr(service, "send_callback_async", fake_send_callback_async)
+
+    caplog.set_level("WARNING", logger="ai.apps.serve_pose.service")
+    asyncio.run(
+        service.run_analysis(
+            sub_analysis_id=SUB_ANALYSIS_ID,
+            total_analysis_id=TOTAL_ANALYSIS_ID,
+            s3_bucket=S3_BUCKET,
+            s3_key=S3_KEY,
+            wannabe_id=WANNABE_ID,
+            wannabe_name=WANNABE_NAME,
+            wannabe_handedness=WannabeHandedness.RIGHT,
+        )
+    )
+
+    assert captured["payload"]["status"] == "SUCCEEDED"
+    assert captured["payload"]["totalClipCount"] is None
+    assert any(
+        "detect_serve result file not found; totalClipCount is null" in message
+        for message in caplog.messages
+    )
+
+
+@pytest.mark.parametrize(
+    ("raw_payload", "expected_warning_fragment"),
+    [
+        ("{not-valid-json", "Failed to read detect_serve result; totalClipCount is null"),
+        ('{"serve_count":"invalid"}', "Invalid serve_count in detect_serve result; totalClipCount"),
+    ],
+)
+def test_run_analysis_sets_total_clip_count_null_when_detect_result_invalid(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    raw_payload: str,
+    expected_warning_fragment: str,
+) -> None:
+    sub_workspace = _make_workspace(SUB_ANALYSIS_ID)
+    total_workspace = _make_workspace(TOTAL_ANALYSIS_ID)
+    reference_file = sub_workspace / "reference.mp4"
+    detect_result_file = total_workspace / "detect_serve_result.json"
+    detect_result_file.write_text(raw_payload, encoding="utf-8")
+    captured: Payload = {}
+
+    def fake_workspace(analysis_id: UUID) -> Path:
+        if analysis_id == SUB_ANALYSIS_ID:
+            return sub_workspace
+        if analysis_id == TOTAL_ANALYSIS_ID:
+            return total_workspace
+        raise AssertionError(f"Unexpected analysis id: {analysis_id}")
+
+    def fake_download_input_video_from_s3(
+        s3_bucket: str,
+        s3_key: str,
+        destination_path: Path,
+    ) -> None:
+        destination_path.write_bytes(b"video")
+
+    async def fake_send_callback_async(
+        callback_url: str,
+        payload: Payload,
+        **kwargs: object,
+    ) -> bool:
+        captured["payload"] = payload
+        return True
+
+    monkeypatch.setattr(service, "ensure_analysis_workspace", fake_workspace)
+    monkeypatch.setattr(service, "get_reference_video_path", lambda _: reference_file)
+    monkeypatch.setattr(service, "_download_input_video_from_s3", fake_download_input_video_from_s3)
+    monkeypatch.setattr(
+        service,
+        "_analyze_video",
+        lambda *args, **kwargs: {
+            "video": {},
+            "similarity": {},
+            "timeline": {},
+            "pose_2d_reference": {},
+            "pose_2d_user": {},
+            "meta": {},
+        },
+    )
+    monkeypatch.setattr(service, "send_callback_async", fake_send_callback_async)
+
+    caplog.set_level("WARNING", logger="ai.apps.serve_pose.service")
+    asyncio.run(
+        service.run_analysis(
+            sub_analysis_id=SUB_ANALYSIS_ID,
+            total_analysis_id=TOTAL_ANALYSIS_ID,
+            s3_bucket=S3_BUCKET,
+            s3_key=S3_KEY,
+            wannabe_id=WANNABE_ID,
+            wannabe_name=WANNABE_NAME,
+            wannabe_handedness=WannabeHandedness.RIGHT,
+        )
+    )
+
+    assert captured["payload"]["status"] == "SUCCEEDED"
+    assert captured["payload"]["totalClipCount"] is None
+    assert any(expected_warning_fragment in message for message in caplog.messages)
 
 
 def test_analyze_video_keeps_slow_videos_when_pose_extraction_fails(
