@@ -2,21 +2,26 @@ import { StyleSheet } from 'react-native';
 
 export const styles = StyleSheet.create({
   container: {
+    paddingHorizontal: 35,
+    paddingBottom: 22,
+    alignItems: 'flex-start',
+  },
+  overlayContainer: {
     position: 'absolute',
     top: 0,
     left: 0,
     right: 0,
     zIndex: 10,
-    alignItems: 'flex-start',
-  },
-  titleBlock: {
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    paddingLeft: 20,
   },
   title: {
-    fontSize: 22,
+    fontSize: 24,
     fontWeight: '700',
     color: '#FFFFFF',
+  },
+  subtitle: {
+    fontSize: 16,
+    fontWeight: '500',
+    color: 'rgba(255,255,255,0.65)',
+    marginTop: 4,
   },
 });

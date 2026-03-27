@@ -4,9 +4,10 @@ import { Stack, useRouter, useSegments } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import BottomNavBar from '@/shared/ui/bottom-nav/BottomNavBar';
 import { useAuthStore } from '@/shared/store/authStore';
+import { colors } from '@/shared/constants/colors';
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#0A0F1E' },
+  container: { flex: 1, backgroundColor: colors.background },
   stack: { flex: 1, overflow: 'hidden' },
 });
 
@@ -40,7 +41,7 @@ export default function RootLayout() {
         <Stack
           screenOptions={{
             headerShown: false,
-            contentStyle: { backgroundColor: '#0A0F1E' },
+            contentStyle: { backgroundColor: colors.background },
             animation: 'none',
           }}
         >

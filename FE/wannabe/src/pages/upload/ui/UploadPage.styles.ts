@@ -1,11 +1,12 @@
 import { StyleSheet } from 'react-native';
+import { colors } from '@/shared/constants/colors';
 
 export const ACCENT = '#E6FF3F';
 
 export const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0A0F1E',
+    backgroundColor: colors.background,
   },
 
   /* 스크롤 없이 flex로 공간 분배 */
@@ -77,7 +78,7 @@ export const styles = StyleSheet.create({
   footer: {
     paddingHorizontal: 20,
     paddingVertical: 14,
-    backgroundColor: '#0A0F1E',
+    backgroundColor: colors.background,
     borderTopWidth: 1,
     borderTopColor: '#1A2A4A',
   },

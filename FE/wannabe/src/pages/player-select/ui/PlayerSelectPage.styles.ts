@@ -1,21 +1,18 @@
 import { StyleSheet } from 'react-native';
+import { colors } from '@/shared/constants/colors';
 
 export const styles = StyleSheet.create({
   // 전체 화면을 채우는 최상위 컨테이너
   container: {
     flex: 1,
     position: 'relative',
-    backgroundColor: '#0A0F1E',
+    backgroundColor: colors.background,
   },
   // 카드 목록과 subtitle을 화면 중앙에 배치
   content: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
+    flex: 1,
     justifyContent: 'center',
-    paddingBottom: 80, // 하단 버튼 영역 확보
+    paddingBottom: 80,
     zIndex: 1,
   },
   subtitle: {

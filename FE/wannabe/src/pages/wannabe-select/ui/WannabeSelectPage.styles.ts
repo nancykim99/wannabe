@@ -8,11 +8,7 @@ export const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   content: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
+    flex: 1,
     justifyContent: 'center',
     paddingBottom: 80,
     zIndex: 1,

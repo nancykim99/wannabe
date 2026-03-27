@@ -4,6 +4,7 @@ import { StyleSheet, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 
 import OverlayHeader from '@/shared/ui/header/OverlayHeader';
+import { colors } from '@/shared/constants/colors';
 import { useAnalysisDetailPage } from '../../../features/analysis-detail/hooks/useAnalysisDetail';
 import { useFrameAngleDiffs } from '../../../features/analysis-detail/hooks/useFrameAngleDiffs';
 import { shouldMirror, mirrorAllFrames } from '@/entities/analysis/lib/mirrorFrames';
@@ -71,7 +72,7 @@ export default function AnalysisDetailPage() {
       />
       */}
 
-      <OverlayHeader title="분석 상세" />
+      <OverlayHeader title="분석 상세" overlay />
       <View style={styles.phaseTabsOverlay} />
     </View>
   );
@@ -81,7 +82,7 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     position: 'relative',
-    backgroundColor: '#0F172A',
+    backgroundColor: colors.background,
   },
   phaseTabsOverlay: {
     position: 'absolute',

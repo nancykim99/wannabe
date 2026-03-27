@@ -34,6 +34,8 @@ export default function PlayerSelectPage() {
 
   return (
     <View style={styles.container}>
+      <OverlayHeader title="플레이어 선택" />
+
       <View style={styles.content}>
         {!isLoading && playerItems.length > 0 && (
           <Text style={styles.subtitle}>플레이어를 선택해주세요.</Text>
@@ -59,8 +61,6 @@ export default function PlayerSelectPage() {
           <Text style={styles.nextButtonText}>다음</Text>
         </TouchableOpacity>
       </View>
-
-      <OverlayHeader title="플레이어 선택" />
     </View>
   );
 }
