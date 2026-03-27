@@ -13,6 +13,7 @@ export const styles = StyleSheet.create({
   content: {
     flex: 1,
     paddingHorizontal: 20,
+    justifyContent: 'flex-end',
   },
 
   /* 헤더 */
@@ -67,11 +68,12 @@ export const styles = StyleSheet.create({
     lineHeight: 17,
   },
 
-  /* 구도 가이드 이미지 — 남은 공간을 모두 차지 */
+  /* 구도 가이드 이미지 — 남은 공간의 75% */
   guideImage: {
-    flex: 1,
+    flex: 0.7,
     width: '100%',
     borderRadius: 12,
+    alignSelf: 'center',
   },
 
   /* 하단 버튼 */
