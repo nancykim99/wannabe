@@ -92,6 +92,30 @@ export function useAnalysesList(): UseAnalysesListResult {
     [userId],
   );
 
+  const startPolling = useCallback(() => {
+    if (intervalRef.current !== null) {
+      return;
+    }
+
+    intervalRef.current = setInterval(async () => {
+      const polled = await pollLoad(pageRef.current);
+      if (polled) {
+        const newlyFailed = polled.filter(
+          (item) => item.status === 'FAILED' && pollingIdsRef.current.has(item.total_analysis_id),
+        );
+        pollingIdsRef.current = new Set(
+          polled.filter(needsPolling).map((i) => i.total_analysis_id),
+        );
+        if (newlyFailed.length > 0) {
+          setRecentlyFailed((prev) => [...prev, ...newlyFailed]);
+        }
+        if (!polled.some(needsPolling)) {
+          clearPolling();
+        }
+      }
+    }, POLL_INTERVAL_MS);
+  }, [pollLoad]);
+
   const refetch = useCallback(async () => {
     setPage(0);
     setIsLoading(true);
@@ -123,24 +147,7 @@ export function useAnalysesList(): UseAnalysesListResult {
         pollingIdsRef.current = new Set(
           result.filter(needsPolling).map((i) => i.total_analysis_id),
         );
-        intervalRef.current = setInterval(async () => {
-          const polled = await pollLoad(pageRef.current);
-          if (polled) {
-            const newlyFailed = polled.filter(
-              (item) =>
-                item.status === 'FAILED' && pollingIdsRef.current.has(item.total_analysis_id),
-            );
-            pollingIdsRef.current = new Set(
-              polled.filter(needsPolling).map((i) => i.total_analysis_id),
-            );
-            if (newlyFailed.length > 0) {
-              setRecentlyFailed((prev) => [...prev, ...newlyFailed]);
-            }
-            if (!polled.some(needsPolling)) {
-              clearPolling();
-            }
-          }
-        }, POLL_INTERVAL_MS);
+        startPolling();
       }
     };
 
@@ -150,13 +157,19 @@ export function useAnalysesList(): UseAnalysesListResult {
       clearPolling();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userId]);
+  }, [startPolling, userId]);
 
   useEffect(() => {
-    if (!items.some(needsPolling)) {
+    const pendingItems = items.filter(needsPolling);
+    if (pendingItems.length === 0) {
       clearPolling();
+      pollingIdsRef.current = new Set();
+      return;
     }
-  }, [items]);
+
+    pollingIdsRef.current = new Set(pendingItems.map((item) => item.total_analysis_id));
+    startPolling();
+  }, [items, startPolling]);
 
   return {
     items,
