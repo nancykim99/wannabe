@@ -1,4 +1,5 @@
 import { View, Text, TouchableOpacity, Image } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 
 import { useVideoUpload } from '@/features/create-analysis/hooks/useVideoUpload';
@@ -10,7 +11,7 @@ export default function UploadPage() {
 
   return (
     <View style={styles.container}>
-      <OverlayHeader title="영상 업로드" subtitle="서브 동작 전체가 담긴 영상을 업로드해주세요" />
+      <OverlayHeader title="영상 업로드" subtitle="랠리 전체가 담긴 영상을 업로드해주세요" />
 
       {/* ── 콘텐츠 영역 ── */}
       <View style={styles.content}>
@@ -25,6 +26,17 @@ export default function UploadPage() {
               <Text style={styles.tipText}>{tip}</Text>
             </View>
           ))}
+          <LinearGradient
+            colors={[
+              'rgba(255, 255, 255, 0.18)',
+              'rgba(255, 255, 255, 0.02)',
+              'rgba(255, 255, 255, 0.12)',
+            ]}
+            start={{ x: 1, y: 0.5 }}
+            end={{ x: 0, y: 0.5 }}
+            style={styles.tipsGradient}
+            pointerEvents="none"
+          />
         </View>
 
         {/* 구도 가이드 이미지 */}
@@ -34,6 +46,7 @@ export default function UploadPage() {
           style={styles.guideImage}
           resizeMode="contain"
         />
+        <Text style={styles.guideLabel}>권장 촬영 구도</Text>
       </View>
 
       {/* ── 업로드 버튼 (하단 고정) ── */}
@@ -54,8 +67,6 @@ export default function UploadPage() {
 
 const TIPS = [
   '전신(머리~발)이 모두 보이게 촬영해주세요.',
-  '서브 동작 전체를 한 번에 촬영해주세요.',
   '코트 라인이 보이도록 거리 확보 해주세요.',
   '카메라 고정하여 촬영해주세요.',
-  'MP4 형식 권장드립니다.',
 ];

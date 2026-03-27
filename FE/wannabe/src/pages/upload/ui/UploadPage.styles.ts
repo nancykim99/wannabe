@@ -13,6 +13,7 @@ export const styles = StyleSheet.create({
   content: {
     flex: 1,
     paddingHorizontal: 20,
+    paddingTop: 12,
     justifyContent: 'flex-start',
   },
 
@@ -31,32 +32,47 @@ export const styles = StyleSheet.create({
     color: '#8A9DC0',
   },
 
-  /* 팁 카드 */
+  /* 팁 카드 (글래스 효과) */
   tipsCard: {
-    backgroundColor: '#0D1626',
-    borderRadius: 14,
     padding: 14,
+    borderRadius: 14,
+    overflow: 'hidden',
+    marginBottom: 32,
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
     borderWidth: 1,
-    borderColor: '#1A2A4A',
-    marginBottom: 20,
+    borderColor: 'rgba(255, 255, 255, 0.25)',
+    shadowColor: 'rgba(255, 255, 255, 0.1)',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 1,
+    shadowRadius: 16,
+    elevation: 8,
+  },
+  tipsGradient: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
   },
   cardTitle: {
     fontSize: 15,
     fontWeight: '600',
     color: '#FFFFFF',
     marginBottom: 10,
+    zIndex: 1,
   },
   tipRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     marginBottom: 7,
     gap: 8,
+    zIndex: 1,
   },
   tipIconWrapper: {
     width: 18,
     height: 18,
     borderRadius: 9,
-    backgroundColor: 'rgba(230,255,63,0.15)',
+    backgroundColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
@@ -70,10 +86,18 @@ export const styles = StyleSheet.create({
 
   /* 구도 가이드 이미지 — 남은 공간의 75% */
   guideImage: {
-    flex: 0.775,
+    flex: 0.9,
     width: '100%',
     borderRadius: 12,
     alignSelf: 'center',
+  },
+
+  guideLabel: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: 'rgba(255, 255, 255, 0.5)',
+    textAlign: 'center',
+    marginTop: 8,
   },
 
   /* 하단 버튼 */
