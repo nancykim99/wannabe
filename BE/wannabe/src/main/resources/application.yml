@@ -53,5 +53,6 @@ logging:
   level:
     root: INFO
     com.ssafy.wannabe: INFO
-    org.hibernate.SQL: INFO
+    org.hibernate.SQL: debug
+    org.hibernate.orm.jdbc.bind: trace
     org.hibernate.type.descriptor.sql: INFO

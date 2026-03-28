@@ -169,6 +169,13 @@ public class AnalysisServiceImpl implements AnalysisService {
 			log.info("[AnalysisService] 클립 분석 실패 처리 subAnalysisId={}, status={}, errorMessage={}",
 				subAnalysisId, request.status(), request.errorMessage());
 		}
+
+		// 5. 전체 분석 진행률 업데이트
+		UUID totalAnalysisId = subAnalysis.getTotalAnalysis().getId();
+		updateTotalProgress(totalAnalysisId, request.totalClipCount());
+
+		// 6. 마지막 sub이고 total 콜백도 왔으면 전체 완료 처리
+		tryCompleteTotalAnalysis(totalAnalysisId);
 	}
 
 	// ── 전체 분석 완료 처리 (AI 서버 콜백) ────────────────────────────────────
@@ -189,29 +196,63 @@ public class AnalysisServiceImpl implements AnalysisService {
 
 		// 3. status 분기
 		if (request.status() == AnalysisCallbackStatus.SUCCEEDED) {
-			totalAnalysis.succeed();
-
-			// ============================================================
-			// SUCCEEDED 시 sub_analyses의 best_worst 순위 업데이트
-			// total_score 기준 상위 3개 → BEST1, BEST2, BEST3
-			// total_score 기준 하위 3개 → WORST1, WORST2, WORST3
-			// ============================================================
-			assignBestWorstRankings(totalAnalysisId);
-
-			// 4. SUCCEEDED 시 MinIO total 버킷 원본 영상 삭제
-			//    실패해도 예외를 던지지 않음 → 분석 완료 상태는 항상 보장
-			//    미삭제 오브젝트는 별도 배치로 정리
-			s3PresignService.deleteObjectSilently(
-				totalAnalysis.getS3Bucket(),
-				totalAnalysis.getS3Key()
-			);
+			// AI total 콜백 수신만 표시 — 실제 완료 처리는 tryCompleteTotalAnalysis에서
+			totalAnalysis.markAiCallbackReceived();
+			log.info("[AnalysisService] 전체 분석 AI 콜백 수신 totalAnalysisId={}", totalAnalysisId);
 		} else {
 			// AnalysisCallbackStatus.FAILED
 			totalAnalysis.fail(request.errorMessage());
+			log.info("[AnalysisService] 전체 분석 실패 처리 totalAnalysisId={}, errorMessage={}",
+				totalAnalysisId, request.errorMessage());
+			return;
+		}
+		// 4. 모든 sub도 이미 완료됐으면 바로 완료 처리
+		tryCompleteTotalAnalysis(totalAnalysisId);
+	}
+
+	// ============================================================
+	// 진행률 업데이트
+	// ============================================================
+
+	/**
+	 * sub complete 콜백이 올 때마다 total 분석의 진행률을 업데이트한다.
+	 *
+	 * 진행률 구간:
+	 *   0%  → 분석 요청 전
+	 *   50% → FE multipart/complete 완료 (completeUpload()에서 세팅)
+	 *   60~99% → 클립 분석 진행 중 (60 + 완료수 / 총수 * 40, 마지막은 99%까지만)
+	 *   100% → 전체 분석 SUCCEEDED (succeed()에서 세팅)
+	 *
+	 * @param totalAnalysisId 전체 분석 ID
+	 * @param requestTotalClipCount AI가 보내온 총 클립 수
+	 */
+	private void updateTotalProgress(UUID totalAnalysisId, Integer requestTotalClipCount) {
+
+		// totalClipCount: DB에서 직접 조회 (L1 캐시 우회)
+		int currentClipCount = totalAnalysisRepository.findTotalClipCountById(totalAnalysisId);
+
+		int totalClipCount = currentClipCount;
+		if (currentClipCount == 0 && requestTotalClipCount != null && requestTotalClipCount > 0) {
+			totalClipCount = requestTotalClipCount;
+			log.info("[AnalysisService] 총 클립 수 저장 totalAnalysisId={}, totalClipCount={}",
+				totalAnalysisId, totalClipCount);
 		}
 
-		log.info("[AnalysisService] 전체 분석 완료 처리 totalAnalysisId={}, status={}",
-			totalAnalysisId, request.status());
+		if (totalClipCount == 0) {
+			log.warn("[AnalysisService] totalClipCount 미수신 → 진행률 업데이트 스킵 totalAnalysisId={}", totalAnalysisId);
+			return;
+		}
+
+		long completedCount = subAnalysisRepository.countCompletedByTotalAnalysisId(totalAnalysisId);
+		int progress = (int)Math.min(60 + Math.round(completedCount * 40.0 / totalClipCount), 99);
+
+		// ✅ 엔티티 전체 flush 대신 필요한 컬럼만 UPDATE
+		totalAnalysisRepository.updateProgressAndClipCount(
+			totalAnalysisId, progress, totalClipCount, java.time.LocalDateTime.now()
+		);
+
+		log.info("[AnalysisService] 진행률 업데이트 totalAnalysisId={}, completedCount={}, totalClipCount={}, progress={}%",
+			totalAnalysisId, completedCount, totalClipCount, progress);
 	}
 
 	// ============================================================
@@ -394,5 +435,54 @@ public class AnalysisServiceImpl implements AnalysisService {
 			.orElseThrow(() -> new BusinessException(ErrorCode.TOTAL_ANALYSIS_NOT_FOUND));
 		totalAnalysis.fail(errorMsg);
 		log.info("[AnalysisService] 전체 분석 FAILED 전이 id={}, errorMsg={}", id, errorMsg);
+	}
+
+	/**
+	 * 전체 분석 완료 시도.
+	 * 세 조건이 모두 충족됐을 때만 완료 처리한다.
+	 *   1. AI total 콜백이 수신됐는지 (aiCallbackReceived = true)
+	 *   2. totalClipCount가 0이 아닌지 (AI total 콜백에서 함께 수신)
+	 *   3. 완료된 sub 수가 총 클립 수와 같은지 (completedCount >= totalClipCount)
+	 * completeSubAnalysis, completeTotalAnalysis 양쪽에서 호출되므로
+	 * 어느 쪽이 먼저 오든 세 조건이 충족된 시점에 정확히 한 번 실행된다.
+	 */
+	private void tryCompleteTotalAnalysis(UUID totalAnalysisId) {
+		TotalAnalyses totalAnalysis = totalAnalysisRepository.findById(totalAnalysisId)
+			.orElseThrow(() -> new BusinessException(ErrorCode.TOTAL_ANALYSIS_NOT_FOUND));
+
+		// 조건 1: AI total 콜백 수신 여부 확인 (L1 캐시 우회, DB 직접 조회)
+		if (!totalAnalysisRepository.findAiCallbackReceivedById(totalAnalysisId)) {
+			log.info("[AnalysisService] total 콜백 아직 미수신 → 완료 처리 대기 totalAnalysisId={}", totalAnalysisId);
+			return;
+		}
+
+		// 조건 2: totalClipCount 수신 여부 확인 (L1 캐시 우회, DB 직접 조회)
+		int totalClipCount = totalAnalysisRepository.findTotalClipCountById(totalAnalysisId);
+		if (totalClipCount == 0) {
+			log.info("[AnalysisService] totalClipCount 미수신 → 완료 처리 대기 totalAnalysisId={}", totalAnalysisId);
+			return;
+		}
+
+		// 조건 3: 완료된 sub 수가 총 클립 수와 일치하는지 확인 (COUNT 쿼리, 엔티티 로딩 없음)
+		long completedCount = subAnalysisRepository.countCompletedByTotalAnalysisId(totalAnalysisId);
+		if (completedCount < totalClipCount) {
+			log.info(
+				"[AnalysisService] 아직 처리 중인 sub 존재 → 완료 처리 대기 totalAnalysisId={}, completedCount={}, totalClipCount={}",
+				totalAnalysisId, completedCount, totalClipCount);
+			return;
+		}
+
+		// 세 조건 모두 충족 → 완료 처리
+		// 이 시점에 모든 sub가 SUCCEEDED/FAILED 확정 상태이므로 best/worst 산정 가능
+		assignBestWorstRankings(totalAnalysisId);
+		totalAnalysis.succeed(); // progressPct = 100
+
+		// 분석에 사용된 원본 영상 S3에서 삭제
+		s3PresignService.deleteObjectSilently(
+			totalAnalysis.getS3Bucket(),
+			totalAnalysis.getS3Key()
+		);
+
+		log.info("[AnalysisService] 전체 분석 완료 처리 totalAnalysisId={}", totalAnalysisId);
 	}
 }

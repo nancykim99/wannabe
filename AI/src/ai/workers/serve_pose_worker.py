@@ -32,7 +32,7 @@ def main(args: list[str] | None = None) -> None:
         logger.exception("Worker failed: task_id=%s", task_id)
         result = SubAnalysisCompletePayload.failure(str(exc))
 
-    success = send_callback(parsed.callback_url, result.model_dump())
+    success = send_callback(parsed.callback_url, result.model_dump(by_alias=True))
     sys.exit(0 if success else 1)
 
 
