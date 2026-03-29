@@ -147,25 +147,10 @@ export function getTimelineStartMs(phases: AnalysisPhaseDto[]): number {
   return orderedPhases[0].start_ms;
 }
 
-export function mapVideoTimeToTimelineTimeSec(
-  videoCurrentTimeSec: number,
-  _videoDurationSec: number | null,
-  _timelineDurationMs: number | null,
-  timelineStartMs = 0,
-): number {
-  // [수정됨] 비디오의 현재 재생 시간(0초부터 시작)에 타임라인의 실제 시작 시간(절대 시간)을 더하여
-  // JSON 데이터 상의 절대 시간(time_sec)과 싱크를 완벽히 일치시킵니다.
-  // 예: 영상이 0초일 때, 실제 동작이 시작된 JSON 시간이 12.5초라면, 이 함수는 12.5를 반환합니다.
-  return videoCurrentTimeSec + timelineStartMs / 1000;
+export function mapVideoTimeToTimelineTimeSec(videoCurrentTimeSec: number): number {
+  return videoCurrentTimeSec;
 }
 
-export function mapTimelineTimeToVideoTimeSec(
-  timelineTimeSec: number,
-  _videoDurationSec: number | null,
-  _timelineDurationMs: number | null,
-  timelineStartMs = 0,
-): number {
-  // [수정됨] JSON 스켈레톤의 절대 시간(time_sec)에서 영상의 트리밍 시작 지점(timelineStartMs)을 빼서
-  // Expo Video 플레이어가 인식할 수 있는 실제 비디오 재생 위치(0초 시작)로 반환합니다.
-  return timelineTimeSec - timelineStartMs / 1000;
+export function mapTimelineTimeToVideoTimeSec(timelineTimeSec: number): number {
+  return timelineTimeSec;
 }

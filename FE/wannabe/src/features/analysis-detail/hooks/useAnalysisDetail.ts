@@ -59,10 +59,27 @@ export function useAnalysisDetailPage({ totalAnalysisId, subAnalysisId }: Params
         if (!isMounted) return;
 
         setVideoUrl(subAnalysisResult.presignedUrl);
-        setTimeline(subAnalysisResult.timeline);
-        setPhases(subAnalysisResult.timeline?.phases ?? []);
-        setMotionFrames(subAnalysisResult.resultJson?.pose_2d_user?.frames ?? []);
-        setReferenceFrames(subAnalysisResult.resultJson?.pose_2d_reference?.frames ?? []);
+
+        const rawMotionFrames = subAnalysisResult.resultJson?.pose_2d_user?.frames ?? [];
+        const rawReferenceFrames = subAnalysisResult.resultJson?.pose_2d_reference?.frames ?? [];
+        const rawPhases = subAnalysisResult.timeline?.phases ?? [];
+
+        // [최종 해결] 프론트엔드에서의 인위적인 시간 조작(Zero-shift, 오프셋 등)을 전면 제거합니다.
+        // 백엔드에서 전달되는 JSON 타임스탬프(time_sec, start_ms)는 이미 트리밍된 비디오 플레이어의 재생 시간과 1:1로 일치합니다!
+        // 첫 프레임의 시간을 오프셋으로 빼거나 더할 경우 패딩 시간만큼 싱크가 어긋나는 부작용이 발견되어 원본대로 유지합니다.
+        setMotionFrames(rawMotionFrames);
+        setReferenceFrames(rawReferenceFrames);
+        setPhases(rawPhases);
+
+        if (subAnalysisResult.timeline) {
+          setTimeline({
+            ...subAnalysisResult.timeline,
+            phases: rawPhases,
+          });
+        } else {
+          setTimeline(null);
+        }
+
         setSimilarity(subAnalysisResult.resultJson?.similarity ?? null);
 
         if (subAnalysisResult.errorMessage) {
