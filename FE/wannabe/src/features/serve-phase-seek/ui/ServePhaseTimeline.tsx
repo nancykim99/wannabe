@@ -1,6 +1,7 @@
-import { Canvas, Group, Path, Skia } from '@shopify/react-native-skia';
+import { Canvas, Path, Skia } from '@shopify/react-native-skia';
+import type { SkPath } from '@shopify/react-native-skia';
 import { useMemo } from 'react';
-import { Pressable, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
 import type { FrameAngleDiffs } from '@/entities/analysis/lib/jointAngle';
 import { PhaseKey, SERVE_PHASE_LABELS } from '@/entities/analysis/types/ServePhase';
@@ -22,14 +23,27 @@ type Props = {
 
 export default function ServePhaseTimeline({
   currentTimeSec,
-  currentPhase,
+  phases,
   onPressPhase,
   angleDiffCache,
   phaseHighlights,
-  timelineDurationMs,
 }: Props) {
   const { width } = useWindowDimensions();
   const canvasHeight = 60; // 오차율 Area 그래프의 최대 높이 지정
+
+  // [NEW] 페이즈별 실시간 진행률(Progress) 계산 함수
+  const getPhaseProgress = (phaseKey: string) => {
+    if (!phases || phases.length === 0) return 0;
+    const currentPhaseData = phases.find((p) => p.name === phaseKey);
+    if (!currentPhaseData) return 0;
+
+    const startSec = currentPhaseData.start_ms / 1000;
+    const endSec = currentPhaseData.end_ms / 1000;
+
+    if (currentTimeSec <= startSec) return 0;
+    if (currentTimeSec >= endSec) return 1;
+    return (currentTimeSec - startSec) / (endSec - startSec);
+  };
 
   // [진행바 33% 오류 픽스 및 주석]
   // 부모(AnalysisVideoSection)에서 넘겨준 progress 프롭스는 이미 getServeTimelineProgressFromPhases 함수를 통해
@@ -37,145 +51,124 @@ export default function ServePhaseTimeline({
   // 이 자리에 있던 기존의 phaseRatios 기반 visualProgress 2차 재계산 로직은
   // 수치를 1/3로 이중 삭감해버리므로 삭제 처리했습니다.
 
-  // [Skia 그래프 그리기 1] 전체 프레임 오차량 면적(Area) Path 생성
-  const graphData = useMemo(() => {
-    if (!angleDiffCache || angleDiffCache.length === 0 || !timelineDurationMs) return null;
+  // X 스케일 산출을 위한 각 버튼 폭 계산 (컨테이너 padding=4*2, gap=12*2)
+  const buttonWidth = (width - 8 - 24) / 3;
 
-    // 프레임별 전신 관절 오차 합계 계산
-    const points = angleDiffCache.map((frame) => {
-      const totalError = frame.joints.reduce((sum, j) => sum + j.diff, 0);
-      const timeMs = frame.timeSec * 1000;
-      return { timeMs, totalError };
-    });
+  // 페이즈별 조각 그래프 데이터 캐싱
+  const phaseGraphs = useMemo(() => {
+    if (!angleDiffCache || angleDiffCache.length === 0 || !phases || phases.length === 0) return {};
+
+    const points = angleDiffCache.map((frame) => ({
+      timeMs: frame.timeSec * 1000,
+      totalError: frame.joints.reduce((sum, j) => sum + j.diff, 0),
+    }));
 
     const maxError = Math.max(...points.map((p) => p.totalError), 1);
-    const path = Skia.Path.Make();
-    path.moveTo(0, canvasHeight); // 좌측 하단에서 시작
+    const result: Record<string, { bgPath: SkPath | null; markerPath: SkPath | null }> = {};
 
-    // X: 시간 진행률 매핑, Y: 오차율 매핑 (오차가 클수록 0에 가까워짐 = 위로 치솟음)
-    points.forEach((p, index) => {
-      const x = (p.timeMs / timelineDurationMs) * width;
-      const y = canvasHeight - (p.totalError / maxError) * (canvasHeight - 10);
+    phases.forEach((phase) => {
+      const startMs = phase.start_ms;
+      const endMs = phase.end_ms;
+      const duration = endMs - startMs;
+      if (duration <= 0) return;
 
-      if (index === 0) {
-        path.lineTo(x, y);
-      } else {
-        path.lineTo(x, y);
+      // 해당 페이즈 구간의 오차 포인트 필터링
+      const localPoints = points.filter((p) => p.timeMs >= startMs && p.timeMs <= endMs);
+
+      const bgPath = Skia.Path.Make();
+      bgPath.moveTo(0, canvasHeight);
+
+      if (localPoints.length > 0) {
+        localPoints.forEach((p, index) => {
+          const x = ((p.timeMs - startMs) / duration) * buttonWidth;
+          const y = canvasHeight - (p.totalError / maxError) * (canvasHeight - 10);
+          if (index === 0) bgPath.lineTo(x, y);
+          else bgPath.lineTo(x, y);
+        });
       }
+      // 우측 하단으로 이어주어 바닥 면 형성
+      bgPath.lineTo(buttonWidth, canvasHeight);
+      bgPath.close();
+
+      // Peak 마커 (선택적)
+      let markerPath = null;
+
+      const highlight = phaseHighlights?.find((h) => h.phase === phase.name);
+      if (highlight) {
+        const hTimeMs = highlight.peakTimeSec * 1000;
+        const xCenter = ((hTimeMs - startMs) / duration) * buttonWidth;
+
+        // 멈추는 시점 마커 라인 (세로 한 줄)
+        markerPath = Skia.Path.Make();
+        markerPath.moveTo(xCenter, 0);
+        markerPath.lineTo(xCenter, canvasHeight);
+      }
+
+      result[phase.name] = { bgPath, markerPath };
     });
 
-    // 우측 하단으로 이어준 뒤 Path 닫기
-    path.lineTo(width, canvasHeight);
-    path.close();
-
-    return path;
-  }, [angleDiffCache, timelineDurationMs, width]);
-
-  // [Skia 그래프 그리기 2] 빨간색 하이라이트 지점(Peak)을 위한 오려내기(Clip) Path 생성
-  const redClipPath = useMemo(() => {
-    if (!phaseHighlights || phaseHighlights.length === 0 || !timelineDurationMs) return null;
-    const clip = Skia.Path.Make();
-
-    // 각 페이즈별 에러 피크타임 기준 앞뒤 0.25초 구간 박스 생성
-    phaseHighlights.forEach((h) => {
-      const centerMs = h.peakTimeSec * 1000;
-      const startX = ((centerMs - 250) / timelineDurationMs) * width;
-      const rectWidth = (500 / timelineDurationMs) * width;
-
-      clip.moveTo(startX, 0);
-      clip.lineTo(startX + rectWidth, 0);
-      clip.lineTo(startX + rectWidth, canvasHeight);
-      clip.lineTo(startX, canvasHeight);
-      clip.close();
-    });
-    return clip;
-  }, [phaseHighlights, timelineDurationMs, width]);
-
-  // [Skia 그래프 그리기 3] 수직 진행바 (Scrubber Line) 생성
-  // 실제 시간(원시 시간) 비례로 위치를 지정하여 Area 그래프의 산맥과 완벽하게 X축 동기화
-  const scrubberPath = useMemo(() => {
-    if (!timelineDurationMs || timelineDurationMs === 0) return null;
-    const path = Skia.Path.Make();
-    const currentX = (Math.max(0, currentTimeSec * 1000) / timelineDurationMs) * width;
-
-    path.moveTo(currentX, 0);
-    path.lineTo(currentX, canvasHeight);
-    return path;
-  }, [currentTimeSec, timelineDurationMs, width, canvasHeight]);
-
-  // [NEW] 피크 시점 빨간 수직 마커 생성 (자동정지 시점 표시)
-  const peakMarkerPaths = useMemo(() => {
-    if (!phaseHighlights || phaseHighlights.length === 0 || !timelineDurationMs) return [];
-
-    return phaseHighlights.map((h) => {
-      const path = Skia.Path.Make();
-      const x = ((h.peakTimeSec * 1000) / timelineDurationMs) * width;
-      path.moveTo(x, 0);
-      path.lineTo(x, canvasHeight);
-      return path;
-    });
-  }, [phaseHighlights, timelineDurationMs, width, canvasHeight]);
+    return result;
+  }, [angleDiffCache, phases, phaseHighlights, buttonWidth, canvasHeight]);
 
   return (
     <View style={styles.container}>
-      {/* 백그라운드 Skia Area 차트 오버레이 */}
-      {graphData && (
-        <View
-          style={{
-            position: 'absolute',
-            left: 0,
-            right: 0,
-            bottom: 35,
-            height: canvasHeight,
-            zIndex: 0,
-          }}
-        >
-          <Canvas style={{ flex: 1 }}>
-            {/* 1. 기본 전체 Area (연한 파란색/회색) */}
-            <Path path={graphData} color="rgba(255, 255, 255, 0.25)" />
-
-            {/* 2. 피크 구간 하이라이트 Area (빨간색 클리핑) */}
-            {redClipPath && (
-              <Group clip={redClipPath}>
-                <Path path={graphData} color="rgba(239, 68, 68, 0.85)" />
-              </Group>
-            )}
-
-            {/* 3. 피크 시점 빨간 수직 마커 (자동정지 지점) */}
-            {peakMarkerPaths.map((markerPath, i) => (
-              <Path
-                key={`peak-marker-${i}`}
-                path={markerPath}
-                color="rgba(239, 68, 68, 0.9)"
-                style="stroke"
-                strokeWidth={1.5}
-              />
-            ))}
-
-            {/* 4. 수직 스크러버 이동선 (현재 시점) */}
-            {scrubberPath && (
-              <Path path={scrubberPath} color="white" style="stroke" strokeWidth={2} />
-            )}
-          </Canvas>
-        </View>
-      )}
-
       <View style={styles.timelineWrapper}>
         <View style={styles.labelRow}>
           {SERVE_PHASE_LABELS.map((phase) => {
-            const isActive = currentPhase === phase.key;
+            const progressRatio = getPhaseProgress(phase.key);
+
+            const graph = phaseGraphs[phase.key];
 
             return (
-              <Pressable
-                key={phase.key}
-                style={[styles.labelButton, isActive && styles.activeLabelButton]}
-                onPress={() => onPressPhase(phase.key)}
-              >
-                {/* 버튼 라벨 텍스트 */}
-                <Text style={[styles.labelText, isActive && styles.activeLabelText]}>
-                  {phase.label}
-                </Text>
-              </Pressable>
+              <View key={phase.key} style={{ flex: 1, position: 'relative' }}>
+                {/* 각 버튼 고유의 그래프 (버튼 너비 폭에 딱 맞춰 렌더링) */}
+                <View
+                  style={{
+                    position: 'absolute',
+                    bottom: 50,
+                    left: 0,
+                    right: 0,
+                    height: canvasHeight,
+                  }}
+                >
+                  <Canvas style={{ flex: 1 }}>
+                    {graph?.bgPath && (
+                      <Path path={graph.bgPath} color="rgba(255, 255, 255, 0.25)" />
+                    )}
+                    {graph?.markerPath && (
+                      <Path
+                        path={graph.markerPath}
+                        color="rgba(239, 68, 68, 0.9)"
+                        style="stroke"
+                        strokeWidth={1.5}
+                      />
+                    )}
+                  </Canvas>
+                </View>
+
+                {/* 페이즈 버튼 몸체 */}
+                <Pressable
+                  style={[
+                    styles.labelButton,
+                    { overflow: 'hidden' }, // 막대가 라운드를 벗어나지 않도록
+                  ]}
+                  onPress={() => onPressPhase(phase.key)}
+                >
+                  {/* [NEW] 차오르는 진행률 배경 막대 */}
+                  <View style={[StyleSheet.absoluteFill, { borderRadius: 10, overflow: 'hidden' }]}>
+                    <View
+                      style={{
+                        height: '100%',
+                        backgroundColor: '#E6FF3F', // 연두색 게이지 고정
+                        width: `${progressRatio * 100}%`,
+                      }}
+                    />
+                  </View>
+
+                  {/* 버튼 라벨 텍스트 */}
+                  <Text style={[styles.labelText, { zIndex: 10 }]}>{phase.label}</Text>
+                </Pressable>
+              </View>
             );
           })}
         </View>
