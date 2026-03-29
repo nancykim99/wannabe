@@ -1,18 +1,20 @@
-import { useMemo } from 'react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 
-import OverlayHeader from '@/shared/ui/header/OverlayHeader';
-import { colors } from '@/shared/constants/colors';
-import { useAnalysisDetailPage } from '../../../features/analysis-detail/hooks/useAnalysisDetail';
 import { shouldMirror, mirrorAllFrames } from '@/entities/analysis/lib/mirrorFrames';
+import { colors } from '@/shared/constants/colors';
+import OverlayHeader from '@/shared/ui/header/OverlayHeader';
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 import AnalysisAvatarOverlay from '@/widgets/analysis-avatar/ui/AnalysisAvatarOverlay';
 import AnalysisVideoSection from '@/widgets/analysis-video/ui/AnalysisVideoSection';
+import { useAnalysisDetailPage } from '../../../features/analysis-detail/hooks/useAnalysisDetail';
 
 export default function AnalysisDetailPage() {
-  const { analysisId, itemId } = useLocalSearchParams<{ analysisId: string; itemId: string }>();
+  const { analysisId, itemId } = useLocalSearchParams<{
+    analysisId: string;
+    itemId: string;
+  }>();
   const [isPlaying, setIsPlaying] = useState(true);
   const [, setCurrentVideoTime] = useState(0);
   const [, setCurrentTimelineTime] = useState(0);
@@ -29,7 +31,6 @@ export default function AnalysisDetailPage() {
     errorMessage,
   } = useAnalysisDetailPage({ totalAnalysisId: analysisId, subAnalysisId: itemId });
 
-  // Mirror ref frames if facing opposite direction
   const processedRefFrames = useMemo(() => {
     if (
       !motionFrames ||
@@ -60,7 +61,7 @@ export default function AnalysisDetailPage() {
         similarity={similarity}
       />
 
-      {/* 실루엣 오버레이 임시 비활성화
+      {/* 아바타 오버레이는 임시 비활성화
       <AnalysisAvatarOverlay
         isPlaying={isPlaying}
         currentTime={currentTimelineTime || currentVideoTime}
@@ -69,7 +70,6 @@ export default function AnalysisDetailPage() {
       */}
 
       <OverlayHeader title="분석 상세" overlay />
-      <View style={styles.phaseTabsOverlay} />
     </View>
   );
 }
@@ -79,12 +79,5 @@ const styles = StyleSheet.create({
     flex: 1,
     position: 'relative',
     backgroundColor: colors.background,
-  },
-  phaseTabsOverlay: {
-    position: 'absolute',
-    bottom: 40,
-    left: 0,
-    right: 0,
-    zIndex: 30,
   },
 });
