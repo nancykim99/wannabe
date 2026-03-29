@@ -21,8 +21,8 @@ function getTotalDistanceTravelled(frames: MotionFrame[], wristIndex: number): n
 }
 
 /**
- * 양 손목 중 더 높은 곳(작은 Y값)에 도달한 손을 주사용 손(스윙 팔)으로 판별합니다.
- * 가로 스윕(X축) 비교 시 토스 폭에 의한 왜곡이 발생하던 문제를 완벽히 해결합니다.
+ * 양 손목 중 영상 전체에서 움직인 총 거리(Accumulated Trajectory)가
+ * 더 긴 쪽을 주사용 손(스윙 팔)으로 판별합니다.
  */
 function getDominantHand(frames: MotionFrame[]): 'LEFT' | 'RIGHT' {
   // 15 = Left Wrist, 16 = Right Wrist
