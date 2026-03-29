@@ -41,6 +41,6 @@ const styles = StyleSheet.create({
   logoutText: {
     color: '#000000',
     fontSize: 15,
-    fontWeight: '700',
+    fontFamily: 'Pretendard-Bold',
   },
 });

@@ -22,12 +22,12 @@ export const overlayStyles = StyleSheet.create({
   headerLabel: {
     color: '#FFFFFF',
     fontSize: 14,
-    fontWeight: '700',
+    fontFamily: 'Pretendard-Bold',
   },
   headerValue: {
     color: '#22D3EE',
     fontSize: 14,
-    fontWeight: '700',
+    fontFamily: 'Pretendard-Bold',
   },
   divider: {
     height: 0.5,
@@ -42,17 +42,17 @@ export const overlayStyles = StyleSheet.create({
   rowLabel: {
     color: 'rgba(255,255,255,0.85)',
     fontSize: 14,
-    fontWeight: '500',
+    fontFamily: 'Pretendard-Medium',
   },
   rowValue: {
     fontSize: 14,
-    fontWeight: '700',
+    fontFamily: 'Pretendard-Bold',
     marginLeft: 8,
   },
   feedbackText: {
     color: 'rgba(255,255,255,0.7)',
     fontSize: 13,
-    fontWeight: '400',
+    fontFamily: 'Pretendard-Regular',
     marginTop: 2,
   },
   legendBox: {
@@ -79,6 +79,6 @@ export const overlayStyles = StyleSheet.create({
   legendText: {
     color: '#FFFFFF',
     fontSize: 14,
-    fontWeight: '600',
+    fontFamily: 'Pretendard-SemiBold',
   },
 });

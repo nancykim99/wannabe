@@ -543,7 +543,7 @@ export default function SkeletonOverlay({
                 borderColor: 'rgba(30, 30, 40, 0.7)',
               }}
             >
-              <Text style={{ color: 'white', fontSize: 13, fontWeight: '700' }}>
+              <Text style={{ color: 'white', fontSize: 13, fontFamily: 'Pretendard-Bold' }}>
                 {overlayInfo.worstJoint} {overlayInfo.shortFeedback}
               </Text>
             </View>
@@ -593,7 +593,7 @@ export default function SkeletonOverlay({
                   borderColor: 'rgba(30, 30, 40, 0.7)',
                 }}
               >
-                <Text style={{ color: 'white', fontSize: 13, fontWeight: '700' }}>
+                <Text style={{ color: 'white', fontSize: 13, fontFamily: 'Pretendard-Bold' }}>
                   {overlayInfo.regionFeedback}
                 </Text>
               </View>

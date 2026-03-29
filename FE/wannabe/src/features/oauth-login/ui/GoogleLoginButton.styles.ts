@@ -22,7 +22,7 @@ export const styles = StyleSheet.create({
   },
   label: {
     fontSize: 15,
-    fontWeight: '500',
+    fontFamily: 'Pretendard-Medium',
     color: '#3C4043',
   },
 });

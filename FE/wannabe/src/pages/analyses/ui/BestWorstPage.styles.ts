@@ -35,7 +35,7 @@ export const styles = StyleSheet.create({
   sectionTitle: {
     color: '#DFFF00',
     fontSize: 18,
-    fontWeight: '800',
+    fontFamily: 'Pretendard-ExtraBold',
   },
   worstTitle: {
     color: '#FF4B4B',
@@ -61,6 +61,6 @@ export const styles = StyleSheet.create({
   retryText: {
     color: '#000000',
     fontSize: 14,
-    fontWeight: '700',
+    fontFamily: 'Pretendard-Bold',
   },
 });

@@ -29,7 +29,7 @@ export const styles = StyleSheet.create({
   },
   rank: {
     fontSize: 13,
-    fontWeight: '900',
+    fontFamily: 'Pretendard-Black',
   },
   textGroup: {
     flex: 1,
@@ -37,7 +37,7 @@ export const styles = StyleSheet.create({
   title: {
     color: '#ffffff',
     fontSize: 13,
-    fontWeight: '700',
+    fontFamily: 'Pretendard-Bold',
   },
   subtext: {
     color: 'rgba(255,255,255,0.5)',

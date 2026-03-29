@@ -25,19 +25,19 @@ export const styles = StyleSheet.create({
   },
   retryText: {
     color: '#000',
-    fontWeight: '700',
+    fontFamily: 'Pretendard-Bold',
     fontSize: 14,
   },
   nickname: {
     fontSize: 30,
-    fontWeight: '900',
+    fontFamily: 'Pretendard-Black',
     color: '#DFFF00',
     lineHeight: 36,
     marginTop: 12,
   },
   greetingText: {
     fontSize: 30,
-    fontWeight: '700',
+    fontFamily: 'Pretendard-Bold',
     color: '#ffffff',
     lineHeight: 36,
   },
@@ -70,7 +70,7 @@ export const styles = StyleSheet.create({
   toastText: {
     color: '#fff',
     fontSize: 14,
-    fontWeight: '600',
+    fontFamily: 'Pretendard-SemiBold',
     textAlign: 'center',
   },
 });

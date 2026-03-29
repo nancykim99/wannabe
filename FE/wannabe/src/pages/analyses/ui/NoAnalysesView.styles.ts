@@ -25,7 +25,7 @@ export const styles = StyleSheet.create({
   },
   caption: {
     fontSize: 21,
-    fontWeight: '900',
+    fontFamily: 'Pretendard-Black',
     color: '#000000',
   },
   logo: {
@@ -84,13 +84,13 @@ export const styles = StyleSheet.create({
   },
   stepBadgeText: {
     fontSize: 16,
-    fontWeight: '900',
+    fontFamily: 'Pretendard-Black',
     color: '#000000',
   },
   stepText: {
     flex: 1,
     fontSize: 16,
-    fontWeight: '700',
+    fontFamily: 'Pretendard-Bold',
     color: '#ffffff',
   },
   navPulseContainer: {

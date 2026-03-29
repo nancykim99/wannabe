@@ -24,7 +24,7 @@ export const styles = StyleSheet.create({
   },
   badgeText: {
     fontSize: 11,
-    fontWeight: '800',
+    fontFamily: 'Pretendard-ExtraBold',
     letterSpacing: 0.5,
   },
   playHint: {
@@ -50,11 +50,11 @@ export const styles = StyleSheet.create({
   },
   rankText: {
     fontSize: 32,
-    fontWeight: '900',
+    fontFamily: 'Pretendard-Black',
   },
   typeLabel: {
     fontSize: 12,
-    fontWeight: '800',
+    fontFamily: 'Pretendard-ExtraBold',
     letterSpacing: 1.5,
     color: 'rgba(255,255,255,0.7)',
     textTransform: 'uppercase',

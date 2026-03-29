@@ -68,15 +68,15 @@ export const styles = StyleSheet.create({
   },
   progressText: {
     fontSize: 11,
-    fontWeight: '700',
+    fontFamily: 'Pretendard-Bold',
   },
   title: {
     fontSize: 18,
-    fontWeight: '700',
+    fontFamily: 'Pretendard-Bold',
   },
   date: {
     fontSize: 13,
-    fontWeight: '400',
+    fontFamily: 'Pretendard-Regular',
     marginTop: 2,
   },
   badge: {
@@ -98,6 +98,6 @@ export const styles = StyleSheet.create({
   },
   badgeText: {
     fontSize: 10,
-    fontWeight: '700',
+    fontFamily: 'Pretendard-Bold',
   },
 });
