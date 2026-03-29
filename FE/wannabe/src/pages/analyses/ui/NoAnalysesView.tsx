@@ -2,16 +2,15 @@ import { useRef, useEffect, useState } from 'react';
 import { View, Text, StyleSheet, Animated } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Image } from 'expo-image';
-import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import wannabeLogo from '@assets/images/wannabe-logo.png';
 import { styles } from './NoAnalysesView.styles';
 
-const STEPS: { icon: keyof typeof Ionicons.glyphMap; label: string }[] = [
-  { icon: 'cloud-upload', label: '영상을 업로드 하세요' },
-  { icon: 'person', label: '닮고 싶은 프로 선수를 선택해요' },
-  { icon: 'analytics', label: '분석을 완료하세요' },
-  { icon: 'star', label: '분석된 영상을\nBEST / WORST 별로 확인하세요' },
+const STEPS: { label: string }[] = [
+  { label: '영상을 업로드 하세요' },
+  { label: '닮고 싶은 프로 선수를 선택해요' },
+  { label: '분석을 완료하세요' },
+  { label: '분석된 영상을\nBEST / WORST 별로 확인하세요' },
 ];
 
 function PulseDot() {
@@ -116,7 +115,6 @@ export function NoAnalysesView() {
       {/* 고정 배경 */}
       <LinearGradient colors={['#DFFF00', 'transparent']} style={styles.gradient} />
       <View style={styles.logoArea}>
-        <Text style={styles.caption}>프로선수처럼 게임하고 싶다면?</Text>
         <Image source={wannabeLogo} style={styles.logo} contentFit="contain" />
       </View>
 
@@ -140,10 +138,10 @@ export function NoAnalysesView() {
         {/* 스텝 오버레이 — 하단 배치 */}
         <View style={[styles.stepsOverlay, containerHeight > 0 && { height: containerHeight }]}>
           <View style={[styles.stepsBottom, { paddingBottom: insets.bottom + 60 }]}>
-            {STEPS.map(({ icon, label }, index) => (
+            {STEPS.map(({ label }, index) => (
               <View key={index} style={styles.stepRow}>
-                <View style={styles.stepIcon}>
-                  <Ionicons name={icon} size={32} color="#000" />
+                <View style={styles.stepBadge}>
+                  <Text style={styles.stepBadgeText}>{index + 1}</Text>
                 </View>
                 <Text style={styles.stepText}>{label}</Text>
               </View>
