@@ -7,6 +7,7 @@ import uploadCourtImage from '@/../assets/images/upload_court_image.png';
 
 import { useVideoUpload } from '@/features/create-analysis/hooks/useVideoUpload';
 import OverlayHeader from '@/shared/ui/header/OverlayHeader';
+import StepProgressBar from '@/shared/ui/step-progress/StepProgressBar';
 import { ACCENT, styles } from './UploadPage.styles';
 
 export default function UploadPage() {
@@ -20,6 +21,7 @@ export default function UploadPage() {
         style={styles.backgroundOverlay}
       />
       <OverlayHeader title="영상 업로드" subtitle="랠리 전체가 담긴 영상을 업로드해주세요" />
+      <StepProgressBar current={1} total={3} />
 
       {/* ── 콘텐츠 영역 ── */}
       <View style={styles.content}>

@@ -10,6 +10,7 @@ import { usePlayerSelect } from '@/features/create-analysis/hooks/usePlayerSelec
 import { useAnalysisRequestStore } from '@/features/create-analysis/model/useAnalysisRequestStore';
 import { TennisBallSpinner } from '@/shared/ui/loading-spinner';
 import OverlayHeader from '@/shared/ui/header/OverlayHeader';
+import StepProgressBar from '@/shared/ui/step-progress/StepProgressBar';
 import PlayerCardList from '@/widgets/player-card-list/ui/PlayerCardList';
 import { usePlayerCards } from '../hooks/usePlayerCards';
 import { styles } from './PlayerSelectPage.styles';
@@ -45,6 +46,7 @@ export default function PlayerSelectPage() {
         style={styles.backgroundOverlay}
       />
       <OverlayHeader title="플레이어 선택" subtitle="플레이어를 선택해주세요." />
+      <StepProgressBar current={2} total={3} />
 
       <View style={styles.content}>
         {isLoading ? (
