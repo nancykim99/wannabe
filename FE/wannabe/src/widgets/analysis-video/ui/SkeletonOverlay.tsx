@@ -473,7 +473,7 @@ export default function SkeletonOverlay({
                 key={`ref-bone-${idx}`}
                 p1={vec(refX(start.x), refY(start.y))}
                 p2={vec(refX(end.x), refY(end.y))}
-                color="rgba(255, 80, 80, 0.7)"
+                color="rgba(230, 255, 63, 0.7)"
                 strokeWidth={2}
               />
             );
@@ -491,46 +491,10 @@ export default function SkeletonOverlay({
                 cx={refX(landmark.x)}
                 cy={refY(landmark.y)}
                 r={3}
-                color="rgba(255, 80, 80, 0.9)"
+                color="rgba(230, 255, 63, 0.9)"
               />
             );
           })}
-
-        {/* ── 교정 화살표 — 일시정지 시 각 관절에 방향 표시 ── */}
-        {overlayInfo?.arrows.map((a) => {
-          // 화살표 본체 (관절 C점 → 보정 방향)
-          const cx = a.bx + (a.arrowEndX - a.bx) * 0.6;
-          const cy = a.by + (a.arrowEndY - a.by) * 0.6;
-          // 화살표 머리 (화살촉)
-          const angle = Math.atan2(a.arrowEndY - cy, a.arrowEndX - cx);
-          const headLen = 8;
-          const h1x = a.arrowEndX - headLen * Math.cos(angle - 0.4);
-          const h1y = a.arrowEndY - headLen * Math.sin(angle - 0.4);
-          const h2x = a.arrowEndX - headLen * Math.cos(angle + 0.4);
-          const h2y = a.arrowEndY - headLen * Math.sin(angle + 0.4);
-          return (
-            <React.Fragment key={`arrow-${a.name}`}>
-              <Line
-                p1={vec(cx, cy)}
-                p2={vec(a.arrowEndX, a.arrowEndY)}
-                color={a.color}
-                strokeWidth={2.5}
-              />
-              <Line
-                p1={vec(a.arrowEndX, a.arrowEndY)}
-                p2={vec(h1x, h1y)}
-                color={a.color}
-                strokeWidth={2.5}
-              />
-              <Line
-                p1={vec(a.arrowEndX, a.arrowEndY)}
-                p2={vec(h2x, h2y)}
-                color={a.color}
-                strokeWidth={2.5}
-              />
-            </React.Fragment>
-          );
-        })}
       </Canvas>
 
       {/* ── 범례 (Legend) — 화면 상단 중앙 ── */}
@@ -540,7 +504,7 @@ export default function SkeletonOverlay({
           <Text style={overlayStyles.legendText}>내자세</Text>
         </View>
         <View style={overlayStyles.legendItem}>
-          <View style={[overlayStyles.legendDot, { backgroundColor: 'rgba(255, 80, 80, 0.9)' }]} />
+          <View style={[overlayStyles.legendDot, { backgroundColor: 'rgba(230, 255, 63, 0.9)' }]} />
           <Text style={overlayStyles.legendText}>워너비</Text>
         </View>
       </View>
