@@ -103,6 +103,19 @@ export default function ServePhaseTimeline({
     return path;
   }, [currentTimeSec, timelineDurationMs, width, canvasHeight]);
 
+  // [NEW] 피크 시점 빨간 수직 마커 생성 (자동정지 시점 표시)
+  const peakMarkerPaths = useMemo(() => {
+    if (!phaseHighlights || phaseHighlights.length === 0 || !timelineDurationMs) return [];
+
+    return phaseHighlights.map((h) => {
+      const path = Skia.Path.Make();
+      const x = ((h.peakTimeSec * 1000) / timelineDurationMs) * width;
+      path.moveTo(x, 0);
+      path.lineTo(x, canvasHeight);
+      return path;
+    });
+  }, [phaseHighlights, timelineDurationMs, width, canvasHeight]);
+
   return (
     <View style={styles.container}>
       {/* 백그라운드 Skia Area 차트 오버레이 */}
@@ -128,7 +141,18 @@ export default function ServePhaseTimeline({
               </Group>
             )}
 
-            {/* 3. 수직 스크러버 이동선 (현재 시점) */}
+            {/* 3. 피크 시점 빨간 수직 마커 (자동정지 지점) */}
+            {peakMarkerPaths.map((markerPath, i) => (
+              <Path
+                key={`peak-marker-${i}`}
+                path={markerPath}
+                color="rgba(239, 68, 68, 0.9)"
+                style="stroke"
+                strokeWidth={1.5}
+              />
+            ))}
+
+            {/* 4. 수직 스크러버 이동선 (현재 시점) */}
             {scrubberPath && (
               <Path path={scrubberPath} color="white" style="stroke" strokeWidth={2} />
             )}

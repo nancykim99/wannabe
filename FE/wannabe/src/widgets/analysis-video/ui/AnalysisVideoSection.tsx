@@ -6,9 +6,9 @@ import Animated, { SlideInUp, SlideOutUp } from 'react-native-reanimated';
 import SkeletonOverlay from './SkeletonOverlay';
 // SimilarityPanel import 제거 — JSX에서 주석 처리되어 미사용 상태이므로 ESLint no-unused-vars 에러 방지
 
+import { useFrameAngleDiffs } from '@/features/analysis-detail/hooks/useFrameAngleDiffs';
 import { usePhaseHighlights } from '@/features/analysis-detail/hooks/usePhaseHighlights';
 
-import type { FrameAngleDiffs } from '@/entities/analysis/lib/jointAngle';
 import {
   getCurrentServePhaseFromPhases,
   getServeTimelineProgressFromPhases,
@@ -40,7 +40,6 @@ type Props = {
   motionFrames?: MotionFrame[];
   referenceFrames?: MotionFrame[];
   similarity?: AnalysisSimilarityDto | null;
-  angleDiffCache?: FrameAngleDiffs[];
 };
 
 export default function AnalysisVideoSection({
@@ -57,7 +56,6 @@ export default function AnalysisVideoSection({
   referenceFrames,
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   similarity,
-  angleDiffCache,
 }: Props) {
   const [showIndicator, setShowIndicator] = useState(true);
   const [currentTime, setCurrentTime] = useState(0);
@@ -162,7 +160,12 @@ export default function AnalysisVideoSection({
     }));
   }, [phases, paddingOffsetSec]);
 
-  const phaseHighlights = usePhaseHighlights(angleDiffCache, adjustedPhases);
+  // 패딩 보정된 프레임으로 angleDiffCache 재계산 (좌표계 일치)
+  // 이렇게 하면 angleDiffCache.timeSec이 비디오 좌표계(패딩 포함)와 동일해져서
+  // adjustedPhases와 자연스럽게 매칭됩니다.
+  const adjustedAngleDiffCache = useFrameAngleDiffs(adjustedMotionFrames, adjustedReferenceFrames);
+
+  const phaseHighlights = usePhaseHighlights(adjustedAngleDiffCache, adjustedPhases);
   const phaseHighlightsRef = useRef(phaseHighlights);
   phaseHighlightsRef.current = phaseHighlights;
 
@@ -389,9 +392,9 @@ export default function AnalysisVideoSection({
             currentPhase={pendingSeek?.phase ?? currentPhase}
             phases={adjustedPhases}
             onPressPhase={handlePressPhase}
-            angleDiffCache={angleDiffCache}
+            angleDiffCache={adjustedAngleDiffCache}
             phaseHighlights={phaseHighlights}
-            timelineDurationMs={timelineDurationMs}
+            timelineDurationMs={player?.duration ? player.duration * 1000 : timelineDurationMs}
           />
         </View>
       </View>

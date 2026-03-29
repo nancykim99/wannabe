@@ -5,7 +5,6 @@ import { useLocalSearchParams } from 'expo-router';
 
 import OverlayHeader from '@/shared/ui/header/OverlayHeader';
 import { useAnalysisDetailPage } from '../../../features/analysis-detail/hooks/useAnalysisDetail';
-import { useFrameAngleDiffs } from '../../../features/analysis-detail/hooks/useFrameAngleDiffs';
 import { shouldMirror, mirrorAllFrames } from '@/entities/analysis/lib/mirrorFrames';
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 import AnalysisAvatarOverlay from '@/widgets/analysis-avatar/ui/AnalysisAvatarOverlay';
@@ -28,8 +27,6 @@ export default function AnalysisDetailPage() {
     isLoading,
     errorMessage,
   } = useAnalysisDetailPage({ totalAnalysisId: analysisId, subAnalysisId: itemId });
-
-  const angleDiffCache = useFrameAngleDiffs(motionFrames, referenceFrames);
 
   // Mirror ref frames if facing opposite direction
   const processedRefFrames = useMemo(() => {
@@ -60,7 +57,6 @@ export default function AnalysisDetailPage() {
         motionFrames={motionFrames}
         referenceFrames={processedRefFrames}
         similarity={similarity}
-        angleDiffCache={angleDiffCache}
       />
 
       {/* 실루엣 오버레이 임시 비활성화
