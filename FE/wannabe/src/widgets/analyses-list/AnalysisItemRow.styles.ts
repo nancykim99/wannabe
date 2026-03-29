@@ -23,7 +23,7 @@ export const styles = StyleSheet.create({
   },
   item: {
     height: 68,
-    marginBottom: 12,
+    marginBottom: 20,
     marginHorizontal: 35,
     borderRadius: 10,
     overflow: 'hidden',
@@ -71,11 +71,11 @@ export const styles = StyleSheet.create({
     fontWeight: '700',
   },
   title: {
-    fontSize: 16,
+    fontSize: 18,
     fontWeight: '700',
   },
   date: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '400',
     marginTop: 2,
   },
