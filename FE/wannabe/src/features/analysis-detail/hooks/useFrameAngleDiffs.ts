@@ -39,18 +39,12 @@ export function useFrameAngleDiffs(
         const userAngle = calcAngleDeg(uA, uB, uC);
         const refAngle = calcAngleDeg(rA, rB, rC);
 
-        let diff = Math.abs(userAngle - refAngle);
-        // [FIX] 90도가 넘어가는 둔각 오차에 대해, 180 반대편 예각으로 보정하여 출력 (요청 사항)
-        if (diff > 90) {
-          diff = 180 - diff;
-        }
-
         return {
           name,
           jointIdx: bIdx,
           userAngle,
           refAngle,
-          diff,
+          diff: Math.abs(userAngle - refAngle),
         };
       });
 
