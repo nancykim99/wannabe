@@ -4,7 +4,8 @@ import { fetchAnalysesList } from '@/entities/analysis/api/analysisList';
 import type { AnalysisListItemDto } from '@/entities/analysis/types/analysisList';
 import type { AnalysisStatus } from '@/entities/analysis/types/analysis';
 
-const POLL_INTERVAL_MS = 10000;
+const BASE_INTERVAL_MS = 15000;
+const MAX_INTERVAL_MS = 120000;
 export const PAGE_SIZE = 6;
 const FETCH_SIZE = 8;
 
@@ -24,7 +25,9 @@ type UseAnalysesListResult = {
   clearRecentlyFailed: () => void;
 };
 
-export function useAnalysesList(): UseAnalysesListResult {
+export function useAnalysesList({
+  enabled = true,
+}: { enabled?: boolean } = {}): UseAnalysesListResult {
   const userId = useAuthStore((s) => s.userId);
   const [items, setItems] = useState<AnalysisListItemDto[]>([]);
   const [totalElements, setTotalElements] = useState(0);
@@ -32,7 +35,8 @@ export function useAnalysesList(): UseAnalysesListResult {
   const [isLoading, setIsLoading] = useState(false);
   const [isFetchingMore, setIsFetchingMore] = useState(false);
   const [error, setError] = useState<Error | null>(null);
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pollingActiveRef = useRef(false);
   const pollingIdsRef = useRef<Set<string>>(new Set());
   const pageRef = useRef(page);
   const [recentlyFailed, setRecentlyFailed] = useState<AnalysisListItemDto[]>([]);
@@ -40,19 +44,18 @@ export function useAnalysesList(): UseAnalysesListResult {
 
   const hasMore = items.length < totalElements;
 
-  const clearPolling = () => {
-    if (intervalRef.current !== null) {
-      console.log('[Poll] 인터벌 제거');
-      clearInterval(intervalRef.current);
-      intervalRef.current = null;
+  const clearPolling = useCallback(() => {
+    if (timeoutRef.current !== null) {
+      clearTimeout(timeoutRef.current);
+      timeoutRef.current = null;
     }
-  };
+    pollingActiveRef.current = false;
+    console.log('[Poll] 폴링 중단');
+  }, []);
 
   const load = useCallback(
     async (pageNum = 0, append = false) => {
-      if (!userId) {
-        return null;
-      }
+      if (!userId) return null;
       try {
         const result = await fetchAnalysesList({ userId, page: pageNum, size: FETCH_SIZE });
 
@@ -104,15 +107,19 @@ export function useAnalysesList(): UseAnalysesListResult {
   );
 
   const startPolling = useCallback(() => {
-    if (intervalRef.current !== null) {
-      return;
-    }
+    if (pollingActiveRef.current) return;
+    pollingActiveRef.current = true;
+    console.log('[Poll] 폴링 시작');
 
-    console.log('[Poll] 인터벌 시작');
-    intervalRef.current = setInterval(async () => {
-      console.log('[Poll] tick');
-      const polled = await pollLoad(pageRef.current);
-      if (polled) {
+    const tick = async (interval: number) => {
+      timeoutRef.current = setTimeout(async () => {
+        timeoutRef.current = null;
+        if (!pollingActiveRef.current) return;
+
+        console.log(`[Poll] tick (${interval / 1000}s)`);
+        const polled = await pollLoad(pageRef.current);
+        if (!polled || !pollingActiveRef.current) return;
+
         const newlyFailed = polled.filter(
           (item) => item.status === 'FAILED' && pollingIdsRef.current.has(item.total_analysis_id),
         );
@@ -122,11 +129,18 @@ export function useAnalysesList(): UseAnalysesListResult {
         if (newlyFailed.length > 0) {
           setRecentlyFailed((prev) => [...prev, ...newlyFailed]);
         }
-        if (!polled.some(needsPolling)) {
-          clearPolling();
+
+        if (polled.some(needsPolling)) {
+          const nextInterval = Math.min(interval * 2, MAX_INTERVAL_MS);
+          tick(nextInterval);
+        } else {
+          pollingActiveRef.current = false;
+          console.log('[Poll] 폴링 완료');
         }
-      }
-    }, POLL_INTERVAL_MS);
+      }, interval);
+    };
+
+    tick(BASE_INTERVAL_MS);
   }, [pollLoad]);
 
   // 최신 items 기준으로 polling 시작/중단을 동기화
@@ -141,7 +155,7 @@ export function useAnalysesList(): UseAnalysesListResult {
         clearPolling();
       }
     },
-    [startPolling],
+    [startPolling, clearPolling],
   );
 
   const refetch = useCallback(async () => {
@@ -163,7 +177,11 @@ export function useAnalysesList(): UseAnalysesListResult {
   }, [isFetchingMore, hasMore, page, load]);
 
   useEffect(() => {
-    if (!userId) return;
+    if (!userId || !enabled) {
+      clearPolling();
+      return;
+    }
+
     let cancelled = false;
 
     const initialLoad = async () => {
@@ -179,8 +197,7 @@ export function useAnalysesList(): UseAnalysesListResult {
       cancelled = true;
       clearPolling();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [syncPolling, userId]);
+  }, [userId, enabled, load, syncPolling, clearPolling]);
 
   return {
     items,

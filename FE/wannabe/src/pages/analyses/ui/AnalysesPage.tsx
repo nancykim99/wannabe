@@ -9,7 +9,7 @@ import {
   View,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useLocalSearchParams } from 'expo-router';
+import { useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { AnalysisListItemDto } from '@/entities/analysis/types/analysisList';
 import { useAnalysesList } from '@/features/analyses/hooks/useAnalysesList';
@@ -20,6 +20,7 @@ import { NoAnalysesView } from './NoAnalysesView';
 import { styles } from './AnalysesPage.styles';
 
 export function AnalysesPage() {
+  const isFocused = useIsFocused();
   const {
     items,
     isLoading,
@@ -30,7 +31,7 @@ export function AnalysesPage() {
     hasMore,
     recentlyFailed,
     clearRecentlyFailed,
-  } = useAnalysesList();
+  } = useAnalysesList({ enabled: isFocused });
   const { nickname } = useUserMe();
   const insets = useSafeAreaInsets();
   const { toast } = useLocalSearchParams<{ toast?: string }>();
@@ -58,8 +59,11 @@ export function AnalysesPage() {
   );
 
   useEffect(() => {
-    if (toast === 'analyzing') showToast('경기 분석을 시작합니다!');
-  }, [toast, showToast]);
+    if (toast === 'analyzing') {
+      showToast('경기 분석을 시작합니다!');
+      void refetch();
+    }
+  }, [toast, showToast, refetch]);
 
   useEffect(() => {
     if (recentlyFailed.length === 0) return;
