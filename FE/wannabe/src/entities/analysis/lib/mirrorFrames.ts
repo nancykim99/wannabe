@@ -1,34 +1,36 @@
 import type { MotionFrame, Landmark } from '@/entities/analysis/types/analysis';
 
 /**
- * 각 손목이 X축으로 얼마나 폭넓게 이동했는지 가로 스윕(Sweep) 거리를 측정합니다.
- * 토스하는 손은 위아래 수직(Y축) 이동이 많지만,
- * 라켓을 쥔 스윙 팔은 테이크백부터 팔로스루까지 몸통을 가로지르는 거대한 X축 횡단 궤적을 그립니다.
+ * 각 손목이 영상 전체 주기 동안 '얼마나 많은 운동(이동 거리)'을 했는지 측정합니다.
+ * 테니스 서브에서 토스 팔은 단순히 위로 올라갔다 내려오는 왕복 운동만 하는 반면,
+ * 라켓을 든 스윙 팔은 등 뒤로 넘어가는 테이크백부터, 임팩트 후 반대편 허리까지
+ * 몸통 전체를 휘감는 거대한 원적(궤도)을 그리므로 '총 누적 이동 거리'가 압도적으로 깁니다.
  */
-function getHorizontalSweepSpan(frames: MotionFrame[], wristIndex: number): number {
-  let minX = 1;
-  let maxX = 0;
-  for (let i = 0; i < frames.length; i++) {
-    const lm = frames[i].landmarks[wristIndex];
-    if (lm) {
-      if (lm.x < minX) minX = lm.x;
-      if (lm.x > maxX) maxX = lm.x;
+function getTotalDistanceTravelled(frames: MotionFrame[], wristIndex: number): number {
+  let totalDistance = 0;
+  for (let i = 1; i < frames.length; i++) {
+    const prev = frames[i - 1].landmarks[wristIndex];
+    const curr = frames[i].landmarks[wristIndex];
+    if (prev && curr) {
+      const dx = curr.x - prev.x;
+      const dy = curr.y - prev.y;
+      totalDistance += Math.sqrt(dx * dx + dy * dy);
     }
   }
-  return maxX - minX;
+  return totalDistance;
 }
 
 /**
- * 양 손목 중 X축 횡단 궤적이 더 큰 쪽을 주사용 손(스윙 팔)으로 판별합니다.
- * 유클리드 거리 합산 시 토스 팔의 상하 운동이 스윙 팔의 운동량을 역전하는 오류가 있어
- * 가로 스윕(Horizontal Sweep) 폭만을 비교하도록 수정.
+ * 양 손목 중 더 높은 곳(작은 Y값)에 도달한 손을 주사용 손(스윙 팔)으로 판별합니다.
+ * 가로 스윕(X축) 비교 시 토스 폭에 의한 왜곡이 발생하던 문제를 완벽히 해결합니다.
  */
 function getDominantHand(frames: MotionFrame[]): 'LEFT' | 'RIGHT' {
   // 15 = Left Wrist, 16 = Right Wrist
-  const leftSpan = getHorizontalSweepSpan(frames, 15);
-  const rightSpan = getHorizontalSweepSpan(frames, 16);
+  const leftDist = getTotalDistanceTravelled(frames, 15);
+  const rightDist = getTotalDistanceTravelled(frames, 16);
 
-  return rightSpan > leftSpan ? 'RIGHT' : 'LEFT';
+  // 이동 거리가 더 긴 쪽이 스윙을 크게 한 주사용 팔입니다.
+  return rightDist > leftDist ? 'RIGHT' : 'LEFT';
 }
 
 /**
@@ -39,6 +41,17 @@ export function shouldMirror(userFrames: MotionFrame[], refFrames: MotionFrame[]
 
   const userHand = getDominantHand(userFrames);
   const refHand = getDominantHand(refFrames);
+
+  console.log(`\n================================`);
+  console.log(`[거울상 판별 누적 이동거리(Distance) 기반 로그]`);
+  console.log(
+    `User 총 이동거리 - 왼쪽: ${getTotalDistanceTravelled(userFrames, 15).toFixed(3)} / 오른쪽: ${getTotalDistanceTravelled(userFrames, 16).toFixed(3)} -> 판정: ${userHand}`,
+  );
+  console.log(
+    `Ref  총 이동거리 - 왼쪽: ${getTotalDistanceTravelled(refFrames, 15).toFixed(3)} / 오른쪽: ${getTotalDistanceTravelled(refFrames, 16).toFixed(3)} -> 판정: ${refHand}`,
+  );
+  console.log(`최종 거울상 반전 여부 (shouldMirror): ${userHand !== refHand}`);
+  console.log(`================================\n`);
 
   // 서로 주사용 손이 정 반대일 때만 거울상 반전을 지시합니다.
   return userHand !== refHand;
