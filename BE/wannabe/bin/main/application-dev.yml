@@ -32,8 +32,6 @@ cloud:
       bucket:
         target: ${MINIO_BUCKET_TARGET}
         wannabes: ${MINIO_BUCKET_WANNABES}
-        total: total
-        sub: sub
     credentials:
       access-key: ${MINIO_ACCESS_KEY}
       secret-key: ${MINIO_SECRET_KEY}
@@ -49,13 +47,6 @@ jwt:
   secret: ${JWT_SECRET}
   access-expiration: 1800000     # 30분 (ms)
   refresh-expiration: 604800000   # 7일 (ms)
-
-# Google OAuth
-oauth:
-  google:
-    client-id: ${GOOGLE_CLIENT_ID}
-    client-secret: ${GOOGLE_CLIENT_SECRET}
-    redirect-uri: ${GOOGLE_REDIRECT_URI}
 
 # 로깅 (개발 서버는 INFO로)
 logging:

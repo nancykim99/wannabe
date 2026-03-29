@@ -7,10 +7,10 @@ spring:
   # JPA 공통
   jpa:
     open-in-view: false       # 성능 이슈 방지 (OSIV 끄기)
-    show-sql: false
+    show-sql: true
     properties:
       hibernate:
-        format_sql: false
+        format_sql: true
 
   # Jackson 공통 (LocalDateTime 직렬화)
   jackson:
@@ -18,18 +18,19 @@ spring:
       write-dates-as-timestamps: false
     time-zone: Asia/Seoul
 
-  # RabbitMQ 공통 설정
-  rabbitmq:
-    virtual-host: /
-    listener:
-      simple:
-        acknowledge-mode: manual       # 메시지 수동 확인 (AI 분석처럼 오래 걸리는 작업에 필수)
-        prefetch: 1                    # 한 번에 하나씩만 처리
-
 server:
   port: 8080
   servlet:
     context-path: /api/v1
+
+// TODO: 추후 아래 서비스 도커 설치 시 주석 제거 필요
+# RabbitMQ 공통 설정
+#  rabbitmq:
+#    virtual-host: /
+#    listener:
+#      simple:
+#        acknowledge-mode: manual       # 메시지 수동 확인 (AI 분석처럼 오래 걸리는 작업에 필수)
+#        prefetch: 1                    # 한 번에 하나씩만 처리
 
 # Swagger
 springdoc:
@@ -51,7 +52,6 @@ ai:
 # 로깅 공통
 logging:
   level:
-    root: INFO
-    com.ssafy.wannabe: INFO
-    org.hibernate.SQL: INFO
-    org.hibernate.type.descriptor.sql: INFO
+    com.ssafy.wannabe: DEBUG
+    org.hibernate.SQL: DEBUG
+    org.hibernate.type.descriptor.sql: TRACE
