@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { AnalysisListItemDto } from '@/entities/analysis/types/analysisList';
 import { useAnalysesList } from '@/features/analyses/hooks/useAnalysesList';
@@ -32,6 +33,7 @@ export function AnalysesPage() {
   } = useAnalysesList();
   const { nickname } = useUserMe();
   const insets = useSafeAreaInsets();
+  const { toast } = useLocalSearchParams<{ toast?: string }>();
   const [isAtEnd, setIsAtEnd] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
   const toastOpacity = useRef(new Animated.Value(0)).current;
@@ -54,6 +56,10 @@ export function AnalysesPage() {
     },
     [toastOpacity, toastTranslateY],
   );
+
+  useEffect(() => {
+    if (toast === 'analyzing') showToast('경기 분석을 시작합니다!');
+  }, [toast, showToast]);
 
   useEffect(() => {
     if (recentlyFailed.length === 0) return;

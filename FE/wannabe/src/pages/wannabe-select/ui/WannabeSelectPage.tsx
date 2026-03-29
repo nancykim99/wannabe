@@ -33,7 +33,7 @@ export default function WannabeSelectPage() {
     saveWannabe();
     handleAnalyze();
     router.dismissAll();
-    router.navigate('/analyses');
+    router.navigate({ pathname: '/analyses', params: { toast: 'analyzing' } });
   };
 
   const courtImage = getWannabeAsset(selectedId)?.profile_court_image;
