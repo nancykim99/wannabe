@@ -97,6 +97,7 @@ export function useVideoUpload() {
     ) => {
       const fileName = `swing_${Date.now()}.mp4`;
       let startResult;
+      let completed = false;
 
       try {
         setUploadStatus('uploading');
@@ -141,6 +142,7 @@ export function useVideoUpload() {
           startResult.bucket,
           parts,
         );
+        completed = true; // 이후 에러는 abort 대상이 아님
 
         // 4. BE 완료 통보 → AI 분석 시작 (status: PROCESSING)
         await notifyUploadComplete(startResult.s3_key);
@@ -154,8 +156,8 @@ export function useVideoUpload() {
       } catch (err) {
         setUploadStatus('error');
 
-        // 에러 시 MinIO 임시 파트 정리
-        if (startResult) {
+        // completeMultipartUpload 이전 단계에서만 abort (이미 완료된 업로드는 abort 불필요)
+        if (startResult && !completed) {
           await abortMultipartUpload(
             startResult.upload_id,
             startResult.s3_key,
