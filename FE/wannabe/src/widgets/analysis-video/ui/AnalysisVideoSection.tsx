@@ -6,14 +6,13 @@ import Animated, { SlideInUp, SlideOutUp } from 'react-native-reanimated';
 import SkeletonOverlay from './SkeletonOverlay';
 // SimilarityPanel import 제거 — JSX에서 주석 처리되어 미사용 상태이므로 ESLint no-unused-vars 에러 방지
 
+import { useFrameAngleDiffs } from '@/features/analysis-detail/hooks/useFrameAngleDiffs';
 import { usePhaseHighlights } from '@/features/analysis-detail/hooks/usePhaseHighlights';
 
-import type { FrameAngleDiffs } from '@/entities/analysis/lib/jointAngle';
 import {
   getCurrentServePhaseFromPhases,
   getServeTimelineProgressFromPhases,
   getTimelineDurationMs,
-  getTimelineStartMs,
   mapVideoTimeToTimelineTimeSec,
 } from '@/entities/analysis/lib/timeline';
 import type {
@@ -41,7 +40,6 @@ type Props = {
   motionFrames?: MotionFrame[];
   referenceFrames?: MotionFrame[];
   similarity?: AnalysisSimilarityDto | null;
-  angleDiffCache?: FrameAngleDiffs[];
 };
 
 export default function AnalysisVideoSection({
@@ -58,7 +56,6 @@ export default function AnalysisVideoSection({
   referenceFrames,
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   similarity,
-  angleDiffCache,
 }: Props) {
   const [showIndicator, setShowIndicator] = useState(true);
   const [currentTime, setCurrentTime] = useState(0);
@@ -123,10 +120,6 @@ export default function AnalysisVideoSection({
     setPlaybackRate(rate);
   };
 
-  const phaseHighlights = usePhaseHighlights(angleDiffCache, phases);
-  const phaseHighlightsRef = useRef(phaseHighlights);
-  phaseHighlightsRef.current = phaseHighlights;
-
   const timelineDurationMs = useMemo(() => {
     if (timeline?.total_duration_ms && timeline.total_duration_ms > 0) {
       return timeline.total_duration_ms;
@@ -134,41 +127,66 @@ export default function AnalysisVideoSection({
     return getTimelineDurationMs(phases);
   }, [timeline, phases]);
 
-  const timelineStartMs = useMemo(() => getTimelineStartMs(phases), [phases]);
+  // ===== [핵심 수정] 비디오 앞쪽 패딩(준비 동작) 보정 =====
+  // 비디오(2.7초)가 분석 데이터(1.57초)보다 길면, 그 차이가 앞쪽 패딩입니다.
+  // 모든 스켈레톤/페이즈 타임스탬프에 이 패딩만큼 더해서 비디오 좌표계와 일치시킵니다.
+  const paddingOffsetSec = useMemo(() => {
+    const videoDurationSec = player?.duration;
+    if (!videoDurationSec || !timelineDurationMs || timelineDurationMs <= 0) return 0;
+    const analysisDurationSec = timelineDurationMs / 1000;
+    if (analysisDurationSec >= videoDurationSec) return 0; // 패딩 없음
+    return videoDurationSec - analysisDurationSec;
+  }, [player?.duration, timelineDurationMs]);
+
+  // 패딩 보정된 프레임 데이터 (time_sec += paddingOffset)
+  const adjustedMotionFrames = useMemo(() => {
+    if (!motionFrames || paddingOffsetSec === 0) return motionFrames;
+    return motionFrames.map((f) => ({ ...f, time_sec: f.time_sec + paddingOffsetSec }));
+  }, [motionFrames, paddingOffsetSec]);
+
+  const adjustedReferenceFrames = useMemo(() => {
+    if (!referenceFrames || paddingOffsetSec === 0) return referenceFrames;
+    return referenceFrames.map((f) => ({ ...f, time_sec: f.time_sec + paddingOffsetSec }));
+  }, [referenceFrames, paddingOffsetSec]);
+
+  // 패딩 보정된 페이즈 데이터 (start_ms/end_ms += paddingOffset)
+  const adjustedPhases = useMemo(() => {
+    if (!phases || paddingOffsetSec === 0) return phases;
+    const offsetMs = paddingOffsetSec * 1000;
+    return phases.map((p) => ({
+      ...p,
+      start_ms: p.start_ms + offsetMs,
+      end_ms: p.end_ms + offsetMs,
+    }));
+  }, [phases, paddingOffsetSec]);
+
+  // 패딩 보정된 프레임으로 angleDiffCache 재계산 (좌표계 일치)
+  // 이렇게 하면 angleDiffCache.timeSec이 비디오 좌표계(패딩 포함)와 동일해져서
+  // adjustedPhases와 자연스럽게 매칭됩니다.
+  const adjustedAngleDiffCache = useFrameAngleDiffs(adjustedMotionFrames, adjustedReferenceFrames);
+
+  const phaseHighlights = usePhaseHighlights(adjustedAngleDiffCache, adjustedPhases);
+  const phaseHighlightsRef = useRef(phaseHighlights);
+  phaseHighlightsRef.current = phaseHighlights;
 
   const timelineDurationMsRef = useRef(timelineDurationMs);
   timelineDurationMsRef.current = timelineDurationMs;
-  const timelineStartMsRef = useRef(timelineStartMs);
-  timelineStartMsRef.current = timelineStartMs;
-
   const syncedTimelineTime = useMemo(() => {
-    const videoDurationSec =
-      typeof player?.duration === 'number' &&
-      Number.isFinite(player.duration) &&
-      player.duration > 0
-        ? player.duration
-        : null;
-    return mapVideoTimeToTimelineTimeSec(
-      currentTime,
-      videoDurationSec,
-      timelineDurationMs,
-      timelineStartMs,
-    );
-  }, [currentTime, player?.duration, timelineDurationMs, timelineStartMs]);
+    return mapVideoTimeToTimelineTimeSec(currentTime);
+  }, [currentTime]);
 
   const currentPhase = useMemo(() => {
-    return getCurrentServePhaseFromPhases(syncedTimelineTime, phases);
-  }, [syncedTimelineTime, phases]);
+    return getCurrentServePhaseFromPhases(syncedTimelineTime, adjustedPhases);
+  }, [syncedTimelineTime, adjustedPhases]);
 
   const progress = useMemo(() => {
-    return getServeTimelineProgressFromPhases(syncedTimelineTime, phases);
-  }, [syncedTimelineTime, phases]);
+    return getServeTimelineProgressFromPhases(syncedTimelineTime, adjustedPhases);
+  }, [syncedTimelineTime, adjustedPhases]);
 
   const { pendingSeek, handlePressPhase, handleTimeUpdate } = useServePhaseSeek({
     player,
-    phases,
+    phases: adjustedPhases,
     timelineDurationMs,
-    timelineStartMs,
     onVideoTimeUpdate,
     onTimelineTimeUpdate,
   });
@@ -281,15 +299,15 @@ export default function AnalysisVideoSection({
           surfaceType="textureView"
         />
 
-        {motionFrames && motionFrames.length > 0 && (
+        {adjustedMotionFrames && adjustedMotionFrames.length > 0 && (
           <SkeletonOverlay
-            frames={motionFrames}
+            frames={adjustedMotionFrames}
             currentTimeSec={syncedTimelineTime || currentTime}
             // [Phase 2-1] 재생 상태를 전달하여 재생 중에는 경량 렌더링 모드 사용
             isPlaying={isPlaying}
             refFrame={
-              referenceFrames && referenceFrames.length > 0
-                ? referenceFrames.reduce((best, f) =>
+              adjustedReferenceFrames && adjustedReferenceFrames.length > 0
+                ? adjustedReferenceFrames.reduce((best, f) =>
                     Math.abs(f.time_sec - (syncedTimelineTime || currentTime)) <
                     Math.abs(best.time_sec - (syncedTimelineTime || currentTime))
                       ? f
@@ -370,9 +388,13 @@ export default function AnalysisVideoSection({
         <View style={styles.phaseTabsOverlay}>
           <ServePhaseTimeline
             progress={progress}
+            currentTimeSec={currentTime}
             currentPhase={pendingSeek?.phase ?? currentPhase}
-            phases={phases}
+            phases={adjustedPhases}
             onPressPhase={handlePressPhase}
+            angleDiffCache={adjustedAngleDiffCache}
+            phaseHighlights={phaseHighlights}
+            timelineDurationMs={player?.duration ? player.duration * 1000 : timelineDurationMs}
           />
         </View>
       </View>

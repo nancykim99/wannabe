@@ -2,7 +2,7 @@ import { StyleSheet } from 'react-native';
 
 const ACTIVE_COLOR = '#E6FF3F';
 const INACTIVE_COLOR = 'rgba(109, 110, 114, 0.9)';
-const ACTIVE_TEXT_COLOR = '#1B1D21';
+const ACTIVE_TEXT_COLOR = 'rgba(255, 255, 255, 0.88)';
 const INACTIVE_TEXT_COLOR = 'rgba(255, 255, 255, 0.88)';
 
 export const styles = StyleSheet.create({
@@ -14,37 +14,19 @@ export const styles = StyleSheet.create({
   timelineWrapper: {
     width: '100%',
   },
-  segmentRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 22,
-  },
-  segmentTrack: {
-    flexDirection: 'row',
-    height: 8,
-    borderRadius: 999,
-    overflow: 'hidden',
-    backgroundColor: INACTIVE_COLOR,
-  },
-  segmentEqualWidth: {
-    flex: 1,
-  },
-  segmentGap: {
-    marginRight: 10,
-  },
-  segmentFill: {
-    backgroundColor: ACTIVE_COLOR,
-  },
+  // segmentRow, segmentTrack 등 기존 상단 분리형 진행바에 쓰이던 잔여 스타일 블록 삭제
+
   labelRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 12,
   },
   labelButton: {
+    flex: 1,
     minWidth: 98,
-    paddingHorizontal: 18,
-    paddingVertical: 12,
-    borderRadius: 999,
+    paddingHorizontal: 24,
+    paddingVertical: 10,
+    borderRadius: 10,
     backgroundColor: INACTIVE_COLOR,
     alignItems: 'center',
     justifyContent: 'center',
@@ -53,9 +35,12 @@ export const styles = StyleSheet.create({
     backgroundColor: ACTIVE_COLOR,
   },
   labelText: {
-    fontSize: 16,
+    fontSize: 12,
     fontWeight: '700',
     color: INACTIVE_TEXT_COLOR,
+    textShadowColor: '#000',
+    textShadowOffset: { width: 1, height: 1 },
+    textShadowRadius: 1,
   },
   activeLabelText: {
     color: ACTIVE_TEXT_COLOR,

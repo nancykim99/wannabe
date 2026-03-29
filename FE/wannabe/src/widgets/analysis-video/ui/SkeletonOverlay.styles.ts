@@ -3,14 +3,14 @@ import { StyleSheet } from 'react-native';
 export const overlayStyles = StyleSheet.create({
   card: {
     position: 'absolute',
-    right: 10,
-    top: '50%',
-    minWidth: 150,
+    right: 12,
+    top: '20%',
+    minWidth: 140,
     backgroundColor: 'rgba(30, 30, 40, 0.75)',
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    gap: 6,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 4,
     borderWidth: 0.5,
     borderColor: 'rgba(255,255,255,0.1)',
   },
@@ -21,18 +21,18 @@ export const overlayStyles = StyleSheet.create({
   },
   headerLabel: {
     color: '#FFFFFF',
-    fontSize: 18,
+    fontSize: 14,
     fontWeight: '700',
   },
   headerValue: {
     color: '#22D3EE',
-    fontSize: 18,
+    fontSize: 14,
     fontWeight: '700',
   },
   divider: {
     height: 0.5,
     backgroundColor: 'rgba(255,255,255,0.2)',
-    marginVertical: 2,
+    marginVertical: 4,
   },
   row: {
     flexDirection: 'row',
@@ -41,18 +41,19 @@ export const overlayStyles = StyleSheet.create({
   },
   rowLabel: {
     color: 'rgba(255,255,255,0.85)',
-    fontSize: 18,
+    fontSize: 14,
     fontWeight: '500',
   },
   rowValue: {
-    fontSize: 18,
+    fontSize: 14,
     fontWeight: '700',
-    marginLeft: 12,
+    marginLeft: 8,
   },
   feedbackText: {
     color: 'rgba(255,255,255,0.7)',
-    fontSize: 18,
+    fontSize: 13,
     fontWeight: '400',
+    marginTop: 2,
   },
   legendBox: {
     position: 'absolute',

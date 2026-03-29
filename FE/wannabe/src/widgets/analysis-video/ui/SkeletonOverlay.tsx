@@ -71,25 +71,19 @@ const BONE_REGION: Record<string, string> = {
 
 // 각도 피드백 방향 정의: [userAngle < refAngle 일 때, userAngle > refAngle 일 때]
 const ANGLE_DIRECTION: Record<string, [string, string]> = {
-  왼쪽어깨: ['올리세요', '내리세요'],
-  오른쪽어깨: ['올리세요', '내리세요'],
-  왼쪽팔꿈치: ['펴세요', '굽히세요'],
-  오른쪽팔꿈치: ['펴세요', '굽히세요'],
-  왼쪽손목: ['접으세요', '펼쳐주세요'],
-  오른쪽손목: ['접으세요', '펼쳐주세요'],
-  왼쪽엉덩이: ['열어주세요', '닫아주세요'],
-  오른쪽엉덩이: ['열어주세요', '닫아주세요'],
-  왼쪽무릎: ['펴세요', '굽히세요'],
-  오른쪽무릎: ['펴세요', '굽히세요'],
-  왼쪽발목: ['열어주세요', '닫아주세요'],
-  오른쪽발목: ['열어주세요', '닫아주세요'],
+  왼어깨: ['올리세요', '내리세요'],
+  오른어깨: ['올리세요', '내리세요'],
+  왼팔꿈치: ['펴세요', '굽히세요'],
+  오른팔꿈치: ['펴세요', '굽히세요'],
+  왼손목: ['접으세요', '펼쳐주세요'],
+  오른손목: ['접으세요', '펼쳐주세요'],
+  왼엉덩이: ['열어주세요', '닫아주세요'],
+  오른엉덩이: ['열어주세요', '닫아주세요'],
+  왼무릎: ['펴세요', '굽히세요'],
+  오른무릎: ['펴세요', '굽히세요'],
+  왼발목: ['열어주세요', '닫아주세요'],
+  오른발목: ['열어주세요', '닫아주세요'],
 };
-
-function formatTime(sec: number): string {
-  const m = Math.floor(sec / 60);
-  const s = sec % 60;
-  return `${m}:${s.toFixed(1).padStart(4, '0')}`;
-}
 
 // bone-gap 사각형 면적 계산 (Shoelace formula)
 function quadArea(
@@ -335,6 +329,8 @@ export default function SkeletonOverlay({
 
     // 3. 오차 최대 범위 위치 피드백
     let regionFeedback = '';
+    let regionCenterX = 0;
+    let regionCenterY = 0;
     if (maxRegion && REGION_LANDMARKS[maxRegion]) {
       const indices = REGION_LANDMARKS[maxRegion];
       let uCx = 0,
@@ -367,6 +363,8 @@ export default function SkeletonOverlay({
         const dy = uCy - refCyScreen;
         const threshold = 0.02;
         if (Math.abs(dx) > threshold || Math.abs(dy) > threshold) {
+          regionCenterX = zoomX(uCx);
+          regionCenterY = zoomY(uCy);
           const side = maxRegion.includes('팔')
             ? '팔'
             : maxRegion.includes('다리')
@@ -389,24 +387,31 @@ export default function SkeletonOverlay({
 
     // 4. 각도 피드백 메시지 — 회전 방향 + 각도 포함
     let feedback = '자세가 잘 맞아요! 👍';
+    let shortFeedback = '';
     if (worstDiff >= 5 && worstName) {
       const dirs = ANGLE_DIRECTION[worstName];
       const deg = Math.round(worstDiff);
-      const rotation = worstUserAng < worstRefAng ? '시계방향' : '반시계방향';
+      // '시계방향' 형태보다 인체 구조에 직관적인 '바깥쪽으로' / '안쪽으로' 표현 사용
+      const rotation = worstUserAng < worstRefAng ? '바깥쪽으로' : '안쪽으로';
       if (dirs) {
         const dir = worstUserAng < worstRefAng ? dirs[0] : dirs[1];
         feedback = `${rotation} ${deg}° ${dir}`;
+        shortFeedback = `${rotation} ${deg}° ${dir}`;
       } else {
         feedback = `${rotation} ${deg}° 만큼 돌려주세요`;
+        shortFeedback = `${rotation} ${deg}° 돌려주세요`;
       }
     }
 
     return {
       maxRegion: maxRegion || '-',
       regionFeedback,
+      regionCenterX,
+      regionCenterY,
       worstJoint: worstName || '-',
       worstDiff: Math.round(worstDiff),
       feedback,
+      shortFeedback,
       arrows,
     };
   }, [currentFrame, refFrame, refTransform, gapPaths, isPlaying, zoomX, zoomY]);
@@ -532,46 +537,105 @@ export default function SkeletonOverlay({
       <View style={overlayStyles.legendBox}>
         <View style={overlayStyles.legendItem}>
           <View style={[overlayStyles.legendDot, { backgroundColor: 'rgba(0, 255, 200, 1)' }]} />
-          <Text style={overlayStyles.legendText}>유저</Text>
+          <Text style={overlayStyles.legendText}>내자세</Text>
         </View>
         <View style={overlayStyles.legendItem}>
           <View style={[overlayStyles.legendDot, { backgroundColor: 'rgba(255, 80, 80, 0.9)' }]} />
-          <Text style={overlayStyles.legendText}>선수</Text>
+          <Text style={overlayStyles.legendText}>워너비</Text>
         </View>
       </View>
 
-      {/* ── 오버레이 피드백 패널 — 드래그 가능 ── */}
-      {!isPlaying && overlayInfo && (
-        <View style={overlayStyles.card}>
-          <View style={overlayStyles.headerRow}>
-            <Text style={overlayStyles.headerLabel}>{formatTime(currentTimeSec)}</Text>
-            <Text style={overlayStyles.headerValue}>{overlayInfo.maxRegion}</Text>
-          </View>
-          <View style={overlayStyles.divider} />
-          {overlayInfo.regionFeedback ? (
-            <Text style={overlayStyles.feedbackText}>{overlayInfo.regionFeedback}</Text>
-          ) : null}
-          <View style={overlayStyles.row}>
-            <Text style={overlayStyles.rowLabel}>{overlayInfo.worstJoint}</Text>
-            <Text
-              style={[
-                overlayStyles.rowValue,
-                {
-                  color:
-                    overlayInfo.worstDiff > 15
-                      ? '#EF4444'
-                      : overlayInfo.worstDiff > 8
-                        ? '#FACC15'
-                        : '#4ADE80',
-                },
-              ]}
+      {/* 시간 및 최대 오차 부위를 보여주던 우측 카드 패널 제거 (미니멀 UI 적용) */}
+
+      {/* ── 관절 즉각 툴팁 (In-place Tooltip) ── */}
+      {!isPlaying &&
+        overlayInfo &&
+        overlayInfo.arrows.map((a, i) => {
+          // [화면 벗어남 방지 로직 (Smart Positioning)]
+          // 타겟 관절 좌표가 화면의 우측 60% 영역을 넘어갈 경우, 말풍선이 화면 밖으로 잘리는 것을 막기 위해 왼쪽으로 뻗어 나오게 렌더링 방향을 자동 전환합니다.
+          const isRightSide = a.bx > width * 0.45;
+
+          // [긴 텍스트 잘림 방지 (Dynamic Max-Width)]
+          // 방향을 전환했음에도 텍스트가 너무 길어 반대편 화면 가장자리를 침범할 경우를 대비하여 툴팁의 최대 너비를 화면 여백만큼 제한합니다.
+          const maxAllowedWidth = isRightSide ? a.bx - 40 : width - a.bx - 40;
+
+          return (
+            <View
+              key={`tooltip-${i}`}
+              style={{
+                position: 'absolute',
+                ...(isRightSide ? { right: width - a.bx + 20 } : { left: a.bx + 20 }),
+                // [동적 Y축 격리] 범위의 중심점보다 실제 위치가 더 밑에 있으면 더 아래쪽으로, 위에 있으면 더 위쪽으로 도망갑니다.
+                top:
+                  overlayInfo.regionFeedback && a.by > overlayInfo.regionCenterY
+                    ? a.by + 40
+                    : a.by - 40,
+                maxWidth: maxAllowedWidth,
+                backgroundColor: 'rgba(30, 30, 40, 0.7)',
+                paddingHorizontal: 8,
+                paddingVertical: 6,
+                borderRadius: 6,
+                borderWidth: 1,
+                borderColor: 'rgba(30, 30, 40, 0.7)',
+              }}
             >
-              {overlayInfo.worstDiff}°
-            </Text>
-          </View>
-          <Text style={overlayStyles.feedbackText}>{overlayInfo.feedback}</Text>
-        </View>
-      )}
+              <Text style={{ color: 'white', fontSize: 13, fontWeight: '700' }}>
+                {overlayInfo.worstJoint} {overlayInfo.shortFeedback}
+              </Text>
+            </View>
+          );
+        })}
+
+      {/* ── 범위(Region) 즉각 툴팁 ── */}
+      {!isPlaying && overlayInfo && overlayInfo.regionFeedback
+        ? (() => {
+            // [동적 Y축 레이어 격리 (Dynamic Y-Axis Isolation)]
+            // 마주보기 충돌(Head-on Collision) 시 화면 높이 역전으로 인해 상/하단이 다시 겹치는 현상을 방지하고자,
+            // 관절 툴팁의 Y좌표와 실시간으로 높나지를 비교해 무조건 서로 반대편으로 멀어지도록 동적으로 상/하 앵커를 결정합니다.
+            let topPosition = overlayInfo.regionCenterY + 45;
+            if (overlayInfo.arrows.length > 0) {
+              const jointY = overlayInfo.arrows[0].by;
+              // 범위 중심점이 관절보다 더 위에 있다면 위쪽(-45)으로, 관절보다 더 아래에 있다면 역으로 아래쪽(+45)으로 도망갑니다.
+              topPosition =
+                overlayInfo.regionCenterY <= jointY
+                  ? overlayInfo.regionCenterY - 45
+                  : overlayInfo.regionCenterY + 45;
+            }
+
+            // [화면 벗어남 방지 로직 (Smart Positioning)]
+            // 범위 피드백 툴팁 역시 화면 우측 영역을 넘어갈 경우, 시야 밖으로의 잘림을 방지하기 위해 꼬리를 오른쪽에 두고 말풍선이 왼쪽으로 뻗게 처리합니다.
+            const isRightSide = overlayInfo.regionCenterX > width * 0.45;
+
+            // [긴 텍스트 잘림 방지 (Dynamic Max-Width)]
+            // 남은 화면 여백을 계산해 최대 너비(maxWidth)를 제한하여, 텍스트가 화면을 벗어나지 않고 자연스럽게 두 줄로 접히도록(text-wrap) 유도합니다.
+            const maxAllowedWidth = isRightSide
+              ? overlayInfo.regionCenterX - 40
+              : width - overlayInfo.regionCenterX - 40;
+
+            return (
+              <View
+                style={{
+                  position: 'absolute',
+                  ...(isRightSide
+                    ? { right: width - overlayInfo.regionCenterX + 20 }
+                    : { left: overlayInfo.regionCenterX + 20 }),
+                  top: topPosition,
+                  maxWidth: maxAllowedWidth,
+                  backgroundColor: 'rgba(30, 30, 40, 0.7)',
+                  paddingHorizontal: 8,
+                  paddingVertical: 6,
+                  borderRadius: 6,
+                  borderWidth: 1,
+                  borderColor: 'rgba(30, 30, 40, 0.7)',
+                }}
+              >
+                <Text style={{ color: 'white', fontSize: 13, fontWeight: '700' }}>
+                  {overlayInfo.regionFeedback}
+                </Text>
+              </View>
+            );
+          })()
+        : null}
     </View>
   );
 }

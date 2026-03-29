@@ -147,26 +147,10 @@ export function getTimelineStartMs(phases: AnalysisPhaseDto[]): number {
   return orderedPhases[0].start_ms;
 }
 
-export function mapVideoTimeToTimelineTimeSec(
-  videoCurrentTimeSec: number,
-  _videoDurationSec: number | null,
-  _timelineDurationMs: number | null,
-  _timelineStartMs = 0,
-): number {
-  // [수정됨] 영상 전체 길이를 AI 분석 구간에 강제로 비례 매핑하던(normalizedProgress) 로직 제거.
-  // 스켈레톤 JSON 데이터의 time_sec는 비디오의 절대 시간과 완벽히 1:1로 일치하므로, 
-  // 비디오의 현재 시간(videoCurrentTimeSec)을 그대로 반환하여 싱크가 어긋나는 문제를 해결함.
+export function mapVideoTimeToTimelineTimeSec(videoCurrentTimeSec: number): number {
   return videoCurrentTimeSec;
 }
 
-export function mapTimelineTimeToVideoTimeSec(
-  timelineTimeSec: number,
-  _videoDurationSec: number | null,
-  _timelineDurationMs: number | null,
-  _timelineStartMs = 0,
-): number {
-  // [수정됨] 타임라인 시간과 비디오 플레이어 시간이 1:1로 매핑되게 변경하였으므로,
-  // 타임라인에서 클릭한 특정 구간의 시간(절대 시간)을 player.currentTime으로 돌려줄 때에도 
-  // 비율 변환(normalizedProgress) 없이 절대 시간을 그대로 사용하여 정확히 해당 시점으로 Seek 함.
+export function mapTimelineTimeToVideoTimeSec(timelineTimeSec: number): number {
   return timelineTimeSec;
 }

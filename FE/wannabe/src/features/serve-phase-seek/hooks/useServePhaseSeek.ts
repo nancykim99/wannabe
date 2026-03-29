@@ -11,7 +11,6 @@ type Params = {
   player: { duration?: number; currentTime: number } | null;
   phases: AnalysisPhaseDto[];
   timelineDurationMs: number | null;
-  timelineStartMs: number;
   onVideoTimeUpdate?: (time: number) => void;
   onTimelineTimeUpdate?: (time: number) => void;
 };
@@ -19,8 +18,6 @@ type Params = {
 export function useServePhaseSeek({
   player,
   phases,
-  timelineDurationMs,
-  timelineStartMs,
   onVideoTimeUpdate,
   onTimelineTimeUpdate,
 }: Params) {
@@ -40,14 +37,8 @@ export function useServePhaseSeek({
     if (!player) return;
 
     const targetTimelineTime = getSeekTimeByPhase(phase, phases);
-    const videoDurationSec = typeof player.duration === 'number' ? player.duration : null;
 
-    const targetVideoTime = mapTimelineTimeToVideoTimeSec(
-      targetTimelineTime,
-      videoDurationSec,
-      timelineDurationMs,
-      timelineStartMs,
-    );
+    const targetVideoTime = mapTimelineTimeToVideoTimeSec(targetTimelineTime);
 
     const nextPendingSeek = {
       phase,
@@ -59,14 +50,7 @@ export function useServePhaseSeek({
     setPendingSeek(nextPendingSeek);
     player.currentTime = targetVideoTime;
     onVideoTimeUpdate?.(targetVideoTime);
-    onTimelineTimeUpdate?.(
-      mapVideoTimeToTimelineTimeSec(
-        targetVideoTime,
-        videoDurationSec,
-        timelineDurationMs,
-        timelineStartMs,
-      ),
-    );
+    onTimelineTimeUpdate?.(mapVideoTimeToTimelineTimeSec(targetVideoTime));
   };
 
   const handleTimeUpdate = (nextCurrentTime: number) => {
@@ -90,22 +74,8 @@ export function useServePhaseSeek({
       setPendingSeek(null);
     }
 
-    const videoDurationSec =
-      typeof player?.duration === 'number' &&
-      Number.isFinite(player.duration) &&
-      player.duration > 0
-        ? player.duration
-        : null;
-
     onVideoTimeUpdate?.(nextCurrentTime);
-    onTimelineTimeUpdate?.(
-      mapVideoTimeToTimelineTimeSec(
-        nextCurrentTime,
-        videoDurationSec,
-        timelineDurationMs,
-        timelineStartMs,
-      ),
-    );
+    onTimelineTimeUpdate?.(mapVideoTimeToTimelineTimeSec(nextCurrentTime));
   };
 
   return {
