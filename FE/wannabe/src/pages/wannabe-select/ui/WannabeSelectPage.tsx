@@ -11,6 +11,7 @@ import { useWannabeList } from '@/features/create-analysis/hooks/useWannabeList'
 import { useWannabeSelect } from '@/features/create-analysis/hooks/useWannabeSelect';
 import { getWannabeAsset } from '@/shared/lib/wannabeAssets';
 import OverlayHeader from '@/shared/ui/header/OverlayHeader';
+import StepProgressBar from '@/shared/ui/step-progress/StepProgressBar';
 import WannabeCardList from '@/widgets/wannabe-card-list/ui/WannabeCardList';
 import { styles } from './WannabeSelectPage.styles';
 
@@ -47,6 +48,7 @@ export default function WannabeSelectPage() {
         style={styles.backgroundOverlay}
       />
       <OverlayHeader title="워너비 선택" subtitle="워너비를 선택해주세요." />
+      <StepProgressBar current={3} total={3} />
 
       <View style={styles.content}>
         {isLoading ? (
