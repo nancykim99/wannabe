@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { loadTensorflowModel } from 'react-native-fast-tflite';
+import { Asset } from 'expo-asset';
+import yoloV8Model from '../../../../assets/models/yolov8n.tflite/yolov8n_float32.tflite';
 
 import { type ExtractedFrame } from './useVideoFrameExtractor';
 import {
@@ -40,10 +42,9 @@ export function usePlayerDetector(frames: ExtractedFrame[]): PlayerDetectionStat
       try {
         // 모델 최초 1회 로드
         if (!modelRef.current) {
-          const modelAsset =
-            // eslint-disable-next-line @typescript-eslint/no-require-imports
-            require('../../../../assets/models/yolov8n.tflite/yolov8n_float32.tflite') as number;
-          modelRef.current = await loadTensorflowModel(modelAsset);
+          const asset = Asset.fromModule(yoloV8Model);
+          await asset.downloadAsync();
+          modelRef.current = await loadTensorflowModel({ url: asset.localUri! });
         }
         const model = modelRef.current;
 
