@@ -44,12 +44,9 @@ export default function PlayerSelectPage() {
         colors={['rgba(0, 0, 0, 1)', 'rgba(255, 255, 255, 0)']}
         style={styles.backgroundOverlay}
       />
-      <OverlayHeader title="플레이어 선택" />
+      <OverlayHeader title="플레이어 선택" subtitle="플레이어를 선택해주세요." />
 
       <View style={styles.content}>
-        {!isLoading && playerItems.length > 0 && (
-          <Text style={styles.subtitle}>플레이어를 선택해주세요.</Text>
-        )}
         {isLoading ? (
           <TennisBallSpinner message="AI가 플레이어를 인식중" />
         ) : playerItems.length === 0 ? (
