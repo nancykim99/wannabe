@@ -29,7 +29,7 @@ function YellowFillBg({ pct }: { pct: number }) {
       style={[
         { position: 'absolute', top: 0, bottom: 0, left: 0 },
         {
-          backgroundColor: '#DFFF00',
+          backgroundColor: 'rgba(223, 255, 0, 0.75)',
           width: animatedWidth.interpolate({
             inputRange: [0, 100],
             outputRange: ['0%', '100%'],
@@ -92,13 +92,29 @@ function StatusBadge({
   > = {
     SUCCEEDED: {
       label: '분석 완료',
-      backgroundColor: isFirst ? 'rgba(0,0,0,0.15)' : '#DFFF00',
+      backgroundColor: isFirst ? 'transparent' : '#DFFF00',
       color: isFirst ? '#1a2000' : '#000',
     },
-    QUEUED: { label: '대기 중', backgroundColor: 'rgba(80,80,80,0.8)', color: '#fff' },
-    UPLOADING: { label: '업로드 중', backgroundColor: 'rgba(80,80,80,0.8)', color: '#fff' },
-    UPLOADED: { label: '업로드 완료', backgroundColor: 'rgba(80,80,80,0.8)', color: '#fff' },
-    PROCESSING: { label: '분석 중', backgroundColor: 'rgba(80,80,80,0.8)', color: '#fff' },
+    QUEUED: {
+      label: '대기 중',
+      backgroundColor: isFirst ? 'rgba(0,0,0,0.15)' : 'rgba(80,80,80,0.8)',
+      color: isFirst ? '#1a2000' : '#fff',
+    },
+    UPLOADING: {
+      label: '업로드 중',
+      backgroundColor: isFirst ? 'rgba(0,0,0,0.15)' : 'rgba(80,80,80,0.8)',
+      color: isFirst ? '#1a2000' : '#fff',
+    },
+    UPLOADED: {
+      label: '업로드 완료',
+      backgroundColor: isFirst ? 'rgba(0,0,0,0.15)' : 'rgba(80,80,80,0.8)',
+      color: isFirst ? '#1a2000' : '#fff',
+    },
+    PROCESSING: {
+      label: '분석 중',
+      backgroundColor: isFirst ? 'rgba(0,0,0,0.15)' : 'rgba(80,80,80,0.8)',
+      color: isFirst ? '#1a2000' : '#fff',
+    },
     FAILED: { label: '실패', backgroundColor: 'rgba(255,60,60,0.2)', color: '#ff8888' },
     CANCELLED: {
       label: '취소됨',
@@ -108,6 +124,12 @@ function StatusBadge({
   };
 
   const config = configMap[status];
+
+  if (isFirst && status === 'SUCCEEDED') {
+    return (
+      <Text style={[styles.badgeText, { color: config.color, fontSize: 12 }]}>{config.label}</Text>
+    );
+  }
 
   return (
     <View style={[styles.badge, { backgroundColor: config.backgroundColor }]}>
@@ -129,15 +151,13 @@ export function AnalysisItemRow({ item, isFirst, onUnavailableTap }: Props) {
 
   const fillPct = isFirst ? (item.status === 'SUCCEEDED' ? 100 : isProcessing ? pct : 0) : 0;
 
-  const hasDarkText = isFirst && (item.status === 'SUCCEEDED' || isProcessing);
+  const hasDarkText = isFirst;
   const textColor = hasDarkText ? '#1a2000' : '#ffffff';
   const subTextColor = hasDarkText ? 'rgba(0,0,0,0.45)' : 'rgba(255,255,255,0.5)';
 
-  const formattedDate = new Date(item.created_at).toLocaleDateString('ko-KR', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  });
+  const d = new Date(item.created_at);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const formattedDate = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
   const rowContent = (
     <View style={styles.row}>
@@ -156,7 +176,7 @@ export function AnalysisItemRow({ item, isFirst, onUnavailableTap }: Props) {
         </Text>
         <Text style={[styles.date, { color: subTextColor }]}>{formattedDate}</Text>
       </View>
-      {isProcessing ? (
+      {!isFirst && isProcessing ? (
         <ProgressBadge pct={pct} isFirst={isFirst} />
       ) : (
         <StatusBadge status={item.status} isFirst={isFirst} />
@@ -165,7 +185,13 @@ export function AnalysisItemRow({ item, isFirst, onUnavailableTap }: Props) {
   );
 
   return (
-    <View style={[styles.item, isFirst ? styles.firstItem : styles.normalItem]}>
+    <View
+      style={[
+        styles.item,
+        isFirst ? styles.firstItem : styles.normalItem,
+        isFirst && { backgroundColor: '#ffffffd4' },
+      ]}
+    >
       <TouchableOpacity
         style={styles.touchable}
         onPress={() => {
@@ -183,7 +209,7 @@ export function AnalysisItemRow({ item, isFirst, onUnavailableTap }: Props) {
         activeOpacity={canTap ? 0.7 : 1}
       >
         {isFirst && <YellowFillBg pct={fillPct} />}
-        <GlassCard hasBackground={!isFirst}>
+        <GlassCard hasBackground>
           <View style={styles.content}>{rowContent}</View>
         </GlassCard>
       </TouchableOpacity>

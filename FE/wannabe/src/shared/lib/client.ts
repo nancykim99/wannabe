@@ -48,6 +48,8 @@ client.interceptors.request.use(
       config.headers.set('X-User-Id', userId);
     }
 
+    console.log(`[API] ${config.method?.toUpperCase()} ${config.url}`, config.params ?? '');
+
     return config;
   },
   (error) => Promise.reject(error),
@@ -70,7 +72,13 @@ const processQueue = (error: unknown, token: string | null) => {
 
 // ── 응답 인터셉터: 401 → refreshToken으로 갱신 → 원래 요청 재시도 ──
 client.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    console.log(
+      `[API] ${response.status} ${response.config.method?.toUpperCase()} ${response.config.url}`,
+      response.config.params ?? '',
+    );
+    return response;
+  },
   async (error) => {
     const originalRequest = error.config;
 
@@ -119,9 +127,11 @@ client.interceptors.response.use(
       originalRequest.headers.Authorization = `Bearer ${data.accessToken}`;
       return client(originalRequest);
     } catch (refreshError) {
-      // refresh 실패 → 대기 중이던 요청 모두 실패 + 토큰 삭제 (로그아웃 상태)
+      // refresh 실패 → 대기 중이던 요청 모두 실패 + 로그아웃 처리
       processQueue(refreshError, null);
       await AsyncStorage.multiRemove(['userId', 'accessToken', 'refreshToken']);
+      // authStore 상태도 초기화 → 로그인 화면으로 자동 전환
+      useAuthStore.getState().logout();
       return Promise.reject(refreshError);
     } finally {
       isRefreshing = false;

@@ -1,13 +1,14 @@
 import { StyleSheet } from 'react-native';
+import { colors } from '@/shared/constants/colors';
 
 export const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0f1b2a',
+    backgroundColor: colors.background,
   },
   centered: {
     flex: 1,
-    backgroundColor: '#0f1b2a',
+    backgroundColor: colors.background,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -27,22 +28,12 @@ export const styles = StyleSheet.create({
     fontWeight: '700',
     fontSize: 14,
   },
-  header: {
-    paddingHorizontal: 35,
-    paddingTop: 60,
-    paddingBottom: 22,
-  },
-  headerTitle: {
-    fontSize: 24,
-    fontWeight: '700',
-    color: '#ffffff',
-    marginBottom: 22,
-  },
   nickname: {
     fontSize: 30,
     fontWeight: '900',
     color: '#DFFF00',
     lineHeight: 36,
+    marginTop: 12,
   },
   greetingText: {
     fontSize: 30,
@@ -65,7 +56,7 @@ export const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    height: 80,
+    height: 140,
   },
   toast: {
     position: 'absolute',

@@ -9,16 +9,15 @@ import {
   View,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { AnalysisListItemDto } from '@/entities/analysis/types/analysisList';
-import { useAnalysesList, PAGE_SIZE } from '@/features/analyses/hooks/useAnalysesList';
+import { useAnalysesList } from '@/features/analyses/hooks/useAnalysesList';
 import { useUserMe } from '@/features/user/hooks/useUserMe';
+import OverlayHeader from '@/shared/ui/header/OverlayHeader';
 import { AnalysisItemRow } from '@/widgets/analyses-list/AnalysisItemRow';
 import { NoAnalysesView } from './NoAnalysesView';
 import { styles } from './AnalysesPage.styles';
-
-const ITEM_HEIGHT = 68 + 30;
-const LIST_MAX_HEIGHT = PAGE_SIZE * ITEM_HEIGHT + 8;
 
 export function AnalysesPage() {
   const {
@@ -34,6 +33,7 @@ export function AnalysesPage() {
   } = useAnalysesList();
   const { nickname } = useUserMe();
   const insets = useSafeAreaInsets();
+  const { toast } = useLocalSearchParams<{ toast?: string }>();
   const [isAtEnd, setIsAtEnd] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
   const toastOpacity = useRef(new Animated.Value(0)).current;
@@ -56,6 +56,10 @@ export function AnalysesPage() {
     },
     [toastOpacity, toastTranslateY],
   );
+
+  useEffect(() => {
+    if (toast === 'analyzing') showToast('경기 분석을 시작합니다!');
+  }, [toast, showToast]);
 
   useEffect(() => {
     if (recentlyFailed.length === 0) return;
@@ -94,13 +98,12 @@ export function AnalysesPage() {
 
   return (
     <View style={styles.container}>
-      <View style={styles.header}>
-        <Text style={styles.headerTitle}>Analyses</Text>
+      <OverlayHeader title="분석 목록">
         {nickname !== null && <Text style={styles.nickname}>{nickname}님,</Text>}
         <Text style={styles.greetingText}>오늘도 좋은 경기였어요!</Text>
-      </View>
+      </OverlayHeader>
 
-      <View style={[styles.listWrapper, { maxHeight: LIST_MAX_HEIGHT }]}>
+      <View style={[styles.listWrapper, { flex: 1 }]}>
         <FlatList
           data={items}
           keyExtractor={(item: AnalysisListItemDto) => item.total_analysis_id}
@@ -118,7 +121,7 @@ export function AnalysesPage() {
             if (hasMore && !isFetchingMore) fetchMore();
           }}
           onScrollBeginDrag={() => setIsAtEnd(false)}
-          onEndReachedThreshold={0.2}
+          onEndReachedThreshold={0.1}
           showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl
@@ -129,16 +132,15 @@ export function AnalysesPage() {
             />
           }
         />
-        {items.length > 6 && !isAtEnd && (
-          <LinearGradient
-            colors={['transparent', 'rgba(15,27,42,0.92)']}
-            style={styles.bottomBlur}
-            pointerEvents="none"
-          />
-        )}
       </View>
 
-      <View style={{ height: insets.bottom }} />
+      {items.length > 6 && !isAtEnd && (
+        <LinearGradient
+          colors={['transparent', 'rgba(145, 170, 0, 0.45)', 'rgba(154, 181, 0, 0.92)']}
+          style={styles.bottomBlur}
+          pointerEvents="none"
+        />
+      )}
 
       {toastMessage !== '' && (
         <Animated.View

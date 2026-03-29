@@ -5,7 +5,7 @@ export const styles = StyleSheet.create({
   container: {
     flexDirection: 'row',
     backgroundColor: '#EBEBEB',
-    height: 85,
+    height: 105,
     alignItems: 'center',
     justifyContent: 'space-around',
     borderTopWidth: 0,

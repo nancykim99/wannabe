@@ -1,5 +1,5 @@
-import { useEffect } from 'react';
-import { View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Text, View } from 'react-native';
 
 import { styles } from './TennisBallSpinner.styles';
 import Animated, {
@@ -15,6 +15,7 @@ import Animated, {
 type Props = {
   size?: number;
   ballCount?: number;
+  message?: string;
 };
 
 const BALL_COLOR = '#CCFF00';
@@ -107,10 +108,12 @@ function TennisBall({ size, delay, color }: { size: number; delay: number; color
     transform: [{ scaleX: shadowScaleX.value }],
   }));
 
-  const seamW = size * 0.68;
-  const seamH = size * 0.48;
-  const seamRadius = size * 0.38;
-  const seamWidth = size * 0.055;
+  const cW = size * 0.44;
+  const cH = size * 0.64;
+  const cRadius = size * 0.32;
+  const seamWidth = size * 0.07;
+  const cTop = (size - cH) / 2;
+  const seamRotate = '-12deg';
 
   return (
     <View style={styles.ballWrapper}>
@@ -121,48 +124,73 @@ function TennisBall({ size, delay, color }: { size: number; delay: number; color
             { width: size, height: size, borderRadius: size / 2, backgroundColor: color },
           ]}
         >
-          {/* 상단 S-커브 심: 위로 볼록한 호 */}
+          {/* 왼쪽 C-커브 그림자 ) */}
           <View
             style={{
               position: 'absolute',
-              width: seamW,
-              height: seamH,
-              borderTopWidth: seamWidth,
-              borderTopColor: 'rgba(255,255,255,0.65)',
-              borderLeftColor: 'transparent',
-              borderRightColor: 'transparent',
-              borderBottomColor: 'transparent',
-              borderRadius: seamRadius,
-              top: size * 0.14,
-            }}
-          />
-
-          {/* 하단 S-커브 심: 아래로 볼록한 호 */}
-          <View
-            style={{
-              position: 'absolute',
-              width: seamW,
-              height: seamH,
-              borderBottomWidth: seamWidth,
-              borderBottomColor: 'rgba(255,255,255,0.65)',
-              borderLeftColor: 'transparent',
-              borderRightColor: 'transparent',
+              width: cW,
+              height: cH,
+              borderRightWidth: seamWidth,
+              borderRightColor: 'rgba(0,0,0,0.45)',
               borderTopColor: 'transparent',
-              borderRadius: seamRadius,
-              bottom: size * 0.14,
+              borderBottomColor: 'transparent',
+              borderLeftColor: 'transparent',
+              borderRadius: cRadius,
+              top: cTop,
+              left: -size * 0.25,
+              transform: [{ rotate: seamRotate }],
             }}
           />
-
-          {/* 광택 */}
+          {/* 왼쪽 C-커브 ) */}
           <View
             style={{
               position: 'absolute',
-              width: size * 0.3,
-              height: size * 0.2,
-              top: size * 0.12,
-              left: size * 0.15,
-              borderRadius: size * 0.1,
-              backgroundColor: 'rgba(255,255,255,0.4)',
+              width: cW,
+              height: cH,
+              borderRightWidth: seamWidth,
+              borderRightColor: 'rgba(255,255,255,0.95)',
+              borderTopColor: 'transparent',
+              borderBottomColor: 'transparent',
+              borderLeftColor: 'transparent',
+              borderRadius: cRadius,
+              top: cTop,
+              left: -size * 0.27,
+              transform: [{ rotate: seamRotate }],
+            }}
+          />
+
+          {/* 오른쪽 C-커브 그림자 ( */}
+          <View
+            style={{
+              position: 'absolute',
+              width: cW,
+              height: cH,
+              borderLeftWidth: seamWidth,
+              borderLeftColor: 'rgba(0,0,0,0.45)',
+              borderTopColor: 'transparent',
+              borderBottomColor: 'transparent',
+              borderRightColor: 'transparent',
+              borderRadius: cRadius,
+              top: cTop,
+              right: -size * 0.26,
+              transform: [{ rotate: seamRotate }],
+            }}
+          />
+          {/* 오른쪽 C-커브 ( */}
+          <View
+            style={{
+              position: 'absolute',
+              width: cW,
+              height: cH,
+              borderLeftWidth: seamWidth,
+              borderLeftColor: 'rgba(255,255,255,0.95)',
+              borderTopColor: 'transparent',
+              borderBottomColor: 'transparent',
+              borderRightColor: 'transparent',
+              borderRadius: cRadius,
+              top: cTop,
+              right: -size * 0.27,
+              transform: [{ rotate: seamRotate }],
             }}
           />
         </View>
@@ -179,8 +207,19 @@ function TennisBall({ size, delay, color }: { size: number; delay: number; color
   );
 }
 
-export default function TennisBallSpinner({ size = 36, ballCount = 3 }: Props) {
+const DOTS = ['.', '..', '...'];
+
+export default function TennisBallSpinner({ size = 36, ballCount = 3, message }: Props) {
   const balls = Array.from({ length: ballCount }, (_, i) => i);
+  const [dotIndex, setDotIndex] = useState(0);
+
+  useEffect(() => {
+    if (!message) return;
+    const interval = setInterval(() => {
+      setDotIndex((prev) => (prev + 1) % DOTS.length);
+    }, 500);
+    return () => clearInterval(interval);
+  }, [message]);
 
   return (
     <View style={styles.container}>
@@ -189,6 +228,12 @@ export default function TennisBallSpinner({ size = 36, ballCount = 3 }: Props) {
           <TennisBall key={i} size={size} delay={i * 150} color={BALL_COLOR} />
         ))}
       </View>
+      {message && (
+        <Text style={styles.message}>
+          {message}
+          {DOTS[dotIndex]}
+        </Text>
+      )}
     </View>
   );
 }
