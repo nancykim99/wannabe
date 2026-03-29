@@ -77,8 +77,9 @@ export default function AnalysisVideoSection({
       : null,
     (videoPlayer) => {
       videoPlayer.loop = true;
-      // [Phase 1-2] 0.1 → 0.2로 변경하여 리렌더 횟수를 초당 10회 → 5회로 감소
-      videoPlayer.timeUpdateEventInterval = 0.2;
+      // [Phase 1-2] 스켈레톤 화면 딜레이(지연) 현상 해결을 위해
+      // 업데이트 간격을 기존 0.2초(5FPS)에서 0.033초(약 30FPS)로 대폭 상향
+      videoPlayer.timeUpdateEventInterval = 0.033;
     },
   );
 
