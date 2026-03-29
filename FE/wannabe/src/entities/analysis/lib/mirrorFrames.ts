@@ -42,17 +42,6 @@ export function shouldMirror(userFrames: MotionFrame[], refFrames: MotionFrame[]
   const userHand = getDominantHand(userFrames);
   const refHand = getDominantHand(refFrames);
 
-  console.log(`\n================================`);
-  console.log(`[거울상 판별 누적 이동거리(Distance) 기반 로그]`);
-  console.log(
-    `User 총 이동거리 - 왼쪽: ${getTotalDistanceTravelled(userFrames, 15).toFixed(3)} / 오른쪽: ${getTotalDistanceTravelled(userFrames, 16).toFixed(3)} -> 판정: ${userHand}`,
-  );
-  console.log(
-    `Ref  총 이동거리 - 왼쪽: ${getTotalDistanceTravelled(refFrames, 15).toFixed(3)} / 오른쪽: ${getTotalDistanceTravelled(refFrames, 16).toFixed(3)} -> 판정: ${refHand}`,
-  );
-  console.log(`최종 거울상 반전 여부 (shouldMirror): ${userHand !== refHand}`);
-  console.log(`================================\n`);
-
   // 서로 주사용 손이 정 반대일 때만 거울상 반전을 지시합니다.
   return userHand !== refHand;
 }
