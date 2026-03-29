@@ -151,22 +151,21 @@ export function mapVideoTimeToTimelineTimeSec(
   videoCurrentTimeSec: number,
   _videoDurationSec: number | null,
   _timelineDurationMs: number | null,
-  _timelineStartMs = 0,
+  timelineStartMs = 0,
 ): number {
-  // [수정됨] 영상 전체 길이를 AI 분석 구간에 강제로 비례 매핑하던(normalizedProgress) 로직 제거.
-  // 스켈레톤 JSON 데이터의 time_sec는 비디오의 절대 시간과 완벽히 1:1로 일치하므로, 
-  // 비디오의 현재 시간(videoCurrentTimeSec)을 그대로 반환하여 싱크가 어긋나는 문제를 해결함.
-  return videoCurrentTimeSec;
+  // [수정됨] 비디오의 현재 재생 시간(0초부터 시작)에 타임라인의 실제 시작 시간(절대 시간)을 더하여
+  // JSON 데이터 상의 절대 시간(time_sec)과 싱크를 완벽히 일치시킵니다.
+  // 예: 영상이 0초일 때, 실제 동작이 시작된 JSON 시간이 12.5초라면, 이 함수는 12.5를 반환합니다.
+  return videoCurrentTimeSec + timelineStartMs / 1000;
 }
 
 export function mapTimelineTimeToVideoTimeSec(
   timelineTimeSec: number,
   _videoDurationSec: number | null,
   _timelineDurationMs: number | null,
-  _timelineStartMs = 0,
+  timelineStartMs = 0,
 ): number {
-  // [수정됨] 타임라인 시간과 비디오 플레이어 시간이 1:1로 매핑되게 변경하였으므로,
-  // 타임라인에서 클릭한 특정 구간의 시간(절대 시간)을 player.currentTime으로 돌려줄 때에도 
-  // 비율 변환(normalizedProgress) 없이 절대 시간을 그대로 사용하여 정확히 해당 시점으로 Seek 함.
-  return timelineTimeSec;
+  // [수정됨] JSON 스켈레톤의 절대 시간(time_sec)에서 영상의 트리밍 시작 지점(timelineStartMs)을 빼서
+  // Expo Video 플레이어가 인식할 수 있는 실제 비디오 재생 위치(0초 시작)로 반환합니다.
+  return timelineTimeSec - timelineStartMs / 1000;
 }

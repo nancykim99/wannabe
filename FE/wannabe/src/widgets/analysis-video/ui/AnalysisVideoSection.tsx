@@ -164,6 +164,15 @@ export default function AnalysisVideoSection({
     return getServeTimelineProgressFromPhases(syncedTimelineTime, phases);
   }, [syncedTimelineTime, phases]);
 
+  // Reference 데이터와 User 데이터의 비디오 길이가 다르거나 시작 시간이 달라도
+  // 전체 진척도(progress 0~1)를 서로 매핑하여 강제로 똑같은 싱크로 재생되게 만듭니다.
+  const expectedRefTimeSec = useMemo(() => {
+    if (!referenceFrames || referenceFrames.length === 0) return 0;
+    const refStartSec = referenceFrames[0].time_sec;
+    const refEndSec = referenceFrames[referenceFrames.length - 1].time_sec;
+    return refStartSec + progress * (refEndSec - refStartSec);
+  }, [progress, referenceFrames]);
+
   const { pendingSeek, handlePressPhase, handleTimeUpdate } = useServePhaseSeek({
     player,
     phases,
@@ -290,8 +299,8 @@ export default function AnalysisVideoSection({
             refFrame={
               referenceFrames && referenceFrames.length > 0
                 ? referenceFrames.reduce((best, f) =>
-                    Math.abs(f.time_sec - (syncedTimelineTime || currentTime)) <
-                    Math.abs(best.time_sec - (syncedTimelineTime || currentTime))
+                    Math.abs(f.time_sec - expectedRefTimeSec) <
+                    Math.abs(best.time_sec - expectedRefTimeSec)
                       ? f
                       : best,
                   )
