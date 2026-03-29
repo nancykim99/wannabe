@@ -129,12 +129,28 @@ export function useAnalysesList(): UseAnalysesListResult {
     }, POLL_INTERVAL_MS);
   }, [pollLoad]);
 
+  // 최신 items 기준으로 polling 시작/중단을 동기화
+  const syncPolling = useCallback(
+    (latestItems: AnalysisListItemDto[]) => {
+      if (latestItems.some(needsPolling)) {
+        pollingIdsRef.current = new Set(
+          latestItems.filter(needsPolling).map((i) => i.total_analysis_id),
+        );
+        startPolling();
+      } else {
+        clearPolling();
+      }
+    },
+    [startPolling],
+  );
+
   const refetch = useCallback(async () => {
     setPage(0);
     setIsLoading(true);
-    await load(0, false);
+    const result = await load(0, false);
     setIsLoading(false);
-  }, [load]);
+    if (result) syncPolling(result);
+  }, [load, syncPolling]);
 
   const fetchMore = useCallback(async () => {
     if (isFetchingMore || !hasMore) return;
@@ -155,13 +171,7 @@ export function useAnalysesList(): UseAnalysesListResult {
       const result = await load(0, false);
       if (cancelled) return;
       setIsLoading(false);
-
-      if (result && result.some(needsPolling)) {
-        pollingIdsRef.current = new Set(
-          result.filter(needsPolling).map((i) => i.total_analysis_id),
-        );
-        startPolling();
-      }
+      if (result) syncPolling(result);
     };
 
     void initialLoad();
@@ -170,7 +180,7 @@ export function useAnalysesList(): UseAnalysesListResult {
       clearPolling();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [startPolling, userId]);
+  }, [syncPolling, userId]);
 
   return {
     items,
