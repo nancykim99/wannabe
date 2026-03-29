@@ -46,10 +46,9 @@ export default function WannabeSelectPage() {
         colors={['rgba(0, 0, 0, 1)', 'rgba(255, 255, 255, 0)']}
         style={styles.backgroundOverlay}
       />
-      <OverlayHeader title="워너비 선택" />
+      <OverlayHeader title="워너비 선택" subtitle="워너비를 선택해주세요." />
 
       <View style={styles.content}>
-        <Text style={styles.subtitle}>워너비를 선택해주세요.</Text>
         {isLoading ? (
           <ActivityIndicator style={styles.loader} />
         ) : (
