@@ -63,7 +63,7 @@
         }
       ]
     ],
-    "assetBundlePatterns": ["assets/models/*"],
+    "assetBundlePatterns": ["assets/models/*", "assets/fonts/*"],
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true

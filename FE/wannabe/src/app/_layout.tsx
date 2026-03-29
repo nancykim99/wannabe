@@ -2,14 +2,19 @@ import { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useFonts } from 'expo-font';
+import * as SplashScreen from 'expo-splash-screen';
 import BottomNavBar from '@/shared/ui/bottom-nav/BottomNavBar';
 import { useAuthStore } from '@/shared/store/authStore';
 import { colors } from '@/shared/constants/colors';
+import { fonts } from '@/shared/constants/fonts';
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   stack: { flex: 1, overflow: 'hidden' },
 });
+
+SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
   const { isLoggedIn, isInitialized, initAuth } = useAuthStore();
@@ -17,6 +22,11 @@ export default function RootLayout() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const onLoginScreen = segments[0] === 'login';
+  const [fontsLoaded] = useFonts(fonts);
+
+  useEffect(() => {
+    if (fontsLoaded) SplashScreen.hideAsync();
+  }, [fontsLoaded]);
 
   useEffect(() => {
     initAuth();
@@ -33,7 +43,7 @@ export default function RootLayout() {
     }
   }, [isInitialized, isLoggedIn, onLoginScreen, router]);
 
-  if (!isInitialized || (isLoggedIn && onLoginScreen)) return null;
+  if (!fontsLoaded || !isInitialized || (isLoggedIn && onLoginScreen)) return null;
 
   return (
     <View style={styles.container}>
