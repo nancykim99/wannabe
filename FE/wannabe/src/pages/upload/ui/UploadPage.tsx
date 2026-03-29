@@ -1,6 +1,9 @@
 import { View, Text, TouchableOpacity, Image } from 'react-native';
+import { Image as ExpoImage } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
+
+import uploadCourtImage from '@/../assets/images/upload_court_image.png';
 
 import { useVideoUpload } from '@/features/create-analysis/hooks/useVideoUpload';
 import OverlayHeader from '@/shared/ui/header/OverlayHeader';
@@ -11,6 +14,11 @@ export default function UploadPage() {
 
   return (
     <View style={styles.container}>
+      <ExpoImage source={uploadCourtImage} style={styles.backgroundImage} contentFit="cover" />
+      <LinearGradient
+        colors={['rgba(0, 0, 0, 1)', 'rgba(255, 255, 255, 0)']}
+        style={styles.backgroundOverlay}
+      />
       <OverlayHeader title="영상 업로드" subtitle="랠리 전체가 담긴 영상을 업로드해주세요" />
 
       {/* ── 콘텐츠 영역 ── */}
@@ -51,14 +59,9 @@ export default function UploadPage() {
 
       {/* ── 업로드 버튼 (하단 고정) ── */}
       <View style={styles.footer}>
-        <TouchableOpacity style={styles.uploadButton} onPress={pickVideo} activeOpacity={0.85}>
-          <Ionicons
-            name="cloud-upload-outline"
-            size={20}
-            color="#0A0F1E"
-            style={{ marginRight: 8 }}
-          />
+        <TouchableOpacity style={styles.uploadButton} onPress={pickVideo} activeOpacity={0.7}>
           <Text style={styles.uploadButtonText}>갤러리에서 영상 선택</Text>
+          <Ionicons name="chevron-up-circle" size={28} color="#DFFF00" />
         </TouchableOpacity>
       </View>
     </View>

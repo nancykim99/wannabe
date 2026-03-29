@@ -8,12 +8,27 @@ export const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background,
   },
+  backgroundImage: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+  },
+  backgroundOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: '50%',
+    zIndex: 0,
+  },
 
   /* 스크롤 없이 flex로 공간 분배 */
   content: {
     flex: 1,
     paddingHorizontal: 20,
-    paddingTop: 12,
+    paddingTop: 40,
     justifyContent: 'flex-start',
   },
 
@@ -90,6 +105,7 @@ export const styles = StyleSheet.create({
     width: '100%',
     borderRadius: 12,
     alignSelf: 'center',
+    marginBottom: -10,
   },
 
   guideLabel: {
@@ -97,28 +113,25 @@ export const styles = StyleSheet.create({
     fontWeight: '600',
     color: 'rgba(255, 255, 255, 0.5)',
     textAlign: 'center',
-    marginTop: 8,
+    marginTop: 0,
   },
 
   /* 하단 버튼 */
   footer: {
     paddingHorizontal: 20,
     paddingVertical: 14,
-    backgroundColor: colors.background,
-    borderTopWidth: 1,
-    borderTopColor: '#1A2A4A',
   },
   uploadButton: {
-    backgroundColor: ACCENT,
-    borderRadius: 12,
-    paddingVertical: 16,
-    flexDirection: 'row',
+    flexDirection: 'column',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 18,
+    paddingHorizontal: 4,
   },
   uploadButtonText: {
-    fontSize: 16,
+    fontSize: 18,
     fontWeight: '700',
-    color: '#0A0F1E',
+    color: colors.accent,
   },
 });
