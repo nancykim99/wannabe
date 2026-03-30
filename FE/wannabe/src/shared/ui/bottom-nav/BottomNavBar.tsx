@@ -28,7 +28,7 @@ export default function BottomNavBar() {
           <Pressable
             key={tab.name}
             style={styles.tabButton}
-            onPress={() => router.push(tab.path)}
+            onPress={() => router.navigate(tab.path)}
             accessibilityRole="button"
           >
             <Ionicons name={iconName} size={tab.size} color={iconColor} />

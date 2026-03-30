@@ -25,7 +25,7 @@ export const styles = StyleSheet.create({
   },
   caption: {
     fontSize: 21,
-    fontWeight: '900',
+    fontFamily: 'Pretendard-Black',
     color: '#000000',
   },
   logo: {
@@ -74,18 +74,23 @@ export const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 16,
   },
-  stepIcon: {
-    width: 69,
-    height: 68,
-    borderRadius: 15,
+  stepBadge: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     backgroundColor: '#DFFF00',
     alignItems: 'center',
     justifyContent: 'center',
   },
+  stepBadgeText: {
+    fontSize: 16,
+    fontFamily: 'Pretendard-Black',
+    color: '#000000',
+  },
   stepText: {
     flex: 1,
     fontSize: 16,
-    fontWeight: '700',
+    fontFamily: 'Pretendard-Bold',
     color: '#ffffff',
   },
   navPulseContainer: {

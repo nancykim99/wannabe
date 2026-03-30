@@ -27,7 +27,7 @@ export const styles = StyleSheet.create({
   },
   subtitle: {
     fontSize: 16,
-    fontWeight: '500',
+    fontFamily: 'Pretendard-Medium',
     color: colors.white,
     textAlign: 'center',
     marginBottom: 28,
@@ -46,7 +46,7 @@ export const styles = StyleSheet.create({
   },
   analyzeButtonText: {
     fontSize: 18,
-    fontWeight: '700',
+    fontFamily: 'Pretendard-Bold',
     color: colors.accent,
   },
   loader: {

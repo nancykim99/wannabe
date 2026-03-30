@@ -38,11 +38,11 @@ export const styles = StyleSheet.create({
     textAlign: 'left',
   },
   hintNormal: {
-    fontWeight: '400',
+    fontFamily: 'Pretendard-Regular',
     color: '#1A1A1A', // 진한 검정에 가까운 색
   },
   hintBold: {
-    fontWeight: '700',
+    fontFamily: 'Pretendard-Bold',
     color: '#1A1A1A',
   },
 });

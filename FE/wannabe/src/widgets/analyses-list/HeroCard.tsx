@@ -1,4 +1,5 @@
-import { Text, TouchableOpacity, View } from 'react-native';
+import { useCallback, useRef } from 'react';
+import { Animated, Text, TouchableOpacity, View } from 'react-native';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
@@ -10,31 +11,65 @@ import { styles } from './HeroCard.styles';
 type Props = {
   item: ParsedSubAnalysis;
   analysisId: string;
+  onPress?: () => void;
 };
 
-export function HeroCard({ item, analysisId }: Props) {
+export function HeroCard({ item, analysisId, onPress }: Props) {
   const router = useRouter();
+  const scale = useRef(new Animated.Value(1)).current;
   const isBest = item.type === 'BEST';
   const accentColor = isBest ? '#DFFF00' : '#FF4B4B';
   const badgeTextColor = isBest ? '#0a1a0a' : '#fff';
   const feedbackFallback = isBest ? '좋은 자세입니다.' : '개선이 필요한 동작입니다.';
-  // const hasVideo = !!item.presignedUrl;
+
+  const navigate = useCallback(
+    () =>
+      onPress?.() ??
+      router.push({
+        pathname: '/analyses/[analysisId]/[itemId]',
+        params: {
+          analysisId,
+          itemId: item.subAnalysisId,
+        },
+      }),
+    [analysisId, item.subAnalysisId, onPress, router],
+  );
+
+  const handlePress = useCallback(() => {
+    Animated.sequence([
+      Animated.timing(scale, {
+        toValue: 0.98,
+        duration: 90,
+        useNativeDriver: true,
+      }),
+      Animated.timing(scale, {
+        toValue: 1.02,
+        duration: 140,
+        useNativeDriver: true,
+      }),
+    ]).start(({ finished }) => {
+      scale.setValue(1);
+      if (finished) navigate();
+    });
+  }, [navigate, scale]);
 
   return (
-    <TouchableOpacity
-      style={styles.container}
-      activeOpacity={0.85}
-      onPress={() => router.push(`/analyses/${analysisId}/${item.subAnalysisId}`)}
-    >
-      {item.thumbnailUrl ? (
-        <Image source={{ uri: item.thumbnailUrl }} style={styles.background} contentFit="cover" />
-      ) : (
-        <Image
-          source={item.type === 'BEST' ? bestBackground : worstBackground}
-          style={styles.background}
-          contentFit="cover"
-        />
-      )}
+    <TouchableOpacity style={styles.container} activeOpacity={0.85} onPress={handlePress}>
+      <Animated.View style={[styles.background, { transform: [{ scale }] }]}>
+        {item.thumbnailUrl ? (
+          <Image
+            source={{ uri: item.thumbnailUrl }}
+            style={{ width: '100%', height: '100%' }}
+            contentFit="cover"
+          />
+        ) : (
+          <Image
+            source={item.type === 'BEST' ? bestBackground : worstBackground}
+            style={{ width: '100%', height: '100%' }}
+            contentFit="cover"
+          />
+        )}
+      </Animated.View>
       <LinearGradient
         colors={['transparent', 'rgba(0,0,0,0.82)']}
         start={{ x: 0, y: 0.3 }}

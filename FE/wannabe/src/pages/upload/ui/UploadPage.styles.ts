@@ -38,7 +38,7 @@ export const styles = StyleSheet.create({
   },
   title: {
     fontSize: 22,
-    fontWeight: '700',
+    fontFamily: 'Pretendard-Bold',
     color: '#FFFFFF',
     marginBottom: 4,
   },
@@ -71,7 +71,7 @@ export const styles = StyleSheet.create({
   },
   cardTitle: {
     fontSize: 15,
-    fontWeight: '600',
+    fontFamily: 'Pretendard-SemiBold',
     color: '#FFFFFF',
     marginBottom: 10,
     zIndex: 1,
@@ -110,7 +110,7 @@ export const styles = StyleSheet.create({
 
   guideLabel: {
     fontSize: 16,
-    fontWeight: '600',
+    fontFamily: 'Pretendard-SemiBold',
     color: 'rgba(255, 255, 255, 0.5)',
     textAlign: 'center',
     marginTop: 0,
@@ -131,7 +131,7 @@ export const styles = StyleSheet.create({
   },
   uploadButtonText: {
     fontSize: 18,
-    fontWeight: '700',
+    fontFamily: 'Pretendard-Bold',
     color: colors.accent,
   },
 });

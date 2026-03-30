@@ -28,7 +28,7 @@ export const styles = StyleSheet.create({
     marginTop: 16,
     color: '#ffffff',
     fontSize: 14,
-    fontWeight: '500',
+    fontFamily: 'Pretendard-Medium',
     textAlign: 'center',
   },
 });

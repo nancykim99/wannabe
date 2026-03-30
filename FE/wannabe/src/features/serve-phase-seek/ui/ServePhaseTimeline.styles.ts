@@ -36,7 +36,7 @@ export const styles = StyleSheet.create({
   },
   labelText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontFamily: 'Pretendard-Bold',
     color: INACTIVE_TEXT_COLOR,
     textShadowColor: '#000',
     textShadowOffset: { width: 1, height: 1 },

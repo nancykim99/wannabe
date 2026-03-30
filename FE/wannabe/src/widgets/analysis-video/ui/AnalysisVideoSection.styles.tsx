@@ -64,7 +64,7 @@ export const styles = StyleSheet.create({
   },
   rateDropdownText: {
     color: '#000000',
-    fontWeight: 'bold',
+    fontFamily: 'Pretendard-Bold',
     fontSize: 14,
   },
   rateMenuList: {
@@ -84,7 +84,7 @@ export const styles = StyleSheet.create({
   rateMenuText: {
     color: '#FFFFFF',
     fontSize: 14,
-    fontWeight: '600',
+    fontFamily: 'Pretendard-SemiBold',
   },
   rateMenuTextActive: {
     color: '#c5f358ff',
