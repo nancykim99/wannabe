@@ -137,13 +137,12 @@ public class AnalysisServiceImpl implements AnalysisService {
 	@Override
 	@Transactional
 	public void completeSubAnalysis(UUID subAnalysisId, SubAnalysisCompleteRequest request) {
-    log.info("===== SubAnalysisCompleteRequest =====");
+		log.info("===== SubAnalysisCompleteRequest =====");
 		log.info("status = {}", request.status());
 		log.info("totalClipCount = {}", request.totalClipCount());
 		log.info("errorMessage = {}", request.errorMessage());
 		log.info("resultJson = {}", request.resultJson());
 		log.info("=====================================");
-		
 
 		// 1. 클립 분석 조회
 		SubAnalyses subAnalysis = subAnalysisRepository.findById(subAnalysisId)
@@ -296,24 +295,24 @@ public class AnalysisServiceImpl implements AnalysisService {
 		log.info("[AnalysisService] best/worst 할당 시작. totalAnalysisId={}, 유효 sub 개수={}", totalAnalysisId, size);
 
 		// 4. 상위 2개 → BEST1, BEST2 (점수 높은 순)
-	    	BestWorst[] bestRanks = {BestWorst.BEST1, BestWorst.BEST2};
-    		for (int i = 0; i < Math.min(2, size); i++) {
-        		SubAnalyses sub = sortedByScoreDesc.get(i);
-        		sub.updateBestWorst(bestRanks[i]);
-        		log.info("[AnalysisService] BEST 할당: subAnalysisId={}, rank={}, totalScore={}",
-            			sub.getId(), bestRanks[i], sub.getTotalScore());
-    		}		
-    		// 5. 하위 2개 → WORST1, WORST2 (점수 낮은 순)
-    		//    단, 상위 2개와 중복되지 않도록 처리 (4개 미만인 경우)
-    		BestWorst[] worstRanks = {BestWorst.WORST1, BestWorst.WORST2};
-    		int worstStartIndex = Math.max(size - 2, 2);  // 최소 인덱스 2부터 (상위 2개와 중복 방지)
-    		for (int i = 0; i < 2 && (size - 1 - i) >= worstStartIndex; i++) {
-        	int index = size - 1 - i;  // 끝에서부터
-        	SubAnalyses sub = sortedByScoreDesc.get(index);
-        	sub.updateBestWorst(worstRanks[i]);
-        	log.info("[AnalysisService] WORST 할당: subAnalysisId={}, rank={}, totalScore={}",
-            		sub.getId(), worstRanks[i], sub.getTotalScore());
-    		}
+		BestWorst[] bestRanks = {BestWorst.BEST1, BestWorst.BEST2};
+		for (int i = 0; i < Math.min(2, size); i++) {
+			SubAnalyses sub = sortedByScoreDesc.get(i);
+			sub.updateBestWorst(bestRanks[i]);
+			log.info("[AnalysisService] BEST 할당: subAnalysisId={}, rank={}, totalScore={}",
+				sub.getId(), bestRanks[i], sub.getTotalScore());
+		}
+		// 5. 하위 2개 → WORST1, WORST2 (점수 낮은 순)
+		//    단, 상위 2개와 중복되지 않도록 처리 (4개 미만인 경우)
+		BestWorst[] worstRanks = {BestWorst.WORST1, BestWorst.WORST2};
+		int worstStartIndex = Math.max(size - 2, 2);
+		for (int i = 0; i < 2 && (size - 1 - i) >= worstStartIndex; i++) {
+			int index = size - 1 - i;
+			SubAnalyses sub = sortedByScoreDesc.get(index);
+			sub.updateBestWorst(worstRanks[i]);
+			log.info("[AnalysisService] WORST 할당: subAnalysisId={}, rank={}, totalScore={}",
+				sub.getId(), worstRanks[i], sub.getTotalScore());
+		}
 	}
 
 	// ── upload-complete 흐름 헬퍼 ────────────────────────────────────────────

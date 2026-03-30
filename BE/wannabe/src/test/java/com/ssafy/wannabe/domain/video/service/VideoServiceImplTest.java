@@ -363,7 +363,7 @@ class VideoServiceImplTest {
 		class Success {
 
 			@Test
-			@DisplayName("파일 실재 확인 → UPLOADED 전이 → AI 호출 → PROCESSING 전이 → PROCESSING 반환")
+			@DisplayName("파일 실재 확인 → PROCESSING 전이 → AI 호출 → PROCESSING 반환")
 			void totalUploadComplete_success() throws Exception {
 				TotalAnalysisUploadInfo info = buildTotalUploadInfo();
 
@@ -372,7 +372,6 @@ class VideoServiceImplTest {
 				given(s3PresignService.generateGetPresignedUrl(TOTAL_BUCKET, TOTAL_S3_KEY))
 					.willReturn(PRESIGNED_URL);
 				doNothing().when(aiClient).startTotalAnalysis(any());
-				doNothing().when(analysisService).markTotalAnalysisUploaded(TOTAL_ID);
 				doNothing().when(analysisService).markTotalAnalysisProcessing(TOTAL_ID);
 
 				VideoUploadCompleteResponse response = videoService.notifyUploadComplete(USER_ID, REQUEST);
@@ -383,7 +382,7 @@ class VideoServiceImplTest {
 			}
 
 			@Test
-			@DisplayName("처리 순서 검증 — UPLOADED 전이 → AI 호출 → PROCESSING 전이 순서 보장")
+			@DisplayName("처리 순서 검증 — PROCESSING 전이 → AI 호출 순서 보장")
 			void totalUploadComplete_orderVerification() throws Exception {
 				TotalAnalysisUploadInfo info = buildTotalUploadInfo();
 
@@ -395,9 +394,8 @@ class VideoServiceImplTest {
 				videoService.notifyUploadComplete(USER_ID, REQUEST);
 
 				var inOrder = inOrder(analysisService, aiClient);
-				inOrder.verify(analysisService).markTotalAnalysisUploaded(TOTAL_ID);
-				inOrder.verify(aiClient).startTotalAnalysis(any());
 				inOrder.verify(analysisService).markTotalAnalysisProcessing(TOTAL_ID);
+				inOrder.verify(aiClient).startTotalAnalysis(any());
 			}
 
 			@Test
@@ -473,12 +471,12 @@ class VideoServiceImplTest {
 					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.FILE_NOT_UPLOADED));
 
-				verify(analysisService, never()).markTotalAnalysisUploaded(any());
+				verify(analysisService, never()).markTotalAnalysisProcessing(any());
 				verify(aiClient, never()).startTotalAnalysis(any());
 			}
 
 			@Test
-			@DisplayName("AI 호출 실패 → AI_SERVER_ERROR, PROCESSING 전이 미수행")
+			@DisplayName("AI 호출 실패 → AI_SERVER_ERROR, PROCESSING 전이 후 FAILED 전이 수행")
 			void totalUploadComplete_aiServerError() throws Exception {
 				given(analysisService.getTotalAnalysisByS3Key(TOTAL_S3_KEY))
 					.willReturn(buildTotalUploadInfo());
@@ -493,7 +491,10 @@ class VideoServiceImplTest {
 					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.AI_SERVER_ERROR));
 
-				verify(analysisService, never()).markTotalAnalysisProcessing(any());
+				// AI 호출 전에 PROCESSING 전이가 먼저 수행됨
+				verify(analysisService).markTotalAnalysisProcessing(TOTAL_ID);
+				// AI 실패 후 FAILED 전이 수행
+				verify(analysisService).markTotalAnalysisFailed(eq(TOTAL_ID), any());
 			}
 		}
 	}
@@ -515,7 +516,7 @@ class VideoServiceImplTest {
 		class Success {
 
 			@Test
-			@DisplayName("파일 실재 확인 → UPLOADED 전이 → AI 호출 → PROCESSING 전이 → PROCESSING 반환")
+			@DisplayName("파일 실재 확인 → PROCESSING 전이 → AI 호출 → PROCESSING 반환")
 			void subUploadComplete_success() {
 				SubAnalysisUploadInfo info = buildSubUploadInfo();
 
@@ -524,7 +525,6 @@ class VideoServiceImplTest {
 				given(s3PresignService.generateGetPresignedUrl(SUB_BUCKET, SUB_S3_KEY))
 					.willReturn(PRESIGNED_URL);
 				doNothing().when(aiClient).startSubAnalysis(any(), any());
-				doNothing().when(analysisService).markSubAnalysisUploaded(SUB_ID);
 				doNothing().when(analysisService).markSubAnalysisProcessing(SUB_ID);
 
 				VideoUploadCompleteResponse response = videoService.notifyUploadComplete(null, REQUEST);
@@ -535,7 +535,7 @@ class VideoServiceImplTest {
 			}
 
 			@Test
-			@DisplayName("처리 순서 검증 — UPLOADED 전이 → AI 호출 → PROCESSING 전이 순서 보장")
+			@DisplayName("처리 순서 검증 — PROCESSING 전이 → AI 호출 순서 보장")
 			void subUploadComplete_orderVerification() {
 				SubAnalysisUploadInfo info = buildSubUploadInfo();
 
@@ -547,9 +547,8 @@ class VideoServiceImplTest {
 				videoService.notifyUploadComplete(null, REQUEST);
 
 				var inOrder = inOrder(analysisService, aiClient);
-				inOrder.verify(analysisService).markSubAnalysisUploaded(SUB_ID);
-				inOrder.verify(aiClient).startSubAnalysis(eq(SUB_ID), any());
 				inOrder.verify(analysisService).markSubAnalysisProcessing(SUB_ID);
+				inOrder.verify(aiClient).startSubAnalysis(eq(SUB_ID), any());
 			}
 
 			@Test
@@ -627,12 +626,12 @@ class VideoServiceImplTest {
 					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.FILE_NOT_UPLOADED));
 
-				verify(analysisService, never()).markSubAnalysisUploaded(any());
+				verify(analysisService, never()).markSubAnalysisProcessing(any());
 				verify(aiClient, never()).startSubAnalysis(any(), any());
 			}
 
 			@Test
-			@DisplayName("AI 호출 실패 → AI_SERVER_ERROR, PROCESSING 전이 미수행")
+			@DisplayName("AI 호출 실패 → AI_SERVER_ERROR, PROCESSING 전이 후 FAILED 전이 수행")
 			void subUploadComplete_aiServerError() {
 				given(analysisService.getSubAnalysisByS3Key(SUB_S3_KEY))
 					.willReturn(buildSubUploadInfo());
@@ -647,7 +646,10 @@ class VideoServiceImplTest {
 					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.AI_SERVER_ERROR));
 
-				verify(analysisService, never()).markSubAnalysisProcessing(any());
+				// AI 호출 전에 PROCESSING 전이가 먼저 수행됨
+				verify(analysisService).markSubAnalysisProcessing(SUB_ID);
+				// AI 실패 후 FAILED 전이 수행
+				verify(analysisService).markSubAnalysisFailed(eq(SUB_ID), any());
 			}
 		}
 	}
@@ -679,7 +681,7 @@ class VideoServiceImplTest {
 		class Success {
 
 			@Test
-			@DisplayName("S3 완료 처리 성공 → objectKey 반환, completed=true")
+			@DisplayName("S3 완료 처리 성공 → objectKey 반환, completed=true, UPLOADED 상태 전이")
 			void completeMultipart_success() {
 				given(s3Client.completeMultipartUpload(any(CompleteMultipartUploadRequest.class)))
 					.willReturn(CompleteMultipartUploadResponse.builder().build());
@@ -688,6 +690,7 @@ class VideoServiceImplTest {
 
 				assertThat(response.objectKey()).isEqualTo(TOTAL_S3_KEY);
 				assertThat(response.completed()).isTrue();
+				verify(analysisService).markUploadedByS3Key(TOTAL_S3_KEY);
 			}
 
 			@Test
@@ -716,7 +719,7 @@ class VideoServiceImplTest {
 		class Failure {
 
 			@Test
-			@DisplayName("S3 완료 처리 실패 → S3_PRESIGN_FAILED")
+			@DisplayName("S3 완료 처리 실패 → S3_PRESIGN_FAILED, UPLOADED 상태 전이 미수행")
 			void completeMultipart_s3Failed() {
 				given(s3Client.completeMultipartUpload(any(CompleteMultipartUploadRequest.class)))
 					.willThrow(new RuntimeException("S3 complete error"));
@@ -725,6 +728,8 @@ class VideoServiceImplTest {
 					.isInstanceOf(BusinessException.class)
 					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.S3_PRESIGN_FAILED));
+
+				verify(analysisService, never()).markUploadedByS3Key(any());
 			}
 		}
 	}

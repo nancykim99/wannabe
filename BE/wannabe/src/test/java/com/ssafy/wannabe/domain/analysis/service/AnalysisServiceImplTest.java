@@ -407,12 +407,29 @@ class AnalysisServiceImplTest {
 		@DisplayName("정상 케이스")
 		class Success {
 
+			/**
+			 * 서비스가 tryCompleteTotalAnalysis() 흐름으로 동작하므로
+			 * markAiCallbackReceived() → tryCompleteTotalAnalysis() 흐름으로 바뀌었으므로
+			 * tryCompleteTotalAnalysis 내부 조건(aiCallbackReceived, totalClipCount,
+			 * completedCount, assignBestWorst)을 모두 stubbing하여 succeed()까지 검증한다.
+			 */
 			@Test
-			@DisplayName("SUCCEEDED 요청 → succeed() 호출, MinIO 원본 영상 삭제 시도")
+			@DisplayName("SUCCEEDED 요청 → markAiCallbackReceived() 호출, 전체 완료 조건 충족 시 succeed() 및 S3 삭제")
 			void completeTotalAnalysis_succeeded() {
 				given(mockTotalAnalysis.getStatus()).willReturn(AnalysisStatus.PROCESSING);
 				given(totalAnalysisRepository.findById(TOTAL_ANALYSIS_ID))
 					.willReturn(Optional.of(mockTotalAnalysis));
+
+				// tryCompleteTotalAnalysis 내부 조건 설정
+				given(totalAnalysisRepository.findAiCallbackReceivedById(TOTAL_ANALYSIS_ID)).willReturn(true);
+				given(totalAnalysisRepository.findTotalClipCountById(TOTAL_ANALYSIS_ID)).willReturn(1);
+				given(subAnalysisRepository.countCompletedByTotalAnalysisId(TOTAL_ANALYSIS_ID)).willReturn(1L);
+
+				// assignBestWorstRankings 내부 조건 설정
+				given(mockSubAnalysis.getStatus()).willReturn(AnalysisStatus.SUCCEEDED);
+				given(mockSubAnalysis.getTotalScore()).willReturn(85.0);
+				given(subAnalysisRepository.findAllByTotalAnalysisId(TOTAL_ANALYSIS_ID))
+					.willReturn(List.of(mockSubAnalysis));
 
 				TotalAnalysisCompleteRequest request = new TotalAnalysisCompleteRequest(
 					AnalysisCallbackStatus.SUCCEEDED, 100, null
@@ -420,6 +437,7 @@ class AnalysisServiceImplTest {
 
 				analysisService.completeTotalAnalysis(TOTAL_ANALYSIS_ID, request);
 
+				verify(mockTotalAnalysis).markAiCallbackReceived();
 				verify(mockTotalAnalysis).succeed();
 				verify(mockTotalAnalysis, never()).fail(any());
 				verify(s3PresignService).deleteObjectSilently("total", TOTAL_S3_KEY);
@@ -439,16 +457,30 @@ class AnalysisServiceImplTest {
 				analysisService.completeTotalAnalysis(TOTAL_ANALYSIS_ID, request);
 
 				verify(mockTotalAnalysis).fail("AI 서버 내부 오류");
+				verify(mockTotalAnalysis, never()).markAiCallbackReceived();
 				verify(mockTotalAnalysis, never()).succeed();
 				verify(s3PresignService, never()).deleteObjectSilently(any(), any());
 			}
 
+			/**
+			 * deleteObjectSilently는 void이므로 기본적으로 아무것도 안 하지만
+			 * 명시적으로 선언. tryCompleteTotalAnalysis 조건도 동일하게 stubbing.
+			 */
 			@Test
 			@DisplayName("MinIO 삭제 실패해도 정상 완료 처리 — deleteObjectSilently 는 예외를 던지지 않음")
 			void completeTotalAnalysis_minioDeleteFails_doesNotThrow() {
 				given(mockTotalAnalysis.getStatus()).willReturn(AnalysisStatus.PROCESSING);
 				given(totalAnalysisRepository.findById(TOTAL_ANALYSIS_ID))
 					.willReturn(Optional.of(mockTotalAnalysis));
+
+				given(totalAnalysisRepository.findAiCallbackReceivedById(TOTAL_ANALYSIS_ID)).willReturn(true);
+				given(totalAnalysisRepository.findTotalClipCountById(TOTAL_ANALYSIS_ID)).willReturn(1);
+				given(subAnalysisRepository.countCompletedByTotalAnalysisId(TOTAL_ANALYSIS_ID)).willReturn(1L);
+				given(mockSubAnalysis.getStatus()).willReturn(AnalysisStatus.SUCCEEDED);
+				given(mockSubAnalysis.getTotalScore()).willReturn(85.0);
+				given(subAnalysisRepository.findAllByTotalAnalysisId(TOTAL_ANALYSIS_ID))
+					.willReturn(List.of(mockSubAnalysis));
+
 				doNothing().when(s3PresignService).deleteObjectSilently(any(), any());
 
 				TotalAnalysisCompleteRequest request = new TotalAnalysisCompleteRequest(
@@ -457,6 +489,7 @@ class AnalysisServiceImplTest {
 
 				analysisService.completeTotalAnalysis(TOTAL_ANALYSIS_ID, request);
 
+				verify(mockTotalAnalysis).markAiCallbackReceived();
 				verify(mockTotalAnalysis).succeed();
 			}
 		}
@@ -480,6 +513,7 @@ class AnalysisServiceImplTest {
 					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.TOTAL_ANALYSIS_NOT_FOUND));
 
+				verify(mockTotalAnalysis, never()).markAiCallbackReceived();
 				verify(mockTotalAnalysis, never()).succeed();
 				verify(mockTotalAnalysis, never()).fail(any());
 			}
@@ -500,6 +534,7 @@ class AnalysisServiceImplTest {
 					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.ANALYSIS_ALREADY_COMPLETED));
 
+				verify(mockTotalAnalysis, never()).markAiCallbackReceived();
 				verify(mockTotalAnalysis, never()).succeed();
 				verify(s3PresignService, never()).deleteObjectSilently(any(), any());
 			}
@@ -520,6 +555,7 @@ class AnalysisServiceImplTest {
 					.satisfies(ex -> assertThat(((BusinessException)ex).getErrorCode())
 						.isEqualTo(ErrorCode.ANALYSIS_ALREADY_COMPLETED));
 
+				verify(mockTotalAnalysis, never()).markAiCallbackReceived();
 				verify(mockTotalAnalysis, never()).fail(any());
 			}
 		}
@@ -537,16 +573,27 @@ class AnalysisServiceImplTest {
 		@DisplayName("정상 케이스")
 		class Success {
 
+			/**
+			 * completeSubAnalysis 내부에서 tryCompleteTotalAnalysis()가 호출되므로
+			 * findById(TOTAL_ANALYSIS_ID)와 findAiCallbackReceivedById를 stubbing.
+			 * findAiCallbackReceivedById → false 로 early-return 유도하여
+			 * 이 테스트의 관심사(succeed(resultJson) 호출 여부)에만 집중한다.
+			 */
 			@Test
 			@DisplayName("SUCCEEDED 요청 → succeed(resultJson) 호출")
 			void completeSubAnalysis_succeeded() throws Exception {
 				JsonNode resultJson = objectMapper.readTree("{\"phase_scores\":{\"trophy\":82}}");
 				SubAnalysisCompleteRequest request = new SubAnalysisCompleteRequest(
-					AnalysisCallbackStatus.SUCCEEDED, resultJson, null
+					AnalysisCallbackStatus.SUCCEEDED, resultJson, null, null
 				);
 				given(mockSubAnalysis.getStatus()).willReturn(AnalysisStatus.PROCESSING);
 				given(subAnalysisRepository.findById(SUB_ANALYSIS_ID))
 					.willReturn(Optional.of(mockSubAnalysis));
+
+				// tryCompleteTotalAnalysis early-return 유도
+				given(totalAnalysisRepository.findById(TOTAL_ANALYSIS_ID))
+					.willReturn(Optional.of(mockTotalAnalysis));
+				given(totalAnalysisRepository.findAiCallbackReceivedById(TOTAL_ANALYSIS_ID)).willReturn(false);
 
 				analysisService.completeSubAnalysis(SUB_ANALYSIS_ID, request);
 
@@ -554,15 +601,24 @@ class AnalysisServiceImplTest {
 				verify(mockSubAnalysis, never()).fail(any());
 			}
 
+			/**
+			 * tryCompleteTotalAnalysis early-return 유도를 위한 stubbing 추가.
+			 * FAILED 분기도 updateTotalProgress/tryCompleteTotalAnalysis를 거치므로 필수.
+			 */
 			@Test
 			@DisplayName("FAILED 요청 → fail(errorMessage) 호출")
 			void completeSubAnalysis_failed() {
 				SubAnalysisCompleteRequest request = new SubAnalysisCompleteRequest(
-					AnalysisCallbackStatus.FAILED, null, "AI 처리 중 오류"
+					AnalysisCallbackStatus.FAILED, null, "AI 처리 중 오류", null
 				);
 				given(mockSubAnalysis.getStatus()).willReturn(AnalysisStatus.PROCESSING);
 				given(subAnalysisRepository.findById(SUB_ANALYSIS_ID))
 					.willReturn(Optional.of(mockSubAnalysis));
+
+				// tryCompleteTotalAnalysis early-return 유도
+				given(totalAnalysisRepository.findById(TOTAL_ANALYSIS_ID))
+					.willReturn(Optional.of(mockTotalAnalysis));
+				given(totalAnalysisRepository.findAiCallbackReceivedById(TOTAL_ANALYSIS_ID)).willReturn(false);
 
 				analysisService.completeSubAnalysis(SUB_ANALYSIS_ID, request);
 
@@ -575,13 +631,16 @@ class AnalysisServiceImplTest {
 		@DisplayName("예외 케이스")
 		class Failure {
 
+			// 예외 케이스들은 updateTotalProgress/tryCompleteTotalAnalysis 도달 전에 throw하므로
+			// 추가 stubbing 불필요.
+
 			@Test
 			@DisplayName("존재하지 않는 subAnalysisId → SUB_ANALYSIS_NOT_FOUND")
 			void completeSubAnalysis_notFound() {
 				given(subAnalysisRepository.findById(SUB_ANALYSIS_ID))
 					.willReturn(Optional.empty());
 				SubAnalysisCompleteRequest request = new SubAnalysisCompleteRequest(
-					AnalysisCallbackStatus.SUCCEEDED, null, null
+					AnalysisCallbackStatus.SUCCEEDED, null, null, null
 				);
 
 				assertThatThrownBy(() -> analysisService.completeSubAnalysis(SUB_ANALYSIS_ID, request))
@@ -598,7 +657,7 @@ class AnalysisServiceImplTest {
 				given(subAnalysisRepository.findById(SUB_ANALYSIS_ID))
 					.willReturn(Optional.of(mockSubAnalysis));
 				SubAnalysisCompleteRequest request = new SubAnalysisCompleteRequest(
-					AnalysisCallbackStatus.SUCCEEDED, resultJson, null
+					AnalysisCallbackStatus.SUCCEEDED, resultJson, null, null
 				);
 
 				assertThatThrownBy(() -> analysisService.completeSubAnalysis(SUB_ANALYSIS_ID, request))
@@ -615,7 +674,7 @@ class AnalysisServiceImplTest {
 				given(subAnalysisRepository.findById(SUB_ANALYSIS_ID))
 					.willReturn(Optional.of(mockSubAnalysis));
 				SubAnalysisCompleteRequest request = new SubAnalysisCompleteRequest(
-					AnalysisCallbackStatus.FAILED, null, "재시도"
+					AnalysisCallbackStatus.FAILED, null, "재시도", null
 				);
 
 				assertThatThrownBy(() -> analysisService.completeSubAnalysis(SUB_ANALYSIS_ID, request))
@@ -633,7 +692,7 @@ class AnalysisServiceImplTest {
 				given(subAnalysisRepository.findById(SUB_ANALYSIS_ID))
 					.willReturn(Optional.of(mockSubAnalysis));
 				SubAnalysisCompleteRequest request = new SubAnalysisCompleteRequest(
-					AnalysisCallbackStatus.SUCCEEDED, resultJson, null
+					AnalysisCallbackStatus.SUCCEEDED, resultJson, null, null
 				);
 
 				assertThatThrownBy(() -> analysisService.completeSubAnalysis(SUB_ANALYSIS_ID, request))
@@ -650,7 +709,7 @@ class AnalysisServiceImplTest {
 				given(subAnalysisRepository.findById(SUB_ANALYSIS_ID))
 					.willReturn(Optional.of(mockSubAnalysis));
 				SubAnalysisCompleteRequest request = new SubAnalysisCompleteRequest(
-					AnalysisCallbackStatus.SUCCEEDED, null, null
+					AnalysisCallbackStatus.SUCCEEDED, null, null, null
 				);
 
 				assertThatThrownBy(() -> analysisService.completeSubAnalysis(SUB_ANALYSIS_ID, request))
