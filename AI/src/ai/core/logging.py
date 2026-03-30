@@ -32,7 +32,7 @@ class _JsonFormatter(logging.Formatter):
         if value is None or isinstance(value, (str, int, float, bool)):
             return value
         if isinstance(value, Path):
-            return str(value)
+            return value.as_posix()
         if isinstance(value, dict):
             return {str(key): self._to_jsonable(item) for key, item in value.items()}
         if isinstance(value, (list, tuple, set)):
