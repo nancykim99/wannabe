@@ -312,12 +312,12 @@ def _cleanup_input_video_files(
 
 
 def _load_total_clip_count(total_analysis_id: UUID) -> int | None:
-    """total 분석 detect 결과에서 serve_count를 읽어 totalClipCount 값을 계산한다."""
+    """total 분석 detect 결과에서 serve_count를 읽어 total_clip_count 값을 계산한다."""
     total_workspace = ensure_analysis_workspace(total_analysis_id)
     detect_result_path = total_workspace / _DETECT_SERVE_RESULT_FILE_NAME
     if not detect_result_path.exists():
         logger.warning(
-            "detect_serve result file not found; totalClipCount is null: "
+            "detect_serve result file not found; total_clip_count is null: "
             "total_analysis_id=%s path=%s",
             total_analysis_id,
             detect_result_path,
@@ -328,7 +328,7 @@ def _load_total_clip_count(total_analysis_id: UUID) -> int | None:
         raw_payload = json.loads(detect_result_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         logger.warning(
-            "Failed to read detect_serve result; totalClipCount is null: "
+            "Failed to read detect_serve result; total_clip_count is null: "
             "total_analysis_id=%s path=%s",
             total_analysis_id,
             detect_result_path,
@@ -338,7 +338,7 @@ def _load_total_clip_count(total_analysis_id: UUID) -> int | None:
 
     if not isinstance(raw_payload, dict):
         logger.warning(
-            "Invalid detect_serve result payload type; totalClipCount is null: "
+            "Invalid detect_serve result payload type; total_clip_count is null: "
             "total_analysis_id=%s path=%s payload_type=%s",
             total_analysis_id,
             detect_result_path,
@@ -354,7 +354,7 @@ def _load_total_clip_count(total_analysis_id: UUID) -> int | None:
     )
     if not is_valid_count:
         logger.warning(
-            "Invalid serve_count in detect_serve result; totalClipCount is null: "
+            "Invalid serve_count in detect_serve result; total_clip_count is null: "
             "total_analysis_id=%s path=%s serve_count=%r",
             total_analysis_id,
             detect_result_path,

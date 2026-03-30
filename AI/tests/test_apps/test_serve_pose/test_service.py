@@ -92,9 +92,7 @@ def test_complete_callback_response_validator_requires_non_empty_file_url() -> N
     )
     unread_stream_response = httpx.Response(
         status_code=200,
-        stream=httpx.ByteStream(
-            b'{"status":"OK","code":200,"message":"ok","data":null}'
-        ),
+        stream=httpx.ByteStream(b'{"status":"OK","code":200,"message":"ok","data":null}'),
     )
 
     assert service._is_complete_callback_response_valid(valid_response) is True
@@ -206,7 +204,7 @@ def test_run_analysis_sends_success_callback_and_keeps_workspace_artifacts(
             "meta": {},
         },
         "error_message": None,
-        "totalClipCount": None,
+        "total_clip_count": None,
     }
     assert local_input_file.exists() is False
 
@@ -382,7 +380,7 @@ def test_run_analysis_sends_failed_callback_when_analysis_raises(
         "status": "FAILED",
         "result_json": None,
         "error_message": "analysis exploded",
-        "totalClipCount": None,
+        "total_clip_count": None,
     }
     assert captured["callback_url"] == _complete_callback_url()
     assert captured["callback_kwargs"]["api_key_header_name"] == "X-AI-Key"
@@ -532,7 +530,7 @@ def test_run_analysis_sets_total_clip_count_from_detect_result(
 
     assert captured["callback_url"] == _complete_callback_url()
     assert captured["payload"]["status"] == "SUCCEEDED"
-    assert captured["payload"]["totalClipCount"] == 7
+    assert captured["payload"]["total_clip_count"] == 7
     assert local_input_file.exists() is False
 
 
@@ -600,7 +598,7 @@ def test_run_analysis_keeps_total_clip_count_on_failed_analysis(
 
     assert captured["callback_url"] == _complete_callback_url()
     assert captured["payload"]["status"] == "FAILED"
-    assert captured["payload"]["totalClipCount"] == 9
+    assert captured["payload"]["total_clip_count"] == 9
     assert "analysis exploded" in str(captured["payload"]["error_message"])
     assert local_input_file.exists() is False
 
@@ -667,9 +665,9 @@ def test_run_analysis_sets_total_clip_count_null_when_detect_result_missing(
     )
 
     assert captured["payload"]["status"] == "SUCCEEDED"
-    assert captured["payload"]["totalClipCount"] is None
+    assert captured["payload"]["total_clip_count"] is None
     assert any(
-        "detect_serve result file not found; totalClipCount is null" in message
+        "detect_serve result file not found; total_clip_count is null" in message
         for message in caplog.messages
     )
 
@@ -677,8 +675,11 @@ def test_run_analysis_sets_total_clip_count_null_when_detect_result_missing(
 @pytest.mark.parametrize(
     ("raw_payload", "expected_warning_fragment"),
     [
-        ("{not-valid-json", "Failed to read detect_serve result; totalClipCount is null"),
-        ('{"serve_count":"invalid"}', "Invalid serve_count in detect_serve result; totalClipCount"),
+        ("{not-valid-json", "Failed to read detect_serve result; total_clip_count is null"),
+        (
+            '{"serve_count":"invalid"}',
+            "Invalid serve_count in detect_serve result; total_clip_count",
+        ),
     ],
 )
 def test_run_analysis_sets_total_clip_count_null_when_detect_result_invalid(
@@ -747,7 +748,7 @@ def test_run_analysis_sets_total_clip_count_null_when_detect_result_invalid(
     )
 
     assert captured["payload"]["status"] == "SUCCEEDED"
-    assert captured["payload"]["totalClipCount"] is None
+    assert captured["payload"]["total_clip_count"] is None
     assert any(expected_warning_fragment in message for message in caplog.messages)
 
 
@@ -1204,6 +1205,7 @@ def test_analyze_video_uses_slow_factor_when_converting_phase_timestamps(
         analysis_id=analysis_id,
         video_url=user_video.resolve().as_uri(),
         reference_video_path=reference_video,
+        emit_slow_debug_artifacts=False,
     )
 
     assert len(align_calls) == 1
@@ -1338,6 +1340,7 @@ def test_analyze_video_normalizes_user_fps_on_mismatch(
         analysis_id=analysis_id,
         video_url=user_video.resolve().as_uri(),
         reference_video_path=reference_video,
+        emit_slow_debug_artifacts=False,
     )
 
     assert captured["normalize_input_path"] == user_video
@@ -1453,6 +1456,7 @@ def test_analyze_video_skips_fps_normalization_when_match(
         analysis_id=analysis_id,
         video_url=user_video.resolve().as_uri(),
         reference_video_path=reference_video,
+        emit_slow_debug_artifacts=False,
     )
 
     assert captured["slow_inputs"] == [reference_video, user_video]
