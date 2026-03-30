@@ -71,7 +71,7 @@ def _analyze_video(
     video_url: str,
     reference_video_path: Path,
     handedness: str = "right",
-    emit_slow_debug_artifacts: bool = False,
+    emit_slow_debug_artifacts: bool = True,
 ) -> dict[str, object]:
     """serve-pose 전체 파이프라인을 실행하고 callback 결과 JSON을 반환한다."""
     workspace = ensure_analysis_workspace(analysis_id)

@@ -5,6 +5,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from ai.apps.serve_pose.pipeline.pose_normalizer import (
+    ProportionNormalizationConfig,
+    normalize_reference_to_user,
+)
+from ai.apps.serve_pose.pipeline.pose_stabilizer import (
+    PoseStabilizationConfig,
+    stabilize_dense_pose_frames,
+)
 from ai.apps.serve_pose.pipeline.video import read_video_metadata
 from ai.apps.serve_pose.schemas import (
     JointErrorsByPhase,
@@ -19,6 +27,8 @@ from ai.apps.serve_pose.schemas import (
     TimelineSection,
     VideoSection,
 )
+from ai.core.config import get_settings
+from ai.core.logging import get_logger
 
 PHASE_ORDER = ["toss", "backswing", "finish"]
 PHASE_REPORT_KEYS = {
@@ -26,6 +36,7 @@ PHASE_REPORT_KEYS = {
     "backswing": "Phase 2 (Contact)",
     "finish": "Phase 3 (Follow)",
 }
+logger = get_logger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,16 +56,41 @@ def build_analysis_result(
 ) -> ServePoseAnalysisResult:
     """최종 callback JSON 모델을 조립한다."""
     timeline = build_timeline_section(aligned_timeline_video_path, phase_info)
+    stabilization_config = _build_stabilization_config()
+    stabilized_reference_frames, reference_stats = stabilize_dense_pose_frames(
+        dense_pose_reference_frames,
+        timeline,
+        stabilization_config,
+    )
+    stabilized_user_frames, user_stats = stabilize_dense_pose_frames(
+        dense_pose_user_frames,
+        timeline,
+        stabilization_config,
+    )
+    logger.info(
+        "Pose stabilization completed: mode=%s reference=%s user=%s",
+        stabilization_config.mode,
+        reference_stats,
+        user_stats,
+    )
+    normalization_config = _build_normalization_config()
+    if normalization_config.enabled:
+        stabilized_reference_frames = normalize_reference_to_user(
+            stabilized_reference_frames,
+            stabilized_user_frames,
+            normalization_config,
+        )
+        logger.info("Proportion normalization applied to reference skeleton")
     return ServePoseAnalysisResult(
         # NOTE: 이 필드는 원본 S3 URI(s3://bucket/key)를 담아야 한다.
         # URI 형식 강제 검증은 의도적으로 후속 작업으로 미뤄둔다.
         video=VideoSection(user_serve_video_s3_uri=video_url),
         similarity=build_similarity_section(similarity_report),
         timeline=timeline,
-        pose_2d_reference=build_pose_section(dense_pose_reference_frames, timeline),
-        pose_2d_user=build_pose_section(dense_pose_user_frames, timeline),
+        pose_2d_reference=build_pose_section(stabilized_reference_frames, timeline),
+        pose_2d_user=build_pose_section(stabilized_user_frames, timeline),
         meta=MetaSection(
-            schema_version="1.4.0",
+            schema_version="1.5.0",
             generated_at=datetime.now(UTC).isoformat().replace("+00:00", "Z"),
         ),
     )
@@ -230,3 +266,29 @@ def _phase_for_frame(frame_index: int, phases: list[TimelinePhase]) -> str:
         if phase.start_frame <= frame_index <= phase.end_frame:
             return phase.name
     return phases[-1].name if phases else ""
+
+
+def _build_normalization_config() -> ProportionNormalizationConfig:
+    settings = get_settings()
+    return ProportionNormalizationConfig(
+        enabled=bool(settings.serve_pose_proportion_normalization_enabled),
+        ratio_min=float(settings.serve_pose_proportion_ratio_min),
+        ratio_max=float(settings.serve_pose_proportion_ratio_max),
+    )
+
+
+def _build_stabilization_config() -> PoseStabilizationConfig:
+    settings = get_settings()
+    return PoseStabilizationConfig(
+        mode=settings.serve_pose_pose_stabilization_mode,
+        ratio_min=float(settings.serve_pose_pose_ratio_min),
+        ratio_max=float(settings.serve_pose_pose_ratio_max),
+        joint_delta_max=float(settings.serve_pose_pose_joint_delta_max),
+        interp_max_gap=int(settings.serve_pose_pose_interp_max_gap),
+        ema_alpha=float(settings.serve_pose_pose_ema_alpha),
+        relax_enabled=bool(settings.serve_pose_pose_relax_enabled),
+        relax_backswing_tail_ratio=float(settings.serve_pose_pose_relax_backswing_tail_ratio),
+        relax_joint_delta_multiplier=float(settings.serve_pose_pose_relax_joint_delta_multiplier),
+        relax_disable_ratio_check=bool(settings.serve_pose_pose_relax_disable_ratio_check),
+        relax_ema_alpha=float(settings.serve_pose_pose_relax_ema_alpha),
+    )

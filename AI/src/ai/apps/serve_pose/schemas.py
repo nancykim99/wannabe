@@ -268,7 +268,7 @@ class SubAnalysisCompletePayload(BaseModel):
     status: Literal["SUCCEEDED", "FAILED"]
     result_json: dict[str, Any] | None = None
     error_message: str | None = None
-    total_clip_count: int | None = Field(default=None, alias="totalClipCount", ge=0)
+    total_clip_count: int | None = Field(default=None, alias="total_clip_count", ge=0)
 
     @classmethod
     def success(
