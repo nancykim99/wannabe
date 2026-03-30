@@ -5,6 +5,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from ai.apps.serve_pose.pipeline.pose_normalizer import (
+    ProportionNormalizationConfig,
+    normalize_reference_to_user,
+)
 from ai.apps.serve_pose.pipeline.pose_stabilizer import (
     PoseStabilizationConfig,
     stabilize_dense_pose_frames,
@@ -69,6 +73,14 @@ def build_analysis_result(
         reference_stats,
         user_stats,
     )
+    normalization_config = _build_normalization_config()
+    if normalization_config.enabled:
+        stabilized_reference_frames = normalize_reference_to_user(
+            stabilized_reference_frames,
+            stabilized_user_frames,
+            normalization_config,
+        )
+        logger.info("Proportion normalization applied to reference skeleton")
     return ServePoseAnalysisResult(
         # NOTE: 이 필드는 원본 S3 URI(s3://bucket/key)를 담아야 한다.
         # URI 형식 강제 검증은 의도적으로 후속 작업으로 미뤄둔다.
@@ -78,7 +90,7 @@ def build_analysis_result(
         pose_2d_reference=build_pose_section(stabilized_reference_frames, timeline),
         pose_2d_user=build_pose_section(stabilized_user_frames, timeline),
         meta=MetaSection(
-            schema_version="1.4.0",
+            schema_version="1.5.0",
             generated_at=datetime.now(UTC).isoformat().replace("+00:00", "Z"),
         ),
     )
@@ -254,6 +266,15 @@ def _phase_for_frame(frame_index: int, phases: list[TimelinePhase]) -> str:
         if phase.start_frame <= frame_index <= phase.end_frame:
             return phase.name
     return phases[-1].name if phases else ""
+
+
+def _build_normalization_config() -> ProportionNormalizationConfig:
+    settings = get_settings()
+    return ProportionNormalizationConfig(
+        enabled=bool(settings.serve_pose_proportion_normalization_enabled),
+        ratio_min=float(settings.serve_pose_proportion_ratio_min),
+        ratio_max=float(settings.serve_pose_proportion_ratio_max),
+    )
 
 
 def _build_stabilization_config() -> PoseStabilizationConfig:

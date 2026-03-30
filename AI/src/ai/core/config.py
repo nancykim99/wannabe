@@ -45,6 +45,9 @@ class Settings(BaseSettings):
     s3_region_name: str = "us-east-1"
     s3_addressing_style: str = "path"
     serve_pose_slow_factor: float | None = Field(default=None, gt=0)
+    serve_pose_proportion_normalization_enabled: bool = True
+    serve_pose_proportion_ratio_min: float = Field(default=0.5, gt=0)
+    serve_pose_proportion_ratio_max: float = Field(default=2.0, gt=0)
 
     # TODO: 추후 변경 필요
     download_timeout: int = 120  # seconds
