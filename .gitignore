@@ -1,0 +1,11 @@
+# IntelliJ IDEA
+.idea/
+
+# Claude Code
+.ai/
+.claude/
+
+# Environment variables
+.env
+.env.local
+.env.example

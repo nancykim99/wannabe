@@ -1,0 +1,21 @@
+ai-test:
+  stage: test
+  needs: []
+  image: python:3.11-slim
+  script:
+    - apt-get update && apt-get install -y --no-install-recommends
+        ffmpeg libgl1 libglib2.0-0 libgles2 libegl1
+      && rm -rf /var/lib/apt/lists/*
+    - cd AI
+    - pip install --upgrade pip
+    - pip install -r requirements-serve-pose.txt
+    - pip install pytest
+    - PYTHONPATH=src pytest tests/ -v
+  rules:
+    - if: '$CI_COMMIT_BRANCH'
+      changes:
+        - AI/**/*
+        - INFRA/docker-compose.ai.yml
+        - .gitlab/ci/ai/*
+  tags:
+    - docker

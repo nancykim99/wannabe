@@ -1,0 +1,61 @@
+version: "3.9"
+services:
+  # ── Serve Pose API ───────────────────────────────────────────────────────
+  serve-pose-api:
+    build:
+      context: ../AI
+      args:
+        REQUIREMENTS: requirements-serve-pose.txt
+    container_name: serve-pose-api
+    ports:
+      - "127.0.0.1:8001:8000"
+    volumes:
+      - ../AI/data:/app/data
+      - ../AI/weights:/app/weights
+      - ../AI/temp_pdh:/app/temp_pdh
+    env_file:
+      - ../AI/.env
+    environment:
+      - TZ=Asia/Seoul
+      - DATA_DIR=/app/data
+      - MINIO_ENDPOINT=http://minio:9000          # ✅ 추가
+      - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY}  # ✅ 추가
+      - MINIO_SECRET_KEY=${MINIO_SECRET_KEY}  # ✅ 추가
+    networks:
+      - cmn_network
+    restart: unless-stopped
+    command: >
+      uvicorn ai.apps.serve_pose.main:app
+      --host 0.0.0.0 --port 8000 --reload
+
+  # ── Score Tracking API ───────────────────────────────────────────────────
+  score-tracking-api:
+    build:
+      context: ../AI
+      args:
+        REQUIREMENTS: requirements-score.txt
+    container_name: score-tracking-api
+    ports:
+      - "127.0.0.1:8002:8000"
+    volumes:
+      - ../AI/data:/app/data
+      - ../AI/weights:/app/weights
+      - ../AI/temp_pdh:/app/temp_pdh
+    env_file:
+      - ../AI/.env
+    environment:
+      - TZ=Asia/Seoul 
+      - DATA_DIR=/app/data
+      - MINIO_ENDPOINT=minio:9000          # ✅ 추가
+      - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY}  # ✅ 추가
+      - MINIO_SECRET_KEY=${MINIO_SECRET_KEY}  # ✅ 추가
+    networks:
+      - cmn_network
+    restart: unless-stopped
+    command: >
+      uvicorn ai.apps.score_tracking.main:app
+      --host 0.0.0.0 --port 8000
+
+networks:
+  cmn_network:
+    external: true

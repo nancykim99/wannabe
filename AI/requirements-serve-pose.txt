@@ -1,0 +1,10 @@
+# ── 서브 자세 Pose 추출 의존성 ──
+-r requirements-common.txt
+
+mediapipe>=0.10
+numpy>=1.24
+opencv-contrib-python-headless>=4.8
+onnxruntime>=1.17
+scipy>=1.11
+tensorflow-cpu>=2.15,<2.16
+boto3>=1.34

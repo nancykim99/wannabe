@@ -1,0 +1,17 @@
+be-test:
+  stage: test
+  needs: []
+  image: gradle:8.5-jdk17
+  script:
+    - cd BE/wannabe
+    - chmod +x ./gradlew
+    - ./gradlew test --no-daemon
+  rules:
+    - if: '$CI_COMMIT_BRANCH'
+      changes:
+        - BE/**/*
+        - INFRA/docker-compose.backend.yml
+        - .gitlab/ci/be/*
+  tags:
+    - docker
+

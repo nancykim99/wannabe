@@ -1,0 +1,9 @@
+
+
+cd FE/wannabe
+export GIT_CONFIG_COUNT=2
+export GIT_CONFIG_KEY_0=core.excludesfile
+export GIT_CONFIG_VALUE_0=
+export GIT_CONFIG_KEY_1=core.safecrlf
+export GIT_CONFIG_VALUE_1=false
+npx lint-staged

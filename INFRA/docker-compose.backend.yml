@@ -1,0 +1,25 @@
+services:
+  spring:
+    build:
+      context: ../BE/wannabe
+      dockerfile: ../../INFRA/spring/Dockerfile
+    container_name: spring
+    ports:
+      - "127.0.0.1:8080:8080"
+    env_file:
+      - .env
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      TZ: ${TZ:-Asia/Seoul}
+      JAVA_OPTS: -Xms512m -Xmx768m -XX:MaxMetaspaceSize=256m -XX:+UseG1GC -XX:MaxGCPauseMillis=200
+    networks:
+      - cmn_network
+    restart: unless-stopped
+    mem_limit: 1g
+    mem_reservation: 700m
+    memswap_limit: 1g
+
+networks:
+  cmn_network:
+    external: true
+    name: cmn_network
